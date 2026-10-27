@@ -230,11 +230,15 @@ void FEVInterfacesManager::configure(void)
 	__CFG_COUT__ << transitionName << " FEVInterfacesManager " << __E__;
 
 	// create interfaces (the first iteration)
-	if(VStateMachine::getIterationIndex() == 0 &&
-	   VStateMachine::getSubIterationIndex() == 0)
+	if(VStateMachine::isFirstIteration())
 		createInterfaces();  // by priority
 
 	FEVInterface* fe;
+
+	// every FE gets its configure attempt this pass; failures are collected and
+	// thrown together so the error reports how many FEs failed, not just the first
+	std::vector<std::string> feConfigureFailures;
+	unsigned int             feConfigureAttemptCount = 0;
 
 	preStateMachineExecutionLoop();
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
@@ -253,24 +257,55 @@ void FEVInterfacesManager::configure(void)
 			continue;  // skip state machines already done
 
 		__CFG_COUT__ << transitionName << " interface " << name << __E__;
+		++feConfigureAttemptCount;
 
-		preStateMachineExecution(i, transitionName);
-		fe->configure();
-		postStateMachineExecution(i);
-
-		// when done with fe configure, configure slow controls
-		if(!fe->VStateMachine::getSubIterationWork() &&
-		   !fe->VStateMachine::getIterationWork())
+		try
 		{
-			// configure slow controls and start slow controls workloop
-			//	slow controls workloop stays alive through start/stop.. and dies on halt
-			fe->configureSlowControls();
-			fe->startSlowControlsWorkLoop();
+			preStateMachineExecution(i, transitionName);
+			fe->configure();
+			postStateMachineExecution(i);
 
-			__CFG_COUT__ << "Done " << transitionName << " interface " << name << __E__;
+			// when done with fe configure, configure slow controls
+			if(!fe->VStateMachine::getSubIterationWork() &&
+			   !fe->VStateMachine::getIterationWork() &&
+			   !fe->VStateMachine::getSubsystemIterationWork())
+			{
+				// configure slow controls and start slow controls workloop
+				//	slow controls workloop stays alive through start/stop.. and dies on halt
+				fe->configureSlowControls();
+				fe->startSlowControlsWorkLoop();
+
+				__CFG_COUT__ << "Done " << transitionName << " interface " << name
+				             << __E__;
+			}
+		}
+		catch(const std::runtime_error& feConfigureError)
+		{
+			__CFG_COUT_ERR__ << transitionName << " interface " << name
+			                 << " failed: " << feConfigureError.what() << __E__;
+			feConfigureFailures.push_back(name + ": " + feConfigureError.what());
+		}
+		catch(...)
+		{
+			__CFG_COUT_ERR__ << transitionName << " interface " << name
+			                 << " failed with unknown exception." << __E__;
+			feConfigureFailures.push_back(name + ": unknown exception");
 		}
 	}
 	postStateMachineExecutionLoop();
+
+	if(!feConfigureFailures.empty())
+	{
+		__CFG_SS__ << feConfigureFailures.size() << " of " << feConfigureAttemptCount
+		           << " front-end interface(s) failed " << transitionName
+		           << " at SubsystemIteration "
+		           << VStateMachine::getSubsystemIterationIndexString() << " Iteration "
+		           << VStateMachine::getIterationIndex() << "."
+		           << VStateMachine::getSubIterationIndex() << ":";
+		for(const auto& feConfigureFailure : feConfigureFailures)
+			ss << "\n  - " << feConfigureFailure;
+		__CFG_SS_THROW__;
+	}
 
 	__CFG_COUT__ << "Done " << transitionName << " all interfaces." << __E__;
 }  // end configure()
@@ -2561,6 +2596,7 @@ bool FEVInterfacesManager::allFEWorkloopsAreDone(void)
 //==============================================================================
 void FEVInterfacesManager::preStateMachineExecutionLoop(void)
 {
+	VStateMachine::clearSubsystemIterationWork();
 	VStateMachine::clearIterationWork();
 	VStateMachine::clearSubIterationWork();
 
@@ -2569,8 +2605,7 @@ void FEVInterfacesManager::preStateMachineExecutionLoop(void)
 	__CFG_COUT__ << "Number of front ends to transition: " << theFENamesByPriority_.size()
 	             << __E__;
 
-	if(VStateMachine::getIterationIndex() == 0 &&
-	   VStateMachine::getSubIterationIndex() == 0)
+	if(VStateMachine::isFirstIteration())
 	{
 		// reset map for iterations done on first iteration
 
@@ -2579,11 +2614,29 @@ void FEVInterfacesManager::preStateMachineExecutionLoop(void)
 		stateMachinesIterationDone_.clear();
 		for(const auto& FEPair : theFEInterfaces_)
 			stateMachinesIterationDone_[FEPair.first] = false;  // init to not done
+
+		stateMachinesWaitingSubsystemIteration_.clear();
+		lastSubsystemIterationIndexSeen_ = VStateMachine::getSubsystemIterationIndex();
 	}
 	else
-		__CFG_COUT__ << "Iteration " << VStateMachine::getIterationIndex() << "."
+	{
+		__CFG_COUT__ << "SubsystemIteration "
+		             << VStateMachine::getSubsystemIterationIndexString() << " Iteration "
+		             << VStateMachine::getIterationIndex() << "."
 		             << VStateMachine::getSubIterationIndex() << "("
 		             << (int)subIterationWorkStateMachineIndex_ << ")" << __E__;
+
+		// a new subsystem-iteration re-arms the FEs that asked for it
+		if(VStateMachine::getSubsystemIterationIndex() !=
+		   lastSubsystemIterationIndexSeen_)
+		{
+			lastSubsystemIterationIndexSeen_ =
+			    VStateMachine::getSubsystemIterationIndex();
+			for(const auto& name : stateMachinesWaitingSubsystemIteration_)
+				stateMachinesIterationDone_[name] = false;
+			stateMachinesWaitingSubsystemIteration_.clear();
+		}
+	}
 }  // end preStateMachineExecutionLoop()
 
 //==============================================================================
@@ -2601,15 +2654,19 @@ void FEVInterfacesManager::preStateMachineExecution(unsigned int       i,
 	FEVInterface* fe = getFEInterfaceP(name);
 
 	fe->VStateMachine::setTransitionName(transitionName);
+	fe->VStateMachine::setSubsystemIterationIndex(
+	    VStateMachine::getSubsystemIterationIndex());
 	fe->VStateMachine::setIterationIndex(VStateMachine::getIterationIndex());
 	fe->VStateMachine::setSubIterationIndex(VStateMachine::getSubIterationIndex());
 	fe->VStateMachine::setSystemMinReadyForEventGenerationStartIteration(
 	    VStateMachine::getSystemMinReadyForEventGenerationStartIteration());
 
+	fe->VStateMachine::clearSubsystemIterationWork();
 	fe->VStateMachine::clearIterationWork();
 	fe->VStateMachine::clearSubIterationWork();
 
-	__CFG_COUT__ << "theStateMachineImplementation Iteration "
+	__CFG_COUT__ << "theStateMachineImplementation SubsystemIteration "
+	             << fe->VStateMachine::getSubsystemIterationIndexString() << " Iteration "
 	             << fe->VStateMachine::getIterationIndex() << "."
 	             << fe->VStateMachine::getSubIterationIndex() << __E__;
 }  // end preStateMachineExecution()
@@ -2629,7 +2686,7 @@ bool FEVInterfacesManager::postStateMachineExecution(unsigned int i)
 
 	FEVInterface* fe = getFEInterfaceP(name);
 
-	// sub-iteration has priority
+	// sub-iteration has highest priority
 	if(fe->VStateMachine::getSubIterationWork())
 	{
 		subIterationWorkStateMachineIndex_ = i;
@@ -2639,22 +2696,37 @@ bool FEVInterfacesManager::postStateMachineExecution(unsigned int i)
 		             << "' is flagged for another sub-iteration..." << __E__;
 		return false;  // to indicate state machine is NOT done with transition
 	}
+
+	subIterationWorkStateMachineIndex_ = -1;  // clear sub iteration work index
+
+	if(fe->VStateMachine::getIterationWork())
+	{
+		// iteration — this FE needs another iteration within this subsystem
+		stateMachinesIterationDone_[name] = false;
+		VStateMachine::indicateIterationWork();  // mark not done at
+		                                         // FEVInterfacesManager level
+		++stateMachinesIterationWorkCount_;      // increment still working count
+
+		__CFG_COUT__ << "FE Interface '" << name
+		             << "' is flagged for another iteration..." << __E__;
+		return false;  // to indicate state machine is NOT done with transition
+	}
+
+	if(fe->VStateMachine::getSubsystemIterationWork())
+	{
+		// subsystem-iteration — this FE is done with inner iterations
+		// but needs another cross-subsystem sync barrier
+		stateMachinesIterationDone_[name] = true;  // done with inner iterations
+		stateMachinesWaitingSubsystemIteration_.insert(name);
+		VStateMachine::indicateSubsystemIterationWork();
+
+		__CFG_COUT__ << "FE Interface '" << name
+		             << "' is flagged for another subsystem-iteration..." << __E__;
+	}
 	else
 	{
-		subIterationWorkStateMachineIndex_ = -1;  // clear sub iteration work index
-
-		bool& stateMachineDone = stateMachinesIterationDone_[name];
-		stateMachineDone       = !fe->VStateMachine::getIterationWork();
-
-		if(!stateMachineDone)
-		{
-			__CFG_COUT__ << "FE Interface '" << name
-			             << "' is flagged for another iteration..." << __E__;
-			VStateMachine::indicateIterationWork();  // mark not done at
-			                                         // FEVInterfacesManager level
-			++stateMachinesIterationWorkCount_;      // increment still working count
-			return false;  // to indicate state machine is NOT done with transition
-		}
+		// fully done
+		stateMachinesIterationDone_[name] = true;
 	}
 
 	fe->VStateMachine::setTransitionName("");  // clear transition
@@ -2672,6 +2744,10 @@ void FEVInterfacesManager::postStateMachineExecutionLoop(void)
 		__CFG_COUT__ << stateMachinesIterationWorkCount_
 		             << " FE Interface state machine implementation(s) flagged for "
 		                "another iteration..."
+		             << __E__;
+	else if(VStateMachine::getSubsystemIterationWork())
+		__CFG_COUT__ << "FE Interface state machine implementation(s) flagged for "
+		                "another subsystem-iteration (cross-subsystem sync)..."
 		             << __E__;
 	else
 		__CFG_COUT__ << "Done transitioning all state machine implementations..."
