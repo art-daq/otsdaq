@@ -132,13 +132,16 @@ void get(TableBase*&                          table,
 	// take advantage of version possibly being cached
 	if(table->isStored(version))
 	{
-		bool fillFailedBefore = false;  // true if the stored view is what a failed fill left behind
+		bool fillFailedBefore =
+		    false;  // true if the stored view is what a failed fill left behind
 		{
 			std::unique_lock<std::mutex> lock(fillFailedViewsMutex_);
-			fillFailedBefore = fillFailedViews_.erase(std::make_pair((const TableBase*)table, version)) > 0;
+			fillFailedBefore = fillFailedViews_.erase(
+			                       std::make_pair((const TableBase*)table, version)) > 0;
 		}
 
-		if(rawDataOnly || looseColumnMatching || fillFailedBefore)  // clear cached version
+		if(rawDataOnly || looseColumnMatching ||
+		   fillFailedBefore)  // clear cached version
 			table->eraseView(version);
 		else  // use cached version
 		{
@@ -293,7 +296,8 @@ void get(TableBase*&                          table,
 	}
 	catch(...)
 	{
-		if(table && table->isStored(version))  // same as above: mark the partly filled view
+		if(table &&
+		   table->isStored(version))  // same as above: mark the partly filled view
 		{
 			std::unique_lock<std::mutex> lock(fillFailedViewsMutex_);
 			fillFailedViews_.emplace(table, version);

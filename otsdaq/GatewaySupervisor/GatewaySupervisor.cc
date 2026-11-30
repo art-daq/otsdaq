@@ -4019,7 +4019,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					    << "\n"
 					    << "Iterator,<command>[,<parameter>] - command: iteratePlay "
 					       "(parameter: plan name), iteratePlayGenerated (parameter: "
-					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration 0|1>;<log "
+					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration "
+					       "0|1>;<log "
 					       "entry>, ';' for ','), iteratePause, iterateHalt, "
 					       "getIterationPlanStatus; replies with the Iterator's XML"
 					    << "\n"
@@ -4871,20 +4872,23 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					std::string iterParameter =
 					    comma == std::string::npos ? "" : rest.substr(comma + 1);
 					if(iterCommand == "iteratePlayGenerated")
-						std::replace(iterParameter.begin(), iterParameter.end(), ';', ',');
+						std::replace(
+						    iterParameter.begin(), iterParameter.end(), ';', ',');
 
 					HttpXmlDocument xmlOut;
 					try
 					{
 						if(iterCommand != "iteratePlay" &&
 						   iterCommand != "iteratePlayGenerated" &&
-						   iterCommand != "iteratePause" && iterCommand != "iterateHalt" &&
+						   iterCommand != "iteratePause" &&
+						   iterCommand != "iterateHalt" &&
 						   iterCommand != "getIterationPlanStatus")
 						{
-							__SS__ << "Unknown Iterator command '" << iterCommand
-							       << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
-							          "iterateHalt, getIterationPlanStatus)."
-							       << __E__;
+							__SS__
+							    << "Unknown Iterator command '" << iterCommand
+							    << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
+							       "iterateHalt, getIterationPlanStatus)."
+							    << __E__;
 							__SS_THROW__;
 						}
 						// same rule as the browser path: the Iterator may not take over a

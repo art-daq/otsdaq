@@ -48,13 +48,19 @@ USER_DATA = os.environ.get("USER_DATA", "")
 
 def cfg(*args):
     """read-only ConfigGUI request; returns the <DATA> element"""
-    r = subprocess.run(["ots_cfg_udp_test", "-y", CFG_IP, CFG_PORT] + list(args),
-                       capture_output=True, text=True)
+    r = subprocess.run(
+        ["ots_cfg_udp_test", "-y", CFG_IP, CFG_PORT] + list(args),
+        capture_output=True,
+        text=True,
+    )
     text = r.stdout + r.stderr
     i = text.find("<ROOT>")
     if i < 0:
-        sys.exit("No reply from the Configuration GUI at %s:%s: %s" % (CFG_IP, CFG_PORT, text.strip()[:300]))
-    root = ET.fromstring(text[i:text.rindex("</ROOT>") + 7])
+        sys.exit(
+            "No reply from the Configuration GUI at %s:%s: %s"
+            % (CFG_IP, CFG_PORT, text.strip()[:300])
+        )
+    root = ET.fromstring(text[i : text.rindex("</ROOT>") + 7])
     data = root.find("DATA")
     err = data.find("Error")
     if err is not None:
@@ -87,10 +93,19 @@ def table(name, version):
     headers = [e.get("value") for e in hdr.iter("ColumnHeader")]
     types = [e.get("value") for e in hdr.iter("ColumnType")]
     uidcol = headers[types.index("UID")] if "UID" in types else headers[0]
-    cols = [[unquote(v) for v in (e.get("value") or "").split(",")] if e.get("value") else []
-            for e in d.find("CurrentVersionRows").iter("ColCSV")]
+    cols = [
+        (
+            [unquote(v) for v in (e.get("value") or "").split(",")]
+            if e.get("value")
+            else []
+        )
+        for e in d.find("CurrentVersionRows").iter("ColCSV")
+    ]
     nrows = max((len(c) for c in cols), default=0)
-    rows = [{h: (cols[i][r] if r < len(cols[i]) else "") for i, h in enumerate(headers)} for r in range(nrows)]
+    rows = [
+        {h: (cols[i][r] if r < len(cols[i]) else "") for i, h in enumerate(headers)}
+        for r in range(nrows)
+    ]
     return headers, uidcol, rows
 
 
@@ -107,12 +122,22 @@ def listening():
             continue
         pids = re.findall(r"pid=(\d+)", line)
         if not pids:
-            out.setdefault(int(port), []).append((f[0], None, "?", "(process of another user)", ""))
+            out.setdefault(int(port), []).append(
+                (f[0], None, "?", "(process of another user)", "")
+            )
         for pid in sorted(set(pids)):
             try:
-                cmd = open("/proc/%s/cmdline" % pid, "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+                cmd = (
+                    open("/proc/%s/cmdline" % pid, "rb")
+                    .read()
+                    .replace(b"\0", b" ")
+                    .decode(errors="replace")
+                    .strip()
+                )
                 cwd = os.readlink("/proc/%s/cwd" % pid)
-                user = subprocess.run(["ps", "-o", "user=", "-p", pid], capture_output=True, text=True).stdout.strip()
+                user = subprocess.run(
+                    ["ps", "-o", "user=", "-p", pid], capture_output=True, text=True
+                ).stdout.strip()
             except OSError:
                 cmd, cwd, user = "?", "", "?"
             out.setdefault(int(port), []).append((f[0], pid, user, cmd, cwd))
@@ -125,7 +150,9 @@ INSTALL_DIR = os.path.dirname(os.path.realpath(USER_DATA)) if USER_DATA else ""
 def ours(sock):
     """a process of this installation: its command line names USER_DATA, or it runs inside the
     installation directory (e.g. ots_udp_hw_emulator started from there)"""
-    return bool(USER_DATA) and (USER_DATA in sock[3] or (sock[4] + "/").startswith(INSTALL_DIR + "/"))
+    return bool(USER_DATA) and (
+        USER_DATA in sock[3] or (sock[4] + "/").startswith(INSTALL_DIR + "/")
+    )
 
 
 def owner_text(port, socks):
@@ -143,7 +170,11 @@ def state_text(port, socks):
         return conflict
     mine = [s for s in socks.get(port, []) if ours(s)]
     if mine:
-        return "this installation (%s pid %s %s)" % (mine[0][0], mine[0][1], os.path.basename(mine[0][3].split()[0]))
+        return "this installation (%s pid %s %s)" % (
+            mine[0][0],
+            mine[0][1],
+            os.path.basename(mine[0][3].split()[0]),
+        )
     return "free"
 
 
@@ -194,18 +225,35 @@ def main():
                         continue  # empty or not a number (e.g. a port name)
                     cells.append((gtype, tname, uid, c, row[c], port, var, status))
 
-    env = sorted((k, int(v)) for k, v in os.environ.items() if k.startswith("OTS_") and "PORT" in k and v.isdigit())
+    env = sorted(
+        (k, int(v))
+        for k, v in os.environ.items()
+        if k.startswith("OTS_") and "PORT" in k and v.isdigit()
+    )
 
     conflicts = 0
     print("\nPorts in the active groups (On rows first):")
-    print("  %-14s %-34s %-24s %-28s %-7s %s" % ("group", "table", "row", "column", "port", "state on this host"))
+    print(
+        "  %-14s %-34s %-24s %-28s %-7s %s"
+        % ("group", "table", "row", "column", "port", "state on this host")
+    )
     for c in sorted(cells, key=lambda c: (c[7] == "Off", c[1], c[2])):
         gtype, tname, uid, col, raw, port, var, status = c
         own = owner_text(port, socks) if port else ""
         conflicts += bool(own) and status != "Off"
         shown = "%s (%s)" % (port, "$" + var) if var else str(port)
-        print("  %-14s %-34s %-24s %-28s %-7s %s%s" % (gtype, tname, uid[:24], col[:28], shown, state_text(port, socks) if port else "",
-                                                       "  [row Off]" if status == "Off" else ""))
+        print(
+            "  %-14s %-34s %-24s %-28s %-7s %s%s"
+            % (
+                gtype,
+                tname,
+                uid[:24],
+                col[:28],
+                shown,
+                state_text(port, socks) if port else "",
+                "  [row Off]" if status == "Off" else "",
+            )
+        )
     print("\nPorts from the environment (setup_ots.sh):")
     for k, v in env:
         own = owner_text(v, socks)
@@ -221,26 +269,48 @@ def main():
                 continue
             new = port + a.offset
             own = owner_text(new, socks)
-            print("  %-34s %-24s %-28s %5d -> %-5d %s" % (tname, uid[:24], col[:28], port, new, own or "free"))
+            print(
+                "  %-34s %-24s %-28s %5d -> %-5d %s"
+                % (tname, uid[:24], col[:28], port, new, own or "free")
+            )
             edits.setdefault(gtype, []).append("%s/%s/%s=%d" % (tname, uid, col, new))
-            if col == "InterfacePort" and any("ots_udp_hw_emulator" in sk[3] for sk in socks.get(port, [])):
-                notes.append("the emulator listens on %d: after the restart run emulator_ctl.sh stop %d; emulator_ctl.sh start %d" % (port, port, new))
+            if col == "InterfacePort" and any(
+                "ots_udp_hw_emulator" in sk[3] for sk in socks.get(port, [])
+            ):
+                notes.append(
+                    "the emulator listens on %d: after the restart run emulator_ctl.sh stop %d; emulator_ctl.sh start %d"
+                    % (port, port, new)
+                )
         for n in notes:
             print("  NOTE: " + n)
-        print("\n  environment (edit setup_ots.sh yourself; cells written as ${VAR} follow it):")
+        print(
+            "\n  environment (edit setup_ots.sh yourself; cells written as ${VAR} follow it):"
+        )
         for k, v in env:
             own = owner_text(v + a.offset, socks)
             print("    export %s=%d   %s" % (k, v + a.offset, own or ""))
         if a.apply:
             for gtype, ed in edits.items():
                 print("\n=== %s group: %d port edits" % (gtype, len(ed)), flush=True)
-                r = subprocess.run([os.path.join(HERE, "cfg_udp_edit_group.sh"), "-t", gtype,
-                                    "-c", "Ports moved by %+d (isolate_ots_ports.py)" % a.offset]
-                                   + (["-w"] if a.accept_warnings else []) + ed)
+                r = subprocess.run(
+                    [
+                        os.path.join(HERE, "cfg_udp_edit_group.sh"),
+                        "-t",
+                        gtype,
+                        "-c",
+                        "Ports moved by %+d (isolate_ots_ports.py)" % a.offset,
+                    ]
+                    + (["-w"] if a.accept_warnings else [])
+                    + ed
+                )
                 if r.returncode != 0:
-                    sys.exit("cfg_udp_edit_group.sh failed for the %s group (tree warnings above? rerun with "
-                             "--accept-warnings if they were there before)." % gtype)
-            print("\nDone. Change the environment lines above in setup_ots.sh, then restart ots (twice for context ports).")
+                    sys.exit(
+                        "cfg_udp_edit_group.sh failed for the %s group (tree warnings above? rerun with "
+                        "--accept-warnings if they were there before)." % gtype
+                    )
+            print(
+                "\nDone. Change the environment lines above in setup_ots.sh, then restart ots (twice for context ports)."
+            )
         else:
             print("\n(not applied: add --apply)")
 

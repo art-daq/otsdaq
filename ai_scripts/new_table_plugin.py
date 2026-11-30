@@ -28,7 +28,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-H = '''#ifndef _ots_@NAME@_h_
+H = """#ifndef _ots_@NAME@_h_
 #define _ots_@NAME@_h_
 
 #include "otsdaq/TableCore/TableBase.h"
@@ -64,9 +64,9 @@ class @NAME@ : public TableBase
 };
 }  // namespace ots
 #endif
-'''
+"""
 
-CC = '''#include "@INCDIR@/@NAME@.h"
+CC = """#include "@INCDIR@/@NAME@.h"
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
 #include "otsdaq/Macros/TablePluginMacros.h"
 
@@ -131,7 +131,7 @@ const @NAME@::Row& @NAME@::getRow(const std::string& recordUID) const
 }  // end getRow()
 
 DEFINE_OTS_TABLE(@NAME@)
-'''
+"""
 
 TEXT_TYPES = ("Data", "UniqueData", "MultilineData", "FixedChoiceData", "BitMap")
 BOOL_TYPES = ("OnOff", "TrueFalse", "YesNo")
@@ -171,7 +171,7 @@ def main():
                 print(__doc__)
                 return 1
             val = a[i + 1]
-            a = a[:i] + a[i + 2:]
+            a = a[:i] + a[i + 2 :]
             if opt == "--include-dir":
                 inc = val.rstrip("/")
             elif opt == "--into":
@@ -189,54 +189,91 @@ def main():
             sys.exit("USER_DATA is not set (source setup_ots.sh) and no --info given.")
         info = os.path.join(os.environ["USER_DATA"], "TableInfo", name + "Info.xml")
     if not os.path.exists(info):
-        sys.exit("No table definition %s. Create it first, e.g.:\n"
-                 "  ai_scripts/tableinfo.py new %s \"Setting:Data:NUMBER:10\" \"Label:Data\"" % (info, name))
+        sys.exit(
+            "No table definition %s. Create it first, e.g.:\n"
+            '  ai_scripts/tableinfo.py new %s "Setting:Data:NUMBER:10" "Label:Data"'
+            % (info, name)
+        )
     cols = read_columns(info)
 
     members, body, notcopied = [], [], []
-    has_status = any(c.get("Name") == "Status" and c.get("Type") == "OnOff" for c in cols)
+    has_status = any(
+        c.get("Name") == "Status" and c.get("Type") == "OnOff" for c in cols
+    )
     for c in cols:
-        cname, ctype, dtype = c.get("Name", ""), c.get("Type", ""), c.get("DataType", "STRING")
+        cname, ctype, dtype = (
+            c.get("Name", ""),
+            c.get("Type", ""),
+            c.get("DataType", "STRING"),
+        )
         default = c.get("DefaultValue", "")
         if ctype == "UID":
-            members.append('\t\tstd::string recordUID_;  ///< UID column %s\n' % cname)
+            members.append("\t\tstd::string recordUID_;  ///< UID column %s\n" % cname)
         elif cname == "Status" and ctype == "OnOff" and has_status:
             continue  # used to skip rows
         elif ctype in SKIP_TYPES or ctype.startswith(("ChildLink", "GroupID")):
             notcopied.append("%s (%s)" % (cname, ctype))
         elif ctype in BOOL_TYPES:
-            members.append("\t\tbool %s = false;  ///< %s %s\n" % (member_name(cname), cname, ctype))
-            body.append('\t\tchildPair.second.getNode("%s").getValue(row.%s);' % (cname, member_name(cname)))
+            members.append(
+                "\t\tbool %s = false;  ///< %s %s\n"
+                % (member_name(cname), cname, ctype)
+            )
+            body.append(
+                '\t\tchildPair.second.getNode("%s").getValue(row.%s);'
+                % (cname, member_name(cname))
+            )
         elif ctype in TEXT_TYPES and dtype == "NUMBER":
             t = number_type(default)
-            members.append("\t\t%s %s = 0;  ///< %s (NUMBER)\n" % (t, member_name(cname), cname))
-            body.append('\t\tchildPair.second.getNode("%s").getValue(row.%s);' % (cname, member_name(cname)))
+            members.append(
+                "\t\t%s %s = 0;  ///< %s (NUMBER)\n" % (t, member_name(cname), cname)
+            )
+            body.append(
+                '\t\tchildPair.second.getNode("%s").getValue(row.%s);'
+                % (cname, member_name(cname))
+            )
         elif ctype in TEXT_TYPES:
-            members.append("\t\tstd::string %s;  ///< %s %s\n" % (member_name(cname), cname, ctype))
-            body.append('\t\tchildPair.second.getNode("%s").getValue(row.%s);' % (cname, member_name(cname)))
+            members.append(
+                "\t\tstd::string %s;  ///< %s %s\n" % (member_name(cname), cname, ctype)
+            )
+            body.append(
+                '\t\tchildPair.second.getNode("%s").getValue(row.%s);'
+                % (cname, member_name(cname))
+            )
         else:
             notcopied.append("%s (%s, unknown here)" % (cname, ctype))
     if notcopied:
-        members.append("\n\t\t// not copied (follow links with childPair.second.getNode(\"<link column>\")): %s\n" % ", ".join(notcopied))
+        members.append(
+            '\n\t\t// not copied (follow links with childPair.second.getNode("<link column>")): %s\n'
+            % ", ".join(notcopied)
+        )
 
     init = ""
     if has_status:
-        init += ('\t\t// only rows with Status On\n\t\tbool status = false;\n'
-                 '\t\tchildPair.second.getNode("Status").getValue(status);\n\t\tif(!status)\n\t\t\tcontinue;\n\n')
-    init += "\t\tRow row;\n\t\trow.recordUID_ = childPair.first;\n" if any(c.get("Type") == "UID" for c in cols) else "\t\tRow row;\n"
+        init += (
+            "\t\t// only rows with Status On\n\t\tbool status = false;\n"
+            '\t\tchildPair.second.getNode("Status").getValue(status);\n\t\tif(!status)\n\t\t\tcontinue;\n\n'
+        )
+    init += (
+        "\t\tRow row;\n\t\trow.recordUID_ = childPair.first;\n"
+        if any(c.get("Type") == "UID" for c in cols)
+        else "\t\tRow row;\n"
+    )
     init += "\n".join(body) + "\n"
 
     out = into or ("./%s_scaffold" % name)
     os.makedirs(out, exist_ok=True)
-    files = (("%s.h" % name, H.replace("@ROWMEMBERS@", "".join(members))),
-             ("%s_table.cc" % name, CC.replace("@INITBODY@", init)))
+    files = (
+        ("%s.h" % name, H.replace("@ROWMEMBERS@", "".join(members))),
+        ("%s_table.cc" % name, CC.replace("@INITBODY@", init)),
+    )
     for fn, text in files:
         path = os.path.join(out, fn)
         if os.path.exists(path):
             sys.exit("%s exists: not overwriting." % path)
         open(path, "w").write(text.replace("@NAME@", name).replace("@INCDIR@", inc))
     print("Wrote %s/%s.h and %s/%s_table.cc from %s" % (out, name, out, name, info))
-    print("""
+    print(
+        """
 Next steps (the build is the user's: mz_uc for a new file, then mb):
  1. Copy both files into the repository's table plugin directory (include path %s) and add to its CMakeLists.txt:
         cet_build_plugin(%s otsdaq::table)       # after: include(otsdaq::table)
@@ -246,7 +283,9 @@ Next steps (the build is the user's: mz_uc for a new file, then mb):
  2. After the build, restart ots. Check the library exists: ls $OTSDAQ_LIB | grep %s_table
     (a missing or unloadable plugin is NOT an error: ots silently uses the generic table and init() never runs).
  3. Check that init() ran: its __COUT__ line in the Gateway log at Configure, or the effect you made it have.
-    ai_skills/table-plugins.md.""" % (inc, name, name, name, name, name, name))
+    ai_skills/table-plugins.md."""
+        % (inc, name, name, name, name, name, name)
+    )
     return 0
 
 
