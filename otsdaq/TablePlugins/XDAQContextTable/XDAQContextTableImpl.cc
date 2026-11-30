@@ -1,5 +1,5 @@
-#include "otsdaq/TablePlugins/XDAQContextTable/XDAQContextTable.h"
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
+#include "otsdaq/TablePlugins/XDAQContextTable/XDAQContextTable.h"
 
 #include <stdio.h>
 #include <fstream>  // std::fstream
@@ -570,8 +570,8 @@ void XDAQContextTable::outputXDAQXML(std::ostream& out)
 		if(!context.status_)  // comment out if disabled
 			out << "\t<!--\n";
 
-		out << "\t<xc:Context id=\"" << context.id_ << "\" url=\"" << context.address_ << ":"
-		    << context.port_ << "\">"
+		out << "\t<xc:Context id=\"" << context.id_ << "\" url=\"" << context.address_
+		    << ":" << context.port_ << "\">"
 		    << "\n\n";
 
 		for(XDAQApplication& app : context.applications_)
@@ -619,8 +619,9 @@ void XDAQContextTable::outputXDAQXML(std::ostream& out)
 				if(!appProperty.status_)
 					out << "\t\t\t\t<!--\n";
 
-				out << "\t\t\t\t<" << appProperty.name_ << " xsi:type=\"" << appProperty.type_
-				    << "\">" << appProperty.value_ << "</" << appProperty.name_ << ">\n";
+				out << "\t\t\t\t<" << appProperty.name_ << " xsi:type=\""
+				    << appProperty.type_ << "\">" << appProperty.value_ << "</"
+				    << appProperty.name_ << ">\n";
 
 				if(!appProperty.status_)
 					out << "\t\t\t\t-->\n";

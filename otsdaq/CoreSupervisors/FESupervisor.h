@@ -98,12 +98,12 @@ class FESupervisor : public CoreSupervisorBase
 
 	// ZeroMQ Publisher
 #ifndef OTS_MAXLITE
-	zmq::context_t dp_context_;                ///< ZeroMQ context (1 I/O thread by default)
-	zmq::socket_t  dp_socket_;                 ///< PUB socket
+	zmq::context_t dp_context_;  ///< ZeroMQ context (1 I/O thread by default)
+	zmq::socket_t  dp_socket_;   ///< PUB socket
 #endif
-	std::string    dp_endpoint_;               ///< Cached endpoint string (for debugging)
-	std::string    dp_topic_;                  ///< Cached topic string (sent with every payload)
-	bool           dp_isInitialized_ = false;  ///< Guard: have we called init() ?
+	std::string dp_endpoint_;               ///< Cached endpoint string (for debugging)
+	std::string dp_topic_;                  ///< Cached topic string (sent with every payload)
+	bool        dp_isInitialized_ = false;  ///< Guard: have we called init() ?
 };
 
 }  // namespace ots

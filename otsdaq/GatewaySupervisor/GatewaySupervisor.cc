@@ -32,14 +32,14 @@
 #include <sstream>
 
 #include <sys/stat.h>  // for mkdir
-#include <cctype>      // for std::isspace
-#include <chrono>      // std::chrono::seconds
-#include <cstdio>      // for snprintf
-#include <fstream>
-#include <thread>  // std::this_thread::sleep_for
-#include <iomanip>  // std::setw etc.
-#include <functional>
 #include <algorithm>
+#include <cctype>  // for std::isspace
+#include <chrono>  // std::chrono::seconds
+#include <cstdio>  // for snprintf
+#include <fstream>
+#include <functional>
+#include <iomanip>  // std::setw etc.
+#include <thread>   // std::this_thread::sleep_for
 
 using namespace ots;
 
@@ -605,7 +605,8 @@ try
 		sleepUnlessStopped(5);  // stagger the two loops a bit
 	__COUTV__(doDisconnected);
 
-	std::chrono::high_resolution_clock::time_point lastStatus =  // not _V2:: (libstdc++-internal name)
+	std::chrono::high_resolution_clock::time_point
+	    lastStatus =  // not _V2:: (libstdc++-internal name)
 	    std::chrono::high_resolution_clock::now();
 	time_t lastSlowStatusWarnTime =
 	    time(0);  // suppress during startup while remote gateways are coming up
