@@ -32,14 +32,14 @@
 #include <sstream>
 
 #include <sys/stat.h>  // for mkdir
-#include <cctype>      // for std::isspace
-#include <chrono>      // std::chrono::seconds
-#include <cstdio>      // for snprintf
-#include <fstream>
-#include <thread>  // std::this_thread::sleep_for
-#include <iomanip>  // std::setw etc.
-#include <functional>
 #include <algorithm>
+#include <cctype>  // for std::isspace
+#include <chrono>  // std::chrono::seconds
+#include <cstdio>  // for snprintf
+#include <fstream>
+#include <functional>
+#include <iomanip>  // std::setw etc.
+#include <thread>   // std::this_thread::sleep_for
 
 using namespace ots;
 
@@ -605,7 +605,8 @@ try
 		sleepUnlessStopped(5);  // stagger the two loops a bit
 	__COUTV__(doDisconnected);
 
-	std::chrono::high_resolution_clock::time_point lastStatus =  // not _V2:: (libstdc++-internal name)
+	std::chrono::high_resolution_clock::time_point
+	    lastStatus =  // not _V2:: (libstdc++-internal name)
 	    std::chrono::high_resolution_clock::now();
 	time_t lastSlowStatusWarnTime =
 	    time(0);  // suppress during startup while remote gateways are coming up
@@ -4021,7 +4022,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					    << "\n"
 					    << "Iterator,<command>[,<parameter>] - command: iteratePlay "
 					       "(parameter: plan name), iteratePlayGenerated (parameter: "
-					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration 0|1>;<log "
+					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration "
+					       "0|1>;<log "
 					       "entry>, ';' for ','), iteratePause, iterateHalt, "
 					       "getIterationPlanStatus; replies with the Iterator's XML"
 					    << "\n"
@@ -4873,20 +4875,23 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					std::string iterParameter =
 					    comma == std::string::npos ? "" : rest.substr(comma + 1);
 					if(iterCommand == "iteratePlayGenerated")
-						std::replace(iterParameter.begin(), iterParameter.end(), ';', ',');
+						std::replace(
+						    iterParameter.begin(), iterParameter.end(), ';', ',');
 
 					HttpXmlDocument xmlOut;
 					try
 					{
 						if(iterCommand != "iteratePlay" &&
 						   iterCommand != "iteratePlayGenerated" &&
-						   iterCommand != "iteratePause" && iterCommand != "iterateHalt" &&
+						   iterCommand != "iteratePause" &&
+						   iterCommand != "iterateHalt" &&
 						   iterCommand != "getIterationPlanStatus")
 						{
-							__SS__ << "Unknown Iterator command '" << iterCommand
-							       << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
-							          "iterateHalt, getIterationPlanStatus)."
-							       << __E__;
+							__SS__
+							    << "Unknown Iterator command '" << iterCommand
+							    << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
+							       "iterateHalt, getIterationPlanStatus)."
+							    << __E__;
 							__SS_THROW__;
 						}
 						// same rule as the browser path: the Iterator may not take over a
@@ -12573,7 +12578,8 @@ try
 		else if(requestType == "accountSettings")
 		{
 			std::string type = CgiDataUtilities::postData(
-			    cgiIn, "type");  // updateAccount, createAccount, deleteAccount
+			    cgiIn,
+			    "type");  // updateAccount, createAccount, deleteAccount, resetPassword
 			int type_int = -1;
 
 			if(type == "updateAccount")
@@ -12582,6 +12588,8 @@ try
 				type_int = theWebUsers_.MOD_TYPE_ADD;
 			else if(type == "deleteAccount")
 				type_int = theWebUsers_.MOD_TYPE_DELETE;
+			else if(type == "resetPassword")
+				type_int = theWebUsers_.MOD_TYPE_RESET_PASSWORD;
 
 			std::string username    = CgiDataUtilities::postData(cgiIn, "username");
 			std::string displayname = CgiDataUtilities::postData(cgiIn, "displayname");

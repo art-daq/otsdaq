@@ -31,15 +31,24 @@ META = {"Author", "RecordInsertionTime"}
 
 
 def cfg(*args):
-    r = subprocess.run(["ots_cfg_udp_test", "-y", CFG_IP, CFG_PORT] + list(args), capture_output=True, text=True)
+    r = subprocess.run(
+        ["ots_cfg_udp_test", "-y", CFG_IP, CFG_PORT] + list(args),
+        capture_output=True,
+        text=True,
+    )
     text = r.stdout + r.stderr
     i = text.find("<ROOT>")
     if i < 0:
-        sys.exit("No reply from the Configuration GUI at %s:%s: %s" % (CFG_IP, CFG_PORT, text.strip()[:300]))
-    data = ET.fromstring(text[i:text.rindex("</ROOT>") + 7]).find("DATA")
+        sys.exit(
+            "No reply from the Configuration GUI at %s:%s: %s"
+            % (CFG_IP, CFG_PORT, text.strip()[:300])
+        )
+    data = ET.fromstring(text[i : text.rindex("</ROOT>") + 7]).find("DATA")
     err = data.find("Error")
     if err is not None:
-        sys.exit("ERROR from the Configuration GUI: %s" % err.get("value").strip()[:400])
+        sys.exit(
+            "ERROR from the Configuration GUI: %s" % err.get("value").strip()[:400]
+        )
     return data
 
 
@@ -48,10 +57,15 @@ def resolve(spec):
     kind, _, val = spec.partition(":")
     if kind == "alias":
         d = cfg("getGroupAliases")
-        for a, n, k in zip(d.iter("GroupAlias"), d.iter("GroupName"), d.iter("GroupKey")):
+        for a, n, k in zip(
+            d.iter("GroupAlias"), d.iter("GroupName"), d.iter("GroupKey")
+        ):
             if a.get("value") == val:
                 return n.get("value"), k.get("value")
-        sys.exit("No group alias '%s' in the active Backbone (cfg_udp_list_aliases.sh lists them)." % val)
+        sys.exit(
+            "No group alias '%s' in the active Backbone (cfg_udp_list_aliases.sh lists them)."
+            % val
+        )
     if kind == "active":
         d = cfg("getActiveTableGroups")
         n, k = d.find("%s-ActiveGroupName" % val), d.find("%s-ActiveGroupKey" % val)
@@ -60,12 +74,19 @@ def resolve(spec):
         return n.get("value"), k.get("value")
     if val and val.lstrip("-").isdigit():
         return kind, val
-    sys.exit("Cannot read '%s': use <group>:<key>, alias:<name> or active:<type>." % spec)
+    sys.exit(
+        "Cannot read '%s': use <group>:<key>, alias:<name> or active:<type>." % spec
+    )
 
 
 def members(group, key):
     d = cfg("getSpecificTableGroup", "groupName=" + group, "groupKey=" + key)
-    return dict(zip((e.get("value") for e in d.iter("MemberName")), (e.get("value") for e in d.iter("MemberVersion"))))
+    return dict(
+        zip(
+            (e.get("value") for e in d.iter("MemberName")),
+            (e.get("value") for e in d.iter("MemberVersion")),
+        )
+    )
 
 
 def table(name, version):
@@ -74,12 +95,16 @@ def table(name, version):
     headers = [e.get("value") for e in hdr.iter("ColumnHeader")]
     types = [e.get("value") for e in hdr.iter("ColumnType")]
     uid = headers[types.index("UID")] if "UID" in types else headers[0]
-    cols = [[unquote(v) for v in e.get("value").split(",")] if e.get("value") else []
-            for e in d.find("CurrentVersionRows").iter("ColCSV")]
+    cols = [
+        [unquote(v) for v in e.get("value").split(",")] if e.get("value") else []
+        for e in d.find("CurrentVersionRows").iter("ColCSV")
+    ]
     n = max((len(c) for c in cols), default=0)
     rows = {}
     for r in range(n):
-        row = {h: (cols[i][r] if r < len(cols[i]) else "") for i, h in enumerate(headers)}
+        row = {
+            h: (cols[i][r] if r < len(cols[i]) else "") for i, h in enumerate(headers)
+        }
         rows[row[uid]] = row
     return headers, uid, rows
 
@@ -98,9 +123,11 @@ def main():
     ma, mb = members(*A), members(*B)
     ndiff = 0
     for t in sorted(set(ma) - set(mb)):
-        print("\n%s v%s: only in A" % (t, ma[t])); ndiff += 1
+        print("\n%s v%s: only in A" % (t, ma[t]))
+        ndiff += 1
     for t in sorted(set(mb) - set(ma)):
-        print("\n%s v%s: only in B" % (t, mb[t])); ndiff += 1
+        print("\n%s v%s: only in B" % (t, mb[t]))
+        ndiff += 1
     for t in sorted(set(ma) & set(mb)):
         if ma[t] == mb[t]:
             continue
@@ -111,25 +138,35 @@ def main():
         changed = 0
         for c in hb:
             if c not in ha:
-                print("  column added: %s" % c); changed += 1
+                print("  column added: %s" % c)
+                changed += 1
         for c in ha:
             if c not in hb:
-                print("  column removed: %s" % c); changed += 1
+                print("  column removed: %s" % c)
+                changed += 1
         for u in ra:
             if u not in rb:
-                print("  row removed: %s" % u); changed += 1
+                print("  row removed: %s" % u)
+                changed += 1
         for u in rb:
             if u not in ra:
-                print("  row added:   %s" % u); changed += 1
+                print("  row added:   %s" % u)
+                changed += 1
         for u in ra:
             if u not in rb:
                 continue
             for c in hb:
-                if c in ha and (show_meta or c not in META) and ra[u].get(c) != rb[u].get(c):
+                if (
+                    c in ha
+                    and (show_meta or c not in META)
+                    and ra[u].get(c) != rb[u].get(c)
+                ):
                     print("  %s / %s: %r -> %r" % (u, c, ra[u].get(c), rb[u].get(c)))
                     changed += 1
         if not changed and not show_meta:
-            print("  (no data change: only Author/RecordInsertionTime, or a re-save; --all-columns shows them)")
+            print(
+                "  (no data change: only Author/RecordInsertionTime, or a re-save; --all-columns shows them)"
+            )
     same = sum(1 for t in set(ma) & set(mb) if ma[t] == mb[t])
     print("\n%d table(s) differ, %d identical." % (ndiff, same))
     return 3 if ndiff else 0

@@ -32,7 +32,6 @@ import re
 import socket
 import sys
 import time
-import xml.etree.ElementTree as ET
 from html import unescape
 from urllib.parse import quote, unquote
 
@@ -53,14 +52,20 @@ def udp(msg, timeout=30.0):
                 break
             s.settimeout(1.0)
     except socket.timeout:
+        # no further datagram: the reply is complete (an empty reply is handled below)
         pass
     if not out:
-        sys.exit("No reply from Macro Maker at %s:%d (OTS_MACROMAKER_UDP_IP/PORT; is ots running and Configured?)." % (MM_IP, MM_PORT))
+        sys.exit(
+            "No reply from Macro Maker at %s:%d (OTS_MACROMAKER_UDP_IP/PORT; is ots running and Configured?)."
+            % (MM_IP, MM_PORT)
+        )
     return out.decode(errors="replace")
 
 
 def macro_dir(private):
-    sdp = os.environ.get("SERVICE_DATA_PATH") or (os.environ.get("USER_DATA", "") + "/ServiceData")
+    sdp = os.environ.get("SERVICE_DATA_PATH") or (
+        os.environ.get("USER_DATA", "") + "/ServiceData"
+    )
     if not os.path.isdir(sdp):
         sys.exit("No ServiceData directory (%s): source setup_ots.sh first." % sdp)
     return os.path.join(sdp, "MacroData", "NO-USER" if private else "publicMacros")
@@ -73,12 +78,14 @@ def fe_info():
     for v in re.findall(r"<FEMacros value='([^']*)'/>", t):
         f = v.split(";")
         cls, uid, i, macros = f[2], f[3], 4, {}
-        while i + 3 < len(f):  # name; permission; tooltip; nIn; inputs...; nOut; outputs...
+        while i + 3 < len(
+            f
+        ):  # name; permission; tooltip; nIn; inputs...; nOut; outputs...
             name, tip, nin = unquote(f[i]), unquote(f[i + 2]), int(f[i + 3])
-            ins = [unquote(x) for x in f[i + 4:i + 4 + nin]]
+            ins = [unquote(x) for x in f[i + 4 : i + 4 + nin]]
             j = i + 4 + nin
             nout = int(f[j])
-            outs = [unquote(x) for x in f[j + 1:j + 1 + nout]]
+            outs = [unquote(x) for x in f[j + 1 : j + 1 + nout]]
             macros[name] = (ins, outs, tip)
             i = j + 1 + nout
         fes[uid] = (cls, macros)
@@ -93,7 +100,8 @@ def is_var(field):
 
 def parse_macro_file(path):
     """(sequence string, notes, lsbf) of a Macro Maker macro file"""
-    t = open(path).read().replace("\n", "")
+    with open(path) as macroFile:
+        t = macroFile.read().replace("\n", "")
     m = re.search(r'"sequence":"([^"]*)"', t)
     if not m:
         sys.exit("%s is not a Macro Maker macro file (no sequence)." % path)
@@ -118,7 +126,12 @@ def macro_vars(seq):
         if kind == "r":
             if fields and is_var(fields[0]) and fields[0] not in ins:
                 ins.append(fields[0])
-            if len(fields) > 1 and fields[1] and is_var(fields[1]) and fields[1] not in outs:
+            if (
+                len(fields) > 1
+                and fields[1]
+                and is_var(fields[1])
+                and fields[1] not in outs
+            ):
                 outs.append(fields[1])
         elif kind in ("w", "d"):
             for fld in fields:
@@ -128,7 +141,7 @@ def macro_vars(seq):
 
 
 def find_macro_file(name, private=None):
-    for priv in ([private] if private is not None else [False, True]):
+    for priv in [private] if private is not None else [False, True]:
         p = os.path.join(macro_dir(priv), name + ".dat")
         if os.path.isfile(p):
             return p, priv
@@ -138,14 +151,22 @@ def find_macro_file(name, private=None):
 def describe_step(p):
     k = p[1]
     if k == "w":
-        return "write 0x%s <- %s" % (p[2], ("$" + p[3]) if is_var(p[3]) else "0x" + p[3])
+        return "write 0x%s <- %s" % (
+            p[2],
+            ("$" + p[3]) if is_var(p[3]) else "0x" + p[3],
+        )
     if k == "r":
         a = ("$" + p[2]) if is_var(p[2]) else "0x" + p[2]
-        return "read  %s%s" % (a, (" -> $" + p[3]) if len(p) > 3 and p[3] else " (value not kept)")
+        return "read  %s%s" % (
+            a,
+            (" -> $" + p[3]) if len(p) > 3 and p[3] else " (value not kept)",
+        )
     if k == "d":
         if is_var(p[2]):
             return "delay $%s ms" % p[2]
-        return "delay %d ms" % (int(p[2]) if p[2].isdigit() else int(p[2], 16))  # digits: decimal (browser), hex letters: hand-written
+        return "delay %d ms" % (
+            int(p[2]) if p[2].isdigit() else int(p[2], 16)
+        )  # digits: decimal (browser), hex letters: hand-written
     return "?" + ":".join(p)
 
 
@@ -156,11 +177,21 @@ def cmd_list(a):
             continue
         print("%s (%s)" % (uid, cls))
         for n, (i, o, tip) in macros.items():
-            print("    FE macro %-30s in: %-40s out: %s" % (n, ", ".join(i) or "-", ", ".join(o) or "-"))
+            print(
+                "    FE macro %-30s in: %-40s out: %s"
+                % (n, ", ".join(i) or "-", ", ".join(o) or "-")
+            )
     for priv in (False, True):
         d = macro_dir(priv)
-        names = sorted(x[:-4] for x in os.listdir(d) if x.endswith(".dat")) if os.path.isdir(d) else []
-        print("%s Macro Maker macros (%s): %s" % ("Private (NO-USER)" if priv else "Public", d, ", ".join(names) or "none"))
+        names = (
+            sorted(x[:-4] for x in os.listdir(d) if x.endswith(".dat"))
+            if os.path.isdir(d)
+            else []
+        )
+        print(
+            "%s Macro Maker macros (%s): %s"
+            % ("Private (NO-USER)" if priv else "Public", d, ", ".join(names) or "none")
+        )
 
 
 def cmd_show(a):
@@ -171,7 +202,16 @@ def cmd_show(a):
         sys.exit("No Macro Maker macro '%s' (list shows them)." % a[0])
     seq, notes, lsbf = parse_macro_file(p)
     ins, outs = macro_vars(seq)
-    print("%s (%s) %s; LSBF=%s%s" % (a[0], "private" if priv else "public", p, lsbf, "; notes: " + notes if notes else ""))
+    print(
+        "%s (%s) %s; LSBF=%s%s"
+        % (
+            a[0],
+            "private" if priv else "public",
+            p,
+            lsbf,
+            "; notes: " + notes if notes else "",
+        )
+    )
     for p_ in steps_of(seq):
         print("  %s  %s" % (p_[0], describe_step(p_)))
     print("inputs: %s | outputs: %s" % (", ".join(ins) or "-", ", ".join(outs) or "-"))
@@ -195,10 +235,16 @@ def cmd_run(a):
         sys.exit("No front end '%s' (known: %s)." % (uid, ", ".join(fes)))
     cls, macros = fes[uid]
     if mtype is None:
-        mtype = "fe" if name in macros else ("public" if find_macro_file(name, False)[0] else "private")
+        mtype = (
+            "fe"
+            if name in macros
+            else ("public" if find_macro_file(name, False)[0] else "private")
+        )
     if mtype == "fe":
         if name not in macros:
-            sys.exit("%s has no FE macro '%s' (it has: %s)." % (uid, name, "; ".join(macros)))
+            sys.exit(
+                "%s has no FE macro '%s' (it has: %s)." % (uid, name, "; ".join(macros))
+            )
         ins, outs = macros[name][0], macros[name][1]
     else:
         p, _ = find_macro_file(name, mtype == "private")
@@ -208,16 +254,32 @@ def cmd_run(a):
     given = {}
     for s in kv:
         # input names may contain '=' (e.g. "Pause Slow Controls (Default = false)"): match the longest known name
-        k = next((i for i in sorted(ins, key=len, reverse=True) if s.startswith(i + "=")), None)
+        k = next(
+            (i for i in sorted(ins, key=len, reverse=True) if s.startswith(i + "=")),
+            None,
+        )
         if not k:
-            sys.exit("'%s' is not name=value for an input of %s (inputs: %s)." % (s, name, ", ".join(ins) or "none"))
-        given[k] = s[len(k) + 1:]
+            sys.exit(
+                "'%s' is not name=value for an input of %s (inputs: %s)."
+                % (s, name, ", ".join(ins) or "none")
+            )
+        given[k] = s[len(k) + 1 :]
     missing = [i for i in ins if i not in given]
     if missing:
         sys.exit("%s needs inputs: %s." % (name, ", ".join(missing)))
     inputs = ";".join(quote(i, safe="") + "," + quote(given[i], safe="") for i in ins)
-    msg = ";".join(["RunFrontendMacro", cls, uid, mtype, quote(name, safe=""), quote(inputs, safe=""),
-                    quote(",".join(outs), safe=""), "1" if save else "0"])
+    msg = ";".join(
+        [
+            "RunFrontendMacro",
+            cls,
+            uid,
+            mtype,
+            quote(name, safe=""),
+            quote(inputs, safe=""),
+            quote(",".join(outs), safe=""),
+            "1" if save else "0",
+        ]
+    )
     t = udp(msg)
     err = re.search(r"<Error value='([^']*)'", t)
     if err or t.startswith("Error"):
@@ -228,8 +290,13 @@ def cmd_run(a):
         for line in [x.strip() for x in re.split(r"\|", e) if x.strip()][:6]:
             print("   " + line[:240])
         return 1
-    names = [unquote(unescape(x)) for x in re.findall(r"<outputArgs_name value='([^']*)'", t)]
-    vals = [unquote(unescape(x)) for x in re.findall(r"<outputArgs_value value='([^']*)'", t)]
+    names = [
+        unquote(unescape(x)) for x in re.findall(r"<outputArgs_name value='([^']*)'", t)
+    ]
+    vals = [
+        unquote(unescape(x))
+        for x in re.findall(r"<outputArgs_value value='([^']*)'", t)
+    ]
     print("%s %s on %s: ok" % (mtype, name, uid))
     for n, v in zip(names, vals):
         print("  %-24s %s" % (n, v))
@@ -245,7 +312,10 @@ def to_hex(tok, what):
     try:
         return "%x" % int(tok, 16)  # hex with or without 0x
     except ValueError:
-        sys.exit("%s '%s' is not a hex number (use 1004, 0x1004, or a $variable)." % (what, tok))
+        sys.exit(
+            "%s '%s' is not a hex number (use 1004, 0x1004, or a $variable)."
+            % (what, tok)
+        )
 
 
 def var_name(tok):
@@ -253,7 +323,10 @@ def var_name(tok):
     if not re.fullmatch(r"[A-Za-z0-9_]+", n):
         sys.exit("Variable '%s': letters, digits and underscore only." % tok)
     if not is_var(n):
-        sys.exit("Variable '%s' is made only of hex characters (a-f, 0-9): Macro Maker would read it as a number. Rename it (e.g. %s_)." % (tok, n))
+        sys.exit(
+            "Variable '%s' is made only of hex characters (a-f, 0-9): Macro Maker would read it as a number. Rename it (e.g. %s_)."
+            % (tok, n)
+        )
     return n
 
 
@@ -266,7 +339,7 @@ def cmd_new(a):
     if "--notes" in rest:
         i = rest.index("--notes")
         notes = rest[i + 1]
-        rest = rest[:i] + rest[i + 2:]
+        rest = rest[:i] + rest[i + 2 :]
     if len(rest) < 2:
         sys.exit(__doc__)
     name, steps = rest[0], rest[1:]
@@ -286,9 +359,14 @@ def cmd_new(a):
                 sys.exit("Step %d: the output of a read is a $variable." % n)
             out.append("%d:r:%s:%s" % (n, addr, o))
         elif t and t[0] == "d" and len(t) == 2 and t[1].isdigit():
-            out.append("%d:d:%d" % (n, int(t[1])))  # decimal ms, as the browser writes it
+            out.append(
+                "%d:d:%d" % (n, int(t[1]))
+            )  # decimal ms, as the browser writes it
         else:
-            sys.exit("Step %d '%s': use 'w <addr> <data|$var>', 'r <addr|$var> [$out]' or 'd <ms>'." % (n, s))
+            sys.exit(
+                "Step %d '%s': use 'w <addr> <data|$var>', 'r <addr|$var> [$out]' or 'd <ms>'."
+                % (n, s)
+            )
     d = macro_dir(private)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, name + ".dat")
@@ -296,11 +374,25 @@ def cmd_new(a):
         sys.exit("%s exists: use -f to overwrite." % path)
     # the exact layout Macro Maker's createMacro writes (the FE parses it by position)
     with open(path, "w") as f:
-        f.write('{\n"name":"%s",\n"sequence":"%s",\n"time":"%s",\n"notes":"%s",\n"LSBF":"%s"\n}@\n'
-                % (name, ",".join(out), time.strftime("%a %b %d %Y"), notes.replace('"', "'"), "true" if lsbf else "false"))
+        f.write(
+            '{\n"name":"%s",\n"sequence":"%s",\n"time":"%s",\n"notes":"%s",\n"LSBF":"%s"\n}@\n'
+            % (
+                name,
+                ",".join(out),
+                time.strftime("%a %b %d %Y"),
+                notes.replace('"', "'"),
+                "true" if lsbf else "false",
+            )
+        )
     ins, outs = macro_vars(",".join(out))
-    print("Wrote %s (%s macro): inputs %s, outputs %s" % (path, "private" if private else "public", ins or "-", outs or "-"))
-    print("Run: mm_macro.py run <feUID> %s %s" % (name, " ".join(i + "=<value>" for i in ins)))
+    print(
+        "Wrote %s (%s macro): inputs %s, outputs %s"
+        % (path, "private" if private else "public", ins or "-", outs or "-")
+    )
+    print(
+        "Run: mm_macro.py run <feUID> %s %s"
+        % (name, " ".join(i + "=<value>" for i in ins))
+    )
     return 0
 
 
@@ -319,7 +411,13 @@ def cmd_delete(a):
 
 def main():
     a = sys.argv[1:]
-    cmds = {"list": cmd_list, "show": cmd_show, "run": cmd_run, "new": cmd_new, "delete": cmd_delete}
+    cmds = {
+        "list": cmd_list,
+        "show": cmd_show,
+        "run": cmd_run,
+        "new": cmd_new,
+        "delete": cmd_delete,
+    }
     if not a or a[0] not in cmds:
         print(__doc__)
         return 1

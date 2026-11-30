@@ -4,11 +4,11 @@
 
 #include <sys/statvfs.h>  // for disk space checking with statvfs
 #ifdef __APPLE__
-#include <sys/sysctl.h>   // for sysctl hw.memsize to get total memory (no sysinfo() on macOS)
+#include <sys/sysctl.h>  // for sysctl hw.memsize to get total memory (no sysinfo() on macOS)
 #else
 #include <sys/sysinfo.h>  // for sysinfo() to get total memory
 #endif
-#include <cstdint>        // for uint64_t
+#include <cstdint>  // for uint64_t
 
 using namespace ots;
 

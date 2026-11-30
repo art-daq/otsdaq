@@ -69,7 +69,7 @@ class ELUDPLite : public mf::service::ELdestination
 		fd_ = socket(AF_INET, SOCK_DGRAM, 0);
 		if(fd_ < 0)
 			return;
-		fcntl(fd_, F_SETFD, FD_CLOEXEC);  // not inherited by helpers ots_lite_main forks
+		fcntl(fd_, F_SETFD, FD_CLOEXEC);   // not inherited by helpers ots_lite_main forks
 		int bufferSize = 4 * 1024 * 1024;  // absorb bursts (e.g. during Configure)
 		setsockopt(fd_, SOL_SOCKET, SO_SNDBUF, &bufferSize, sizeof(bufferSize));
 

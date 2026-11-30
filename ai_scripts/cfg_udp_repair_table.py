@@ -28,21 +28,38 @@ CFG_PORT = os.environ.get("OTS_CONFIG_UDP_PORT", "2010")
 
 
 def cfg(readonly, *args):
-    r = subprocess.run(["ots_cfg_udp_test"] + (["-y"] if readonly else []) + [CFG_IP, CFG_PORT] + list(args),
-                       capture_output=True, text=True)
+    r = subprocess.run(
+        ["ots_cfg_udp_test"]
+        + (["-y"] if readonly else [])
+        + [CFG_IP, CFG_PORT]
+        + list(args),
+        capture_output=True,
+        text=True,
+    )
     text = r.stdout + r.stderr
     i = text.find("<ROOT>")
     if i < 0:
-        sys.exit("No reply from the Configuration GUI at %s:%s: %s" % (CFG_IP, CFG_PORT, text.strip()[:300]))
-    return ET.fromstring(text[i:text.rindex("</ROOT>") + 7]).find("DATA")
+        sys.exit(
+            "No reply from the Configuration GUI at %s:%s: %s"
+            % (CFG_IP, CFG_PORT, text.strip()[:300])
+        )
+    return ET.fromstring(text[i : text.rindex("</ROOT>") + 7]).find("DATA")
 
 
 def rows_of(d):
-    headers = [e.get("value") for e in d.find("CurrentVersionColumnHeaders").iter("ColumnHeader")]
-    cols = [[unquote(v) for v in e.get("value").split(",")] if e.get("value") else []
-            for e in d.find("CurrentVersionRows").iter("ColCSV")]
+    headers = [
+        e.get("value")
+        for e in d.find("CurrentVersionColumnHeaders").iter("ColumnHeader")
+    ]
+    cols = [
+        [unquote(v) for v in e.get("value").split(",")] if e.get("value") else []
+        for e in d.find("CurrentVersionRows").iter("ColCSV")
+    ]
     n = max((len(c) for c in cols), default=0)
-    return headers, [[(cols[i][r] if r < len(cols[i]) else "") for i in range(len(headers))] for r in range(n)]
+    return headers, [
+        [(cols[i][r] if r < len(cols[i]) else "") for i in range(len(headers))]
+        for r in range(n)
+    ]
 
 
 def main():
@@ -52,14 +69,26 @@ def main():
         print(__doc__)
         return 1
     table, version = a
-    d = cfg(True, "getSpecificTable", "tableName=" + table, "version=" + version, "allowIllegalColumns=1")
+    d = cfg(
+        True,
+        "getSpecificTable",
+        "tableName=" + table,
+        "version=" + version,
+        "allowIllegalColumns=1",
+    )
     err = d.find("Error")
     if err is not None:
-        sys.exit("ERROR loading %s v%s: %s" % (table, version, err.get("value").strip()[:400]))
+        sys.exit(
+            "ERROR loading %s v%s: %s"
+            % (table, version, err.get("value").strip()[:400])
+        )
     for w in d.iter("TableWarnings"):
         print("warning: " + unquote(w.get("value") or "").strip()[:400])
     headers, rows = rows_of(d)
-    print("%s v%s loaded with the current definition: %d rows, columns %s" % (table, version, len(rows), ", ".join(headers)))
+    print(
+        "%s v%s loaded with the current definition: %d rows, columns %s"
+        % (table, version, len(rows), ", ".join(headers))
+    )
     for r in rows[:10]:
         print("  " + " | ".join(r[:-2]))
     if dry:
@@ -68,14 +97,32 @@ def main():
     # rows as encoded CSV (TableView::fillFromEncodedCSV): every cell URI-encoded and followed by ',',
     # each row ended by ';'; the server skips the last two columns (Author, RecordInsertionTime)
     data = "".join("".join(quote(c, safe="") + "," for c in r[:-2]) + ";" for r in rows)
-    s = cfg(False, "saveSpecificTable", "tableName=" + table, "version=" + version, "temporary=0", "dataOffset=0",
-            "chunkSize=0", "sourceTableAsIs=0", "lookForEquivalent=1", "data=" + data,
-            "tableComment=" + quote("Repaired from v%s after a definition change (cfg_udp_repair_table.py)" % version, safe=""))
+    s = cfg(
+        False,
+        "saveSpecificTable",
+        "tableName=" + table,
+        "version=" + version,
+        "temporary=0",
+        "dataOffset=0",
+        "chunkSize=0",
+        "sourceTableAsIs=0",
+        "lookForEquivalent=1",
+        "data=" + data,
+        "tableComment="
+        + quote(
+            "Repaired from v%s after a definition change (cfg_udp_repair_table.py)"
+            % version,
+            safe="",
+        ),
+    )
     err = s.find("Error")
     if err is not None:
         sys.exit("ERROR saving: %s" % err.get("value").strip()[:400])
     saved = s.find("savedVersion")
-    print("Saved %s version %s." % (table, saved.get("value") if saved is not None else "?"))
+    print(
+        "Saved %s version %s."
+        % (table, saved.get("value") if saved is not None else "?")
+    )
     return 0
 
 

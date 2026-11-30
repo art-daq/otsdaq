@@ -20,7 +20,7 @@ import os
 import re
 import sys
 
-PRODUCER_H = '''#ifndef _ots_@NAME@_h_
+PRODUCER_H = """#ifndef _ots_@NAME@_h_
 #define _ots_@NAME@_h_
 
 #include "otsdaq/Configurable/Configurable.h"
@@ -65,9 +65,9 @@ class @NAME@ : public DataProducer, public Configurable
 }  // namespace ots
 
 #endif
-'''
+"""
 
-PRODUCER_CC = '''#include "@INCDIR@/@NAME@.h"
+PRODUCER_CC = """#include "@INCDIR@/@NAME@.h"
 #include "otsdaq/Macros/CoutMacros.h"
 #include "otsdaq/Macros/ProcessorPluginMacros.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
@@ -156,9 +156,9 @@ void @NAME@::fastWrite(void)
 }  // end fastWrite()
 
 DEFINE_OTS_PROCESSOR(@NAME@)
-'''
+"""
 
-CONSUMER_H = '''#ifndef _ots_@NAME@_h_
+CONSUMER_H = """#ifndef _ots_@NAME@_h_
 #define _ots_@NAME@_h_
 
 #include "otsdaq/Configurable/Configurable.h"
@@ -204,9 +204,9 @@ class @NAME@ : public DataConsumer, public Configurable
 }  // namespace ots
 
 #endif
-'''
+"""
 
-CONSUMER_CC = '''#include "@INCDIR@/@NAME@.h"
+CONSUMER_CC = """#include "@INCDIR@/@NAME@.h"
 #include "otsdaq/Macros/CoutMacros.h"
 #include "otsdaq/Macros/ProcessorPluginMacros.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
@@ -294,7 +294,7 @@ void @NAME@::process(const std::string& data, const std::map<std::string, std::s
 }  // end process()
 
 DEFINE_OTS_PROCESSOR(@NAME@)
-'''
+"""
 
 
 def main():
@@ -304,7 +304,7 @@ def main():
         if opt in a:
             i = a.index(opt)
             val = a[i + 1]
-            a = a[:i] + a[i + 2:]
+            a = a[:i] + a[i + 2 :]
             if opt == "--include-dir":
                 inc = val.rstrip("/")
             else:
@@ -318,18 +318,22 @@ def main():
         sys.exit("Name '%s' must be letters and digits and end in %s." % (name, suffix))
     out = into or ("./%s_scaffold" % name)
     os.makedirs(out, exist_ok=True)
-    h, cc = (PRODUCER_H, PRODUCER_CC) if kind == "producer" else (CONSUMER_H, CONSUMER_CC)
+    h, cc = (
+        (PRODUCER_H, PRODUCER_CC) if kind == "producer" else (CONSUMER_H, CONSUMER_CC)
+    )
     for fn, text in (("%s.h" % name, h), ("%s_processor.cc" % name, cc)):
         path = os.path.join(out, fn)
         if os.path.exists(path):
             sys.exit("%s exists: not overwriting." % path)
-        open(path, "w").write(text.replace("@NAME@", name).replace("@INCDIR@", inc))
+        with open(path, "w") as outputFile:
+            outputFile.write(text.replace("@NAME@", name).replace("@INCDIR@", inc))
     print("Wrote %s/%s.h and %s/%s_processor.cc" % (out, name, out, name))
     if kind == "producer":
         cols = '"BufferSize:Data:NUMBER:100" "PacketBytes:Data:NUMBER:64" "PacketIntervalMs:Data:NUMBER:10"'
     else:
         cols = '"LogEveryNPackets:Data:NUMBER:1000"'
-    print("""
+    print(
+        """
 Next steps (the build is the user's: mb):
  1. Copy both files into the repository's plugin directory (include path %s) and add to its CMakeLists.txt:
         cet_build_plugin(%s otsdaq::dataProcessor)      # after: include(otsdaq::dataProcessor)
@@ -338,7 +342,9 @@ Next steps (the build is the user's: mb):
     then restart ots so the table definition is loaded (or: the Configuration GUI re-reads it at once).
  3. A DataProcessorTable row in the Configuration group (ProcessorType %s, ProcessorPluginName %s,
     LinkToProcessorTable %sTable, LinkToProcessorUID <your row>, Status On) and a settings row:
-    ai_skills/data-processor-plugins.md, "Using a plugin".""" % (inc, name, name, cols, suffix, name, name))
+    ai_skills/data-processor-plugins.md, "Using a plugin"."""
+        % (inc, name, name, cols, suffix, name, name)
+    )
     return 0
 
 

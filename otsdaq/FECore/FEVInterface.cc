@@ -10,10 +10,10 @@
 
 #define TRACE_NAME "FEVInterface"
 #include <cinttypes>  // PRIu64: uint64_t is not long on 32-bit ARM
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <thread>  //for std::thread
-#include <functional>
 
 using namespace ots;
 
@@ -471,6 +471,12 @@ try
 			// returns promptly and metricMan->shutdown() cannot race a still-running
 			// sendMetric() call on this thread.
 			if(!slowControlsWorkLoop_.getContinueWorkLoop())
+				break;
+
+			// a pause was requested (e.g. by start()) while in the middle of this
+			// channel scan: stop reading now, the front-end is about to be used by
+			// the state machine and two readers on one link get each other's answers
+			if(!slowControlsWorkLoopShouldRun_)
 				break;
 
 			// skip if no read access
@@ -1122,7 +1128,8 @@ void FEVInterface::runSequenceOfCommands(const std::string& treeLinkName)
 					writeHistory[writeAddress] |= writeValue;  // add incoming bits
 
 					sprintf(msg,
-					        "\t Writing %s: \t %" PRIu64 "(0x%" PRIX64 ") \t %" PRIu64 "(0x%" PRIX64 ")",
+					        "\t Writing %s: \t %" PRIu64 "(0x%" PRIX64 ") \t %" PRIu64
+					        "(0x%" PRIX64 ")",
 					        child.first.c_str(),
 					        writeAddress,
 					        writeAddress,
