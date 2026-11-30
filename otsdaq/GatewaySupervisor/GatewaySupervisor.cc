@@ -28,14 +28,18 @@
 #include <toolbox/task/WorkLoopFactory.h>
 #include <xdaq/NamespaceURI.h>
 #include <xoap/Method.h>
+#include <cinttypes>  // PRIu64/SCNu64: uint64_t is not long on 32-bit ARM
 #include <sstream>
 
 #include <sys/stat.h>  // for mkdir
-#include <cctype>      // for std::isspace
-#include <chrono>      // std::chrono::seconds
-#include <cstdio>      // for snprintf
+#include <algorithm>
+#include <cctype>  // for std::isspace
+#include <chrono>  // std::chrono::seconds
+#include <cstdio>  // for snprintf
 #include <fstream>
-#include <thread>  // std::this_thread::sleep_for
+#include <functional>
+#include <iomanip>  // std::setw etc.
+#include <thread>   // std::this_thread::sleep_for
 
 using namespace ots;
 
@@ -601,7 +605,8 @@ try
 		sleepUnlessStopped(5);  // stagger the two loops a bit
 	__COUTV__(doDisconnected);
 
-	std::chrono::_V2::system_clock::time_point lastStatus =
+	std::chrono::high_resolution_clock::time_point
+	    lastStatus =  // not _V2:: (libstdc++-internal name)
 	    std::chrono::high_resolution_clock::now();
 	time_t lastSlowStatusWarnTime =
 	    time(0);  // suppress during startup while remote gateways are coming up
@@ -11739,7 +11744,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 				    theWebUsers_.getActiveSessionCountForUser(uid) -
 				    1;  // subtract 1 to remove just started session from count
 				char asStr[20];
-				sprintf(asStr, "%lu", asCnt);
+				sprintf(asStr, "%" PRIu64, asCnt);
 				xmldoc.addTextElementToData("user_active_session_count", asStr);
 			}
 
@@ -11812,7 +11817,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 				    theWebUsers_.getActiveSessionCountForUser(uid) -
 				    1;  // subtract 1 to remove just started session from count
 				char asStr[20];
-				sprintf(asStr, "%lu", asCnt);
+				sprintf(asStr, "%" PRIu64, asCnt);
 				xmldoc.addTextElementToData("user_active_session_count", asStr);
 			}
 
