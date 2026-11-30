@@ -583,11 +583,11 @@ try
 			usleep(250000);
 	};
 
-	const unsigned int replyTimeoutSeconds   = 2;
-	const unsigned int askAgainWaitSeconds   = 2;
-	const time_t       warningPeriodSeconds  = 60;
-	const time_t       waitStartTime         = time(0);
-	time_t             lastWarningTime       = waitStartTime;
+	const unsigned int                 replyTimeoutSeconds  = 2;
+	const unsigned int                 askAgainWaitSeconds  = 2;
+	const time_t                       warningPeriodSeconds = 60;
+	const time_t                       waitStartTime        = time(0);
+	time_t                             lastWarningTime      = waitStartTime;
 	std::set<unsigned int /*app LID*/> answeredAppIds;
 
 	sleepUnlessStopped(askAgainWaitSeconds);  //the launch has just been commanded
@@ -623,7 +623,8 @@ try
 				xoap::MessageReference reply = theSupervisor->sendWithSOAPReply(
 				    supervisorInfo.getDescriptor(),
 				    SOAPUtilities::makeSOAPMessageReference(
-				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/,
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
 				        noticeParameters),
 				    replyTimeoutSeconds);
 
@@ -679,8 +680,8 @@ try
 		const std::string  waitReport =
 		    "Waiting for " + std::to_string(notAnsweringCount) + " of " +
 		    std::to_string(appCount) + " apps to answer 'are you ready?' (" +
-		    std::to_string(time(0) - waitStartTime) + " seconds so far): " +
-		    notAnsweringAppNames;
+		    std::to_string(time(0) - waitStartTime) +
+		    " seconds so far): " + notAnsweringAppNames;
 		{
 			std::lock_guard<std::mutex> reportLock(
 			    theSupervisor->appsAnswerWaitReportMutex_);
@@ -693,13 +694,12 @@ try
 		if(time(0) - lastWarningTime >= warningPeriodSeconds)
 		{
 			lastWarningTime = time(0);
-			__COUT_WARN__
-			    << waitReport
-			    << ". The Gateway keeps asking every " << askAgainWaitSeconds
-			    << " seconds and shows '" << GatewaySupervisor::APPS_STARTING_UP_STATUS
-			    << "' until all apps have answered. Check the logs of the apps "
-			       "named here; Shutdown is accepted while waiting."
-			    << __E__;
+			__COUT_WARN__ << waitReport << ". The Gateway keeps asking every "
+			              << askAgainWaitSeconds << " seconds and shows '"
+			              << GatewaySupervisor::APPS_STARTING_UP_STATUS
+			              << "' until all apps have answered. Check the logs of the apps "
+			                 "named here; Shutdown is accepted while waiting."
+			              << __E__;
 		}
 		else
 			__COUT__ << waitReport << __E__;
@@ -6558,7 +6558,9 @@ try
 	   command != RunControlStateMachine::HALT_TRANSITION_NAME &&
 	   command != RunControlStateMachine::ABORT_TRANSITION_NAME &&
 	   command != RunControlStateMachine::SHUTDOWN_TRANSITION_NAME &&
-	   command != RunControlStateMachine::STARTUP_TRANSITION_NAME &&  //relaunches the apps and starts the wait again
+	   command !=
+	       RunControlStateMachine::
+	           STARTUP_TRANSITION_NAME &&  //relaunches the apps and starts the wait again
 	   command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
 	   command != RunControlStateMachine::FAIL_TRANSITION_NAME)
 	{
@@ -7162,8 +7164,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 	//	A supervisor that answers "not ready" (e.g., Startup from Initial during a running macro) still does.
 	const bool noAnswerMeansNotRunning =
 	    transitionName == RunControlStateMachine::STARTUP_TRANSITION_NAME;
-	unsigned int notRunningCount            = 0;
-	supervisorsNotReadyForTransitionReport_ = "";
+	unsigned int notRunningCount              = 0;
+	supervisorsNotReadyForTransitionReport_   = "";
 	const unsigned int replyTimeoutSeconds    = 2;
 	const time_t       maxNotReadyWaitSeconds = 8;
 	const time_t       getReadyStartTime      = time(0);
@@ -7216,7 +7218,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 			}
 
 			//here, supervisor reported not ready, or gave no answer (treated as "not yet")
-			const bool   gaveNoAnswer        = readyAnswer != "0";
+			const bool gaveNoAnswer = readyAnswer != "0";
 
 			if(gaveNoAnswer && noAnswerMeansNotRunning)
 			{
@@ -7279,8 +7281,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 		}  //end ask loop
 	}      //end supervisor loop
 
-	__COUT__ << "Done sending 'get ready' for transition '" << transitionName << "': "
-	         << readyCount << " supervisor(s) ready, " << notRunningCount
+	__COUT__ << "Done sending 'get ready' for transition '" << transitionName
+	         << "': " << readyCount << " supervisor(s) ready, " << notRunningCount
 	         << " not running." << __E__;
 }  // end sendGetReadyForTransition()
 
@@ -13002,8 +13004,8 @@ try
 			//	(enforced by RequireUserLockRequestTypes)
 			std::string runType = CgiDataUtilities::getData(cgiIn, "runType");
 			__SUP_COUT__ << "User '" << userInfo.username_
-			             << "' is setting the system-wide run type to '" << runType
-			             << "'" << __E__;
+			             << "' is setting the system-wide run type to '" << runType << "'"
+			             << __E__;
 			setSubsystemLaunchRunType(runType);
 			xmlOut.addTextElementToData("subsystemLaunchRunType",
 			                            getSubsystemLaunchRunType());
@@ -13015,9 +13017,10 @@ try
 			std::string fsmName     = CgiDataUtilities::getData(cgiIn, "fsmName");
 			std::string configAlias = StringMacros::decodeURIComponent(
 			    CgiDataUtilities::getData(cgiIn, "configAlias"));
-			__SUP_COUT__ << "User '" << userInfo.username_
-			             << "' is setting the system-wide selected config alias for run type '"
-			             << fsmName << "' to '" << configAlias << "'" << __E__;
+			__SUP_COUT__
+			    << "User '" << userInfo.username_
+			    << "' is setting the system-wide selected config alias for run type '"
+			    << fsmName << "' to '" << configAlias << "'" << __E__;
 			if(fsmName == "" || configAlias == "")
 			{
 				__SUP_SS__ << "A run type and a config alias are required to set the "
@@ -17367,9 +17370,10 @@ std::string GatewaySupervisor::getSubsystemLaunchRunType()
 
 			if(subsystemLaunchRunType_ != "")
 			{
-				__SUP_COUT_INFO__ << "No Subsystem Launch run type was saved, so "
-				                     "initializing to the last run type used at Configure: '"
-				                  << subsystemLaunchRunType_ << "'" << __E__;
+				__SUP_COUT_INFO__
+				    << "No Subsystem Launch run type was saved, so "
+				       "initializing to the last run type used at Configure: '"
+				    << subsystemLaunchRunType_ << "'" << __E__;
 				//save so the value no longer depends on the last config alias files
 				std::ofstream initialRunTypeFile(filepath.c_str());
 				if(initialRunTypeFile.is_open())
@@ -17378,15 +17382,17 @@ std::string GatewaySupervisor::getSubsystemLaunchRunType()
 					initialRunTypeFile.close();
 				}
 				else
-					__SUP_COUT_WARN__ << "Could not save initial Subsystem Launch run type "
-					                     "to file: "
-					                  << filepath << __E__;
+					__SUP_COUT_WARN__
+					    << "Could not save initial Subsystem Launch run type "
+					       "to file: "
+					    << filepath << __E__;
 			}
 			else
-				__SUP_COUT__ << "No Subsystem Launch run type was saved and no last "
-				                "Configure record was found; web pages will show the first "
-				                "run type in the list."
-				             << __E__;
+				__SUP_COUT__
+				    << "No Subsystem Launch run type was saved and no last "
+				       "Configure record was found; web pages will show the first "
+				       "run type in the list."
+				    << __E__;
 		}
 		__SUP_COUTV__(subsystemLaunchRunType_);
 	}

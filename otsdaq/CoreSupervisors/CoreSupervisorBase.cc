@@ -15,7 +15,8 @@ const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_COMMAND =
     "SystemTransitionNotice";
 const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_GET_READY  = "GetReady";
 const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_STAND_DOWN = "StandDown";
-const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_ARE_YOU_READY = "AreYouReady";
+const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_ARE_YOU_READY =
+    "AreYouReady";
 
 //==============================================================================
 CoreSupervisorBase::CoreSupervisorBase(xdaq::ApplicationStub* stub)

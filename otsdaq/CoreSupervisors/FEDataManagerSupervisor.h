@@ -17,7 +17,7 @@ class FEDataManagerSupervisor : public FESupervisor
 	/// If derivedClassAddsDataManager is true, the derived class constructor must add
 	///	its own Data Manager to theStateMachineImplementation_ and then call extractDataManager()
 	FEDataManagerSupervisor(xdaq::ApplicationStub* s,
-	                        bool derivedClassAddsDataManager = false);
+	                        bool                   derivedClassAddsDataManager = false);
 	virtual ~FEDataManagerSupervisor(void);
 
 	virtual void transitionConfiguring(toolbox::Event::Reference e) override;
