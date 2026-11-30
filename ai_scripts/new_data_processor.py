@@ -325,7 +325,8 @@ def main():
         path = os.path.join(out, fn)
         if os.path.exists(path):
             sys.exit("%s exists: not overwriting." % path)
-        open(path, "w").write(text.replace("@NAME@", name).replace("@INCDIR@", inc))
+        with open(path, "w") as outputFile:
+            outputFile.write(text.replace("@NAME@", name).replace("@INCDIR@", inc))
     print("Wrote %s/%s.h and %s/%s_processor.cc" % (out, name, out, name))
     if kind == "producer":
         cols = '"BufferSize:Data:NUMBER:100" "PacketBytes:Data:NUMBER:64" "PacketIntervalMs:Data:NUMBER:10"'

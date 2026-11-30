@@ -127,13 +127,13 @@ def listening():
             )
         for pid in sorted(set(pids)):
             try:
-                cmd = (
-                    open("/proc/%s/cmdline" % pid, "rb")
-                    .read()
-                    .replace(b"\0", b" ")
-                    .decode(errors="replace")
-                    .strip()
-                )
+                with open("/proc/%s/cmdline" % pid, "rb") as cmdlineFile:
+                    cmd = (
+                        cmdlineFile.read()
+                        .replace(b"\0", b" ")
+                        .decode(errors="replace")
+                        .strip()
+                    )
                 cwd = os.readlink("/proc/%s/cwd" % pid)
                 user = subprocess.run(
                     ["ps", "-o", "user=", "-p", pid], capture_output=True, text=True

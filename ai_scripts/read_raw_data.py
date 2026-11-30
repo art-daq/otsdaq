@@ -65,7 +65,8 @@ def main():
     )
     a = ap.parse_args()
 
-    b = open(a.file, "rb").read()
+    with open(a.file, "rb") as rawFile:
+        b = rawFile.read()
     print("%s: %d bytes" % (a.file, len(b)))
     if not b:
         print(
@@ -73,7 +74,6 @@ def main():
         )
         return 0
     L = find_packet_length(b, a.ots_saver)
-    lead = 0
     if L is None:
         # the file may begin with a leftover packet of the previous burst (the "last" packet, any size): look for
         # the uniform stream after it, at least 3 packets long
@@ -85,9 +85,7 @@ def main():
                 ):
                     L = L2
                     break
-        if L is None:
-            lead = 0
-        else:
+        if L is not None:
             print(
                 "Skipped %d leading byte(s): a leftover packet of the previous burst (type %d)."
                 % (lead, b[0])

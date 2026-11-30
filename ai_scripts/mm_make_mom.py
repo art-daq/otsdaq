@@ -50,6 +50,7 @@ def fe_macros():
                 break
             s.settimeout(1.0)
     except socket.timeout:
+        # no further datagram: the reply is complete (an empty reply is handled below)
         pass
     if not out:
         sys.exit(

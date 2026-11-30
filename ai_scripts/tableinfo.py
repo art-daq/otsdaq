@@ -172,7 +172,8 @@ def write(table, description, cols):
         attrs += ' \t\tDataChoices="%s"/>' % esc(c.get("DataChoices") or "")
         lines.append("\t\t\t\t" + attrs)
     lines += ["\t\t\t</VIEW>", "\t\t</TABLE>", "\t</ROOT>", ""]
-    open(p, "w").write("\n".join(lines))
+    with open(p, "w") as tableFile:
+        tableFile.write("\n".join(lines))
     ET.parse(p)  # well-formed
     print(
         "Wrote %s: %d columns (%s)" % (p, len(cols), ", ".join(c["Name"] for c in cols))

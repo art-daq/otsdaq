@@ -32,7 +32,6 @@ import re
 import socket
 import sys
 import time
-import xml.etree.ElementTree as ET
 from html import unescape
 from urllib.parse import quote, unquote
 
@@ -53,6 +52,7 @@ def udp(msg, timeout=30.0):
                 break
             s.settimeout(1.0)
     except socket.timeout:
+        # no further datagram: the reply is complete (an empty reply is handled below)
         pass
     if not out:
         sys.exit(
@@ -100,7 +100,8 @@ def is_var(field):
 
 def parse_macro_file(path):
     """(sequence string, notes, lsbf) of a Macro Maker macro file"""
-    t = open(path).read().replace("\n", "")
+    with open(path) as macroFile:
+        t = macroFile.read().replace("\n", "")
     m = re.search(r'"sequence":"([^"]*)"', t)
     if not m:
         sys.exit("%s is not a Macro Maker macro file (no sequence)." % path)
