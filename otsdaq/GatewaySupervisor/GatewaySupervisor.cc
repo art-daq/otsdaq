@@ -6895,7 +6895,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 	    transitionName == RunControlStateMachine::HALT_TRANSITION_NAME ||
 	    transitionName == RunControlStateMachine::ABORT_TRANSITION_NAME ||
 	    transitionName == RunControlStateMachine::SHUTDOWN_TRANSITION_NAME;
-	supervisorsNotReadyForTransitionReport_ = "";
+	supervisorsNotReadyForTransitionReport_   = "";
 	const unsigned int replyTimeoutSeconds    = 2;
 	const time_t       maxNotReadyWaitSeconds = 8;
 	const time_t       getReadyStartTime      = time(0);
@@ -6924,7 +6924,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 				xoap::MessageReference reply = SOAPMessenger::sendWithSOAPReply(
 				    supervisorInfo.getDescriptor(),
 				    SOAPUtilities::makeSOAPMessageReference(
-				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/,
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
 				        noticeParameters),
 				    replyTimeoutSeconds);
 
@@ -6958,7 +6959,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 
 				__SS__ << "Transition '" << transitionName << "' "
 				       << (transitionIsNeverRefused
-				               ? "was done for the other supervisors without waiting longer for '"
+				               ? "was done for the other supervisors without waiting "
+				                 "longer for '"
 				               : "could not start due to '")
 				       << supervisorInfo.getName() << "' (LID " << supervisorInfo.getId()
 				       << " in context '" << supervisorInfo.getContextName() << "') ";
@@ -6985,8 +6987,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 			}
 
 			__COUT__ << "Supervisor '" << supervisorInfo.getName() << "' "
-			         << (gaveNoAnswer ? "did not answer 'get ready'"
-			                          : "is not ready")
+			         << (gaveNoAnswer ? "did not answer 'get ready'" : "is not ready")
 			         << " for transition '" << transitionName << "' (waited "
 			         << notReadyWaitSeconds << " of " << maxNotReadyWaitSeconds
 			         << " seconds). Reason: " << notReadyReason << __E__;
@@ -6996,8 +6997,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 		}  //end ask loop
 	}      //end supervisor loop
 
-	__COUT__ << "Done sending 'get ready' for transition '" << transitionName << "': "
-	         << readyCount << " supervisor(s) ready." << __E__;
+	__COUT__ << "Done sending 'get ready' for transition '" << transitionName
+	         << "': " << readyCount << " supervisor(s) ready." << __E__;
 }  // end sendGetReadyForTransition()
 
 //==============================================================================
@@ -7045,7 +7046,7 @@ void GatewaySupervisor::reportSupervisorsNotReadyForTransition(void)
 ///	After a transition (or a failed attempt), tell every supervisor
 ///	"stand down - <transition> completed/failed." Never throws.
 void GatewaySupervisor::sendStandDownForTransition(const std::string& transitionName,
-                                                   bool transitionCompleted)
+                                                   bool               transitionCompleted)
 {
 	const unsigned int replyTimeoutSeconds = 2;
 	const std::string  transitionResult    = transitionCompleted ? "completed" : "failed";
@@ -7062,15 +7063,15 @@ void GatewaySupervisor::sendStandDownForTransition(const std::string& transition
 			try
 			{
 				SOAPParameters noticeParameters;
-				noticeParameters.addParameter(
-				    "Notice", "StandDown");
+				noticeParameters.addParameter("Notice", "StandDown");
 				noticeParameters.addParameter("Transition", transitionName);
 				noticeParameters.addParameter("Result", transitionResult);
 
 				SOAPMessenger::sendWithSOAPReply(
 				    supervisorInfo.getDescriptor(),
 				    SOAPUtilities::makeSOAPMessageReference(
-				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/,
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
 				        noticeParameters),
 				    replyTimeoutSeconds);
 			}
@@ -7149,8 +7150,8 @@ bool GatewaySupervisor::stateMachineThread(toolbox::task::WorkLoop* workLoop)
 		//	(no 'get ready' is sent for Error/Fail, so no 'stand down' either)
 		if(command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
 		   command != RunControlStateMachine::FAIL_TRANSITION_NAME)
-			sendStandDownForTransition(
-			    command, reply == command + "Done" /*transitionCompleted*/);
+			sendStandDownForTransition(command,
+			                           reply == command + "Done" /*transitionCompleted*/);
 		reportSupervisorsNotReadyForTransition();
 	}
 	catch(...)
@@ -8699,8 +8700,8 @@ try
 
 	// kill all non-gateway contexts (use live hostnames, not the active Context table,
 	// so Shutdown still works after Contexts are added or removed since launch)
-	GatewaySupervisor::launchStartOTSCommand(
-	    "OTS_APP_SHUTDOWN", getLiveContextHostnames());
+	GatewaySupervisor::launchStartOTSCommand("OTS_APP_SHUTDOWN",
+	                                         getLiveContextHostnames());
 	RunControlStateMachine::theProgressBar_.step();
 
 	// important to give time for StartOTS script to recognize command (before user does

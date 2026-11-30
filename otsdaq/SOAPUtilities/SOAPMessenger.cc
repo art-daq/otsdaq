@@ -107,8 +107,9 @@ xoap::MessageReference SOAPMessenger::sendWithSOAPReply(
 	try
 	{
 		message->getMimeHeaders()->setHeader("Content-Location", d->getURN());
-		message->getMimeHeaders()->setHeader("xdaq-pthttp-connection-timeout",
-		                                     std::to_string(replyTimeoutSeconds) /*seconds*/);
+		message->getMimeHeaders()->setHeader(
+		    "xdaq-pthttp-connection-timeout",
+		    std::to_string(replyTimeoutSeconds) /*seconds*/);
 
 		//__COUT__ << d->getURN() << __E__;
 		//__COUT__ << SOAPUtilities::translate(message) << __E__;
