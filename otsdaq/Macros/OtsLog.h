@@ -62,7 +62,10 @@ class Line
 {
   public:
 	Line(int level, std::string_view subject, const char* file, int line)
-	    : level_(level), pending_(enabled(level)), file_(file), line_(line)
+	    : level_(level)
+	    , pending_(enabled(level))
+	    , file_(file)
+	    , line_(line)
 	{
 		if(pending_)
 			subject_.assign(subject.data(), subject.size());

@@ -9,10 +9,10 @@
 #include <cstdlib>
 #include <iostream>
 
-#include <chrono>  // std::chrono::seconds
-#include <thread>  // std::this_thread::sleep_for
+#include <chrono>     // std::chrono::seconds
 #include <cinttypes>  // PRIu64/SCNu64: uint64_t is not long on 32-bit ARM
-#include <iomanip>  // std::setw etc.
+#include <iomanip>    // std::setw etc.
+#include <thread>     // std::this_thread::sleep_for
 
 using namespace ots;
 
@@ -847,7 +847,10 @@ void WebUsers::saveLoginFailureCounts()
 	for(uint64_t i = 0; i < Users_.size(); ++i)
 	{
 		if(Users_[i].loginFailureCount_ > 0)
-			fprintf(fp, "%" PRIu64 " %hhu\n", Users_[i].userId_, Users_[i].loginFailureCount_);
+			fprintf(fp,
+			        "%" PRIu64 " %hhu\n",
+			        Users_[i].userId_,
+			        Users_[i].loginFailureCount_);
 	}
 	fclose(fp);
 }  // end saveLoginFailureCounts()

@@ -6,10 +6,10 @@
 #include "otsdaq/ProgressBar/ProgressBar.h"
 #include "otsdaq/TablePlugins/XDAQContextTable/XDAQContextTable.h"
 
-#include <dirent.h>  // DIR and dirent
+#include <dirent.h>    // DIR and dirent
 #include <sys/stat.h>  // mkdir
-#include <fstream>   // std::ofstream
-#include <sstream>   // std::istringstream
+#include <fstream>     // std::ofstream
+#include <sstream>     // std::istringstream
 
 #include "otsdaq/TableCore/TableGroupKey.h"
 #include "otsdaq/TablePlugins/DesktopIconTable.h"  //for dynamic desktop icon change

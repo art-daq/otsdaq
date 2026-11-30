@@ -1,11 +1,11 @@
 #include "otsdaq/XmlUtilities/XmlDocument.h"
 #include "otsdaq/Macros/CoutMacros.h"
-#include "otsdaq/XmlUtilities/XercesPlatform.h"  // thread-safe Xerces Initialize/Terminate
 #include "otsdaq/Macros/MessageTools.h"
 #include "otsdaq/Macros/StringMacros.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
 #include "otsdaq/XmlUtilities/ConvertFromXML.h"
 #include "otsdaq/XmlUtilities/ConvertToXML.h"
+#include "otsdaq/XmlUtilities/XercesPlatform.h"  // thread-safe Xerces Initialize/Terminate
 
 #include <stdexcept>
 #include <xercesc/dom/DOM.hpp>
@@ -147,8 +147,8 @@ void XmlDocument::initPlatform(void)
 	try
 	{
 		ots::XercesPlatform::initialize();  // Initialize Xerces infrastructure
-		                                          //__COUT__ << "Initialized new
-		                                          // theDocument_" << std::endl;
+		                                    //__COUT__ << "Initialized new
+		                                    // theDocument_" << std::endl;
 	}
 	catch(xercesc::XMLException& e)
 	{

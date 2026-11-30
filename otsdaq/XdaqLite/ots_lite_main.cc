@@ -721,9 +721,10 @@ int main(int argc, char** argv)
 	// and UDP drops anything sent before its receive socket is open, so constructing it after the
 	// other apps lost their start-up messages (e.g. the Wizard's). Other apps keep their order.
 	std::vector<AppSpec> constructionOrder(specs);
-	std::stable_partition(constructionOrder.begin(),
-	                      constructionOrder.end(),
-	                      [](const AppSpec& a) { return a.className == "ots::ConsoleSupervisor"; });
+	std::stable_partition(
+	    constructionOrder.begin(), constructionOrder.end(), [](const AppSpec& a) {
+		    return a.className == "ots::ConsoleSupervisor";
+	    });
 	for(const auto& s : constructionOrder)
 	{
 		if(unloadable.count(s.lid))

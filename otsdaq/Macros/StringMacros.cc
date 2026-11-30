@@ -11,10 +11,10 @@
 #include <cstdint>  // for uintptr_t
 #include <cstring>  // for strerror
 #include <fstream>  // for loadPersistentSystemVariables
+#include <functional>
 #include <iomanip>  // for std::setw, std::setfill
 #include <mutex>    // for loadPersistentSystemVariables
-#include <functional>
-#include <thread>  // for hardware_concurrency (macOS has no sched_getaffinity)
+#include <thread>   // for hardware_concurrency (macOS has no sched_getaffinity)
 
 using namespace ots;
 
@@ -485,8 +485,9 @@ std::string StringMacros::escapeString(std::string inString,
 					i += 7;                 // skip to next char to check
 				}
 			}
-			else if((unsigned char)inString[i] >=
-			        161)  // printable special characters (unsigned: char is unsigned on ARM)
+			else if(
+			    (unsigned char)inString[i] >=
+			    161)  // printable special characters (unsigned: char is unsigned on ARM)
 			{
 				sprintf(htmlTmp, "&#%3.3d", (unsigned char)inString[i]);
 				inString.insert(i, std::string(htmlTmp));  // insert html number sequence
