@@ -11,10 +11,10 @@
 #include "messagefacility/MessageLogger/MessageLogger.h"
 #endif
 
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <thread>  //for std::thread
-#include <functional>
 
 using namespace ots;
 

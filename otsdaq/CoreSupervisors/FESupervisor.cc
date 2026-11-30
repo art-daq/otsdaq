@@ -1904,9 +1904,10 @@ void FESupervisor::initDataPublishing(const std::string& endpoint,
 	dp_endpoint_ = endpoint;
 	dp_topic_    = topic;
 #ifdef OTS_MAXLITE
-	__SUP_SS__ << "initDataPublishing() - data publishing over ZeroMQ is not available in "
-	              "ots maxlite (endpoint '"
-	           << dp_endpoint_ << "')." << __E__;
+	__SUP_SS__
+	    << "initDataPublishing() - data publishing over ZeroMQ is not available in "
+	       "ots maxlite (endpoint '"
+	    << dp_endpoint_ << "')." << __E__;
 	__SUP_SS_THROW__;
 #else
 

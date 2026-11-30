@@ -406,18 +406,18 @@ void AllSupervisorInfo::rebuildFromActiveContext(
 	__COUT__ << "Rebuilding info from the active Context..." << __E__;
 
 	ConfigurationManager    cfgMgr(false /* initForWriteAccess */,
-	                               false /* doInitializeFromFhicl */,
-	                               true /* forceNotFirstInContext */);
+                                false /* doInitializeFromFhicl */,
+                                true /* forceNotFirstInContext */);
 	const XDAQContextTable* contextConfig = cfgMgr.__GET_CONFIG__(XDAQContextTable);
 
-	const std::string ownContextUrl = applicationContext->getContextDescriptor()->getURL();
+	const std::string ownContextUrl =
+	    applicationContext->getContextDescriptor()->getURL();
 
 	// Step 1. register the apps of the active Context that are not known to this process
 	{
-		auto registeredDescriptors =
-		    applicationContext->getDefaultZone()
-		        ->getApplicationGroup("daq")
-		        ->getApplicationDescriptors();
+		auto registeredDescriptors = applicationContext->getDefaultZone()
+		                                 ->getApplicationGroup("daq")
+		                                 ->getApplicationDescriptors();
 
 		for(const auto& context : contextConfig->getContexts())
 		{
@@ -474,8 +474,9 @@ void AllSupervisorInfo::rebuildFromActiveContext(
 					applicationContext->addRemoteApplication(
 					    app.class_, app.id_, app.instance_, contextUrl);
 #else
-					xdaq::ContextTable* xdaqContextTable = const_cast<xdaq::ContextTable*>(
-					    applicationContext->getContextTable());
+					xdaq::ContextTable* xdaqContextTable =
+					    const_cast<xdaq::ContextTable*>(
+					        applicationContext->getContextTable());
 					const xdaq::ContextDescriptor* contextDescriptor =
 					    xdaqContextTable->hasContextDescriptor(contextUrl)
 					        ? xdaqContextTable->getContextDescriptor(contextUrl)
@@ -483,7 +484,7 @@ void AllSupervisorInfo::rebuildFromActiveContext(
 
 					std::set<std::string> zoneNames{
 					    applicationContext->getDefaultZoneName()};
-					std::set<std::string> groupNames{"daq"};
+					std::set<std::string>            groupNames{"daq"};
 					xdaq::ApplicationDescriptorImpl* applicationDescriptor =
 					    xdaq::ApplicationDescriptorFactory::getInstance()
 					        ->createApplicationDescriptor(contextDescriptor,
@@ -509,10 +510,9 @@ void AllSupervisorInfo::rebuildFromActiveContext(
 	//	(checked for duplicate IDs before the current list is touched)
 	SupervisorDescriptors activeDescriptors;
 	{
-		auto registeredDescriptors =
-		    applicationContext->getDefaultZone()
-		        ->getApplicationGroup("daq")
-		        ->getApplicationDescriptors();
+		auto registeredDescriptors = applicationContext->getDefaultZone()
+		                                 ->getApplicationGroup("daq")
+		                                 ->getApplicationDescriptors();
 
 		for(const auto& registeredDescriptor : registeredDescriptors)
 		{
@@ -823,7 +823,8 @@ AllSupervisorInfo::getOrderedSupervisorDescriptors(
 		auto it = applicationPriorities.second.find(stateMachineCommand);
 		if(it == applicationPriorities.second.end())
 			orderedByPriority[XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY]
-			    .push_back(applicationPriorities.first);  // if no priority, then default to
+			    .push_back(
+			        applicationPriorities.first);  // if no priority, then default to
 		// XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY
 		else  // take value, and do not allow DEFAULT value of 0 -> force to
 		      // XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY
@@ -854,12 +855,13 @@ AllSupervisorInfo::getOrderedSupervisorDescriptors(
 				// Shutdown and Startup must still work when the active Context no longer matches the launched one
 				if(onlyGatewayContextSupervisors)
 				{
-					__COUT_WARN__ << "Skipping app.id_ " << priorityApp << " priority "
-					              << (unsigned int)priorityAppVector.first
-					              << " for command " << stateMachineCommand
-					              << " because it is not in the running AllSupervisorInfo. "
-					                 "Has the Context changed since ots was launched?"
-					              << __E__;
+					__COUT_WARN__
+					    << "Skipping app.id_ " << priorityApp << " priority "
+					    << (unsigned int)priorityAppVector.first << " for command "
+					    << stateMachineCommand
+					    << " because it is not in the running AllSupervisorInfo. "
+					       "Has the Context changed since ots was launched?"
+					    << __E__;
 					continue;
 				}
 

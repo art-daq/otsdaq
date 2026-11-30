@@ -64,34 +64,54 @@ from urllib.parse import quote, unquote
 CFG_IP = os.environ.get("OTS_CONFIG_UDP_IP", "127.0.0.1")
 CFG_PORT = os.environ.get("OTS_CONFIG_UDP_PORT", "2010")
 # step keyword -> (CommandType, command table or None)
-KINDS = {"fsm": ("CHOOSE_FSM", "IterationCommandChooseFSMTable"),
-         "configure": ("CONFIGURE_ALIAS", "IterationCommandConfigureAliasTable"),
-         "configure-group": ("CONFIGURE_GROUP", "IterationCommandConfigureGroupTable"),
-         "configure-active": ("CONFIGURE_ACTIVE_GROUP", None),
-         "run": ("RUN", "IterationCommandRunTable"),
-         "wait": ("WAIT", "IterationCommandRunTable"),
-         "activate": ("ACTIVATE_ALIAS", "IterationCommandConfigureAliasTable"),
-         "activate-group": ("ACTIVATE_GROUP", "IterationCommandConfigureGroupTable"),
-         "label": ("BEGIN_LABEL", "IterationCommandBeginLabelTable"),
-         "repeat": ("REPEAT_LABEL", "IterationCommandRepeatLabelTable"),
-         "start": ("START", None), "stop": ("STOP", None), "pause": ("PAUSE", None), "resume": ("RESUME", None),
-         "halt": ("HALT", None),
-         "subsystems": ("SETUP_INCLUDED_SUBSYSTEMS", "IterationCommandIncludedSubsystemsTable"),
-         "modify": ("MODIFY_ACTIVE_GROUP", "IterationCommandModifyGroupTable"),
-         "fe-macro": ("EXECUTE_FE_MACRO", "IterationCommandExecuteFEMacroTable"),
-         "mm-macro": ("EXECUTE_MM_MACRO", "IterationCommandExecuteMacroTable")}
+KINDS = {
+    "fsm": ("CHOOSE_FSM", "IterationCommandChooseFSMTable"),
+    "configure": ("CONFIGURE_ALIAS", "IterationCommandConfigureAliasTable"),
+    "configure-group": ("CONFIGURE_GROUP", "IterationCommandConfigureGroupTable"),
+    "configure-active": ("CONFIGURE_ACTIVE_GROUP", None),
+    "run": ("RUN", "IterationCommandRunTable"),
+    "wait": ("WAIT", "IterationCommandRunTable"),
+    "activate": ("ACTIVATE_ALIAS", "IterationCommandConfigureAliasTable"),
+    "activate-group": ("ACTIVATE_GROUP", "IterationCommandConfigureGroupTable"),
+    "label": ("BEGIN_LABEL", "IterationCommandBeginLabelTable"),
+    "repeat": ("REPEAT_LABEL", "IterationCommandRepeatLabelTable"),
+    "start": ("START", None),
+    "stop": ("STOP", None),
+    "pause": ("PAUSE", None),
+    "resume": ("RESUME", None),
+    "halt": ("HALT", None),
+    "subsystems": (
+        "SETUP_INCLUDED_SUBSYSTEMS",
+        "IterationCommandIncludedSubsystemsTable",
+    ),
+    "modify": ("MODIFY_ACTIVE_GROUP", "IterationCommandModifyGroupTable"),
+    "fe-macro": ("EXECUTE_FE_MACRO", "IterationCommandExecuteFEMacroTable"),
+    "mm-macro": ("EXECUTE_MM_MACRO", "IterationCommandExecuteMacroTable"),
+}
 T_PLAN, T_ITER, T_TARGET = "IterationPlanTable", "IterateTable", "IterationTargetTable"
-T_LOOP, T_PARAM = "IterationCommandMacroDimensionalLoopTable", "IterationCommandMacroDimensionalLoopParameterTable"
+T_LOOP, T_PARAM = (
+    "IterationCommandMacroDimensionalLoopTable",
+    "IterationCommandMacroDimensionalLoopParameterTable",
+)
 
 
 def cfg(readonly, *args):
-    r = subprocess.run(["ots_cfg_udp_test"] + (["-y"] if readonly else []) + [CFG_IP, CFG_PORT] + list(args),
-                       capture_output=True, text=True)
+    r = subprocess.run(
+        ["ots_cfg_udp_test"]
+        + (["-y"] if readonly else [])
+        + [CFG_IP, CFG_PORT]
+        + list(args),
+        capture_output=True,
+        text=True,
+    )
     t = r.stdout + r.stderr
     i = t.find("<ROOT>")
     if i < 0:
-        sys.exit("No reply from the Configuration GUI at %s:%s: %s" % (CFG_IP, CFG_PORT, t.strip()[:300]))
-    return ET.fromstring(t[i:t.rindex("</ROOT>") + 7]).find("DATA")
+        sys.exit(
+            "No reply from the Configuration GUI at %s:%s: %s"
+            % (CFG_IP, CFG_PORT, t.strip()[:300])
+        )
+    return ET.fromstring(t[i : t.rindex("</ROOT>") + 7]).find("DATA")
 
 
 def err_of(d):
@@ -101,20 +121,30 @@ def err_of(d):
 
 class Table:
     def __init__(self, name, version):
-        d = cfg(True, "getSpecificTable", "tableName=" + name, "version=" + str(version))
+        d = cfg(
+            True, "getSpecificTable", "tableName=" + name, "version=" + str(version)
+        )
         self.name, self.base = name, str(version)
-        self.h = [e.get("value") for e in d.find("CurrentVersionColumnHeaders").iter("ColumnHeader")]
+        self.h = [
+            e.get("value")
+            for e in d.find("CurrentVersionColumnHeaders").iter("ColumnHeader")
+        ]
         self.defaults = [unquote(e.get("value")) for e in d.iter("DefaultRowValue")]
-        cols = [[unquote(v) for v in e.get("value").split(",")] if e.get("value") else []
-                for e in d.find("CurrentVersionRows").iter("ColCSV")]
+        cols = [
+            [unquote(v) for v in e.get("value").split(",")] if e.get("value") else []
+            for e in d.find("CurrentVersionRows").iter("ColCSV")
+        ]
         n = max((len(c) for c in cols), default=0) if version != "-1" else 0
-        self.rows = [[(cols[i][r] if r < len(cols[i]) else "") for i in range(len(self.h))] for r in range(n)]
+        self.rows = [
+            [(cols[i][r] if r < len(cols[i]) else "") for i in range(len(self.h))]
+            for r in range(n)
+        ]
         self.orig = copy.deepcopy(self.rows)
         self.names = [e.get("value") for e in d.iter("ExistingTableNames")]
 
     def new_row(self, **v):
         # the reply lists a default for every column but the last (RecordInsertionTime)
-        r = (list(self.defaults) + [""] * len(self.h))[:len(self.h)]
+        r = (list(self.defaults) + [""] * len(self.h))[: len(self.h)]
         for k, val in v.items():
             if k in self.h:
                 r[self.h.index(k)] = str(val)
@@ -133,10 +163,22 @@ class Table:
     def save(self):
         if self.rows == self.orig and self.base != "-1":
             return self.base
-        data = "".join("".join(quote(c, safe="") + "," for c in r[:-2]) + ";" for r in self.rows)
-        d = cfg(False, "saveSpecificTable", "tableName=" + self.name, "version=" + self.base, "temporary=0",
-                "dataOffset=0", "chunkSize=0", "sourceTableAsIs=0", "lookForEquivalent=1", "data=" + data,
-                "tableComment=" + quote("iteration_plan.py", safe=""))
+        data = "".join(
+            "".join(quote(c, safe="") + "," for c in r[:-2]) + ";" for r in self.rows
+        )
+        d = cfg(
+            False,
+            "saveSpecificTable",
+            "tableName=" + self.name,
+            "version=" + self.base,
+            "temporary=0",
+            "dataOffset=0",
+            "chunkSize=0",
+            "sourceTableAsIs=0",
+            "lookForEquivalent=1",
+            "data=" + data,
+            "tableComment=" + quote("iteration_plan.py", safe=""),
+        )
         e = err_of(d)
         if e and "No rows were modified" in e:
             return self.base
@@ -157,10 +199,24 @@ def load_all():
     group = active_iterate()
     mem = {}
     if group:
-        m = cfg(True, "getSpecificTableGroup", "groupName=" + group[0], "groupKey=" + group[1])
-        mem = dict(zip((e.get("value") for e in m.iter("MemberName")), (e.get("value") for e in m.iter("MemberVersion"))))
-    probe = Table(T_ITER, "-1")  # its reply lists the table names the Configuration GUI knows
-    members = sorted(n for n in probe.names if n == T_ITER or re.fullmatch(r"Iteration\w*Table", n))
+        m = cfg(
+            True,
+            "getSpecificTableGroup",
+            "groupName=" + group[0],
+            "groupKey=" + group[1],
+        )
+        mem = dict(
+            zip(
+                (e.get("value") for e in m.iter("MemberName")),
+                (e.get("value") for e in m.iter("MemberVersion")),
+            )
+        )
+    probe = Table(
+        T_ITER, "-1"
+    )  # its reply lists the table names the Configuration GUI knows
+    members = sorted(
+        n for n in probe.names if n == T_ITER or re.fullmatch(r"Iteration\w*Table", n)
+    )
     tabs = {n: Table(n, mem.get(n, "-1")) for n in members}
     return group, tabs
 
@@ -219,8 +275,17 @@ class Plans:
         self.t[T_ITER].drop(lambda x: x is row)
 
     def next_id(self, plan):
-        used = [int(m.group(1)) for r in self.t[T_PLAN].rows
-                for m in [re.fullmatch(re.escape(plan) + r"_(\d+)_\w+", self.t[T_PLAN].get(r, "IterationPlanCommandID"))] if m]
+        used = [
+            int(m.group(1))
+            for r in self.t[T_PLAN].rows
+            for m in [
+                re.fullmatch(
+                    re.escape(plan) + r"_(\d+)_\w+",
+                    self.t[T_PLAN].get(r, "IterationPlanCommandID"),
+                )
+            ]
+            if m
+        ]
         return max(used, default=-1) + 1
 
     def new_step(self, plan, spec):
@@ -239,24 +304,33 @@ class Plans:
             v["SystemAlias"] = tok[1]
         elif kw == "wait" and n == 2 and re.fullmatch(r"\d+", tok[1]):
             v["DurationInSeconds"] = tok[1]
-            v["WaitForAllFrontEndsRunningThread"] = "False"  # not read by WAIT; a valid value for the shared table
+            v["WaitForAllFrontEndsRunningThread"] = (
+                "False"  # not read by WAIT; a valid value for the shared table
+            )
         elif kw in ("configure-group", "activate-group") and n == 3:
             v["GroupName"], v["GroupKey"] = tok[1], tok[2]
         elif kw == "run" and n in (2, 3) and re.fullmatch(r"\d+", tok[1]):
             v["DurationInSeconds"] = tok[1]
-            v["WaitForAllFrontEndsRunningThread"] = "True" if n == 3 and tok[2] == "wait" else "False"
+            v["WaitForAllFrontEndsRunningThread"] = (
+                "True" if n == 3 and tok[2] == "wait" else "False"
+            )
         elif kw == "label" and n == 2:
             v["Label"] = tok[1]
         elif kw == "repeat" and n == 3 and re.fullmatch(r"\d+", tok[2]):
             v["Label"], v["NumberOfRepetitions"] = tok[1], tok[2]
-        elif kw in ("configure-active", "start", "stop", "pause", "resume", "halt") and n == 1:
+        elif (
+            kw in ("configure-active", "start", "stop", "pause", "resume", "halt")
+            and n == 1
+        ):
             pass
         elif kw == "subsystems" and n == 3 and tok[1] in ("Set", "Add", "Remove"):
             v["Mode"], v["Subsystems"] = tok[1], tok[2]
         elif kw == "modify" and n in (4, 5, 6):
             v["RelativePathToField"], v["FieldStartValue"] = tok[2], tok[3]
             v["FieldIterationStepSize"] = tok[4] if n >= 5 else "0"
-            v["DoTrackGroupChanges"] = "True" if n == 6 and tok[5] == "track" else "False"
+            v["DoTrackGroupChanges"] = (
+                "True" if n == 6 and tok[5] == "track" else "False"
+            )
             self.add_targets(v, cid, tok[1])
         elif kw in ("fe-macro", "mm-macro") and n >= 3:
             v["MacroName"] = tok[2]
@@ -271,7 +345,10 @@ class Plans:
                 elif o.startswith("loop="):
                     loops.append(o[5:])
                 else:
-                    sys.exit("Step '%s': unknown option '%s' (out=..., loop=...)." % (spec, o))
+                    sys.exit(
+                        "Step '%s': unknown option '%s' (out=..., loop=...)."
+                        % (spec, o)
+                    )
             if loops:
                 self.add_loops(v, cid, loops, spec)
         else:
@@ -280,11 +357,20 @@ class Plans:
             sys.exit("Step '%s': wrong arguments (see the usage)." % spec)
         if ctab:
             if ctab not in self.t:
-                sys.exit("The table %s is not known to this Configuration GUI (older table definitions?)." % ctab)
+                sys.exit(
+                    "The table %s is not known to this Configuration GUI (older table definitions?)."
+                    % ctab
+                )
             self.t[ctab].new_row(**v)
         p = self.t[T_PLAN]
-        return p.new_row(IterationPlanGroupID="", IterationPlanCommandID=cid, Status="On", CommandType=ctype,
-                         LinkToCommandTable=ctab or "NO_LINK", LinkToCommandUID=cid if ctab else "NO_LINK")
+        return p.new_row(
+            IterationPlanGroupID="",
+            IterationPlanCommandID=cid,
+            Status="On",
+            CommandType=ctype,
+            LinkToCommandTable=ctab or "NO_LINK",
+            LinkToCommandUID=cid if ctab else "NO_LINK",
+        )
 
     def add_targets(self, v, cid, spec):
         tg = cid + "_targets"
@@ -292,8 +378,12 @@ class Plans:
             if "/" not in tu:
                 sys.exit("Target '%s': use <Table>/<UID>." % tu)
             tbl, uid = tu.split("/", 1)
-            self.t[T_TARGET].new_row(IterationTargetGroupID=tg, IterationTargetGroupMemberUID="%s_t%d" % (cid, i),
-                                     LinkToTarget=tbl, LinkToTargetUID=uid)
+            self.t[T_TARGET].new_row(
+                IterationTargetGroupID=tg,
+                IterationTargetGroupMemberUID="%s_t%d" % (cid, i),
+                LinkToTarget=tbl,
+                LinkToTargetUID=uid,
+            )
         v["LinkToTargets"], v["LinkToTargetsGroupID"] = T_TARGET, tg
 
     def add_loops(self, v, cid, loops, spec):
@@ -302,22 +392,41 @@ class Plans:
             parts = lp.split(":")
             m = re.fullmatch(r"(\d+)(?:@(\w+))?", parts[0])
             if not m:
-                sys.exit("Step '%s': loop=%s: use loop=<n>[@<label>]:<name>=<init>:<step>[:...]" % (spec, lp))
+                sys.exit(
+                    "Step '%s': loop=%s: use loop=<n>[@<label>]:<name>=<init>:<step>[:...]"
+                    % (spec, lp)
+                )
             pg = "%s_d%d_params" % (cid, k)
-            self.t[T_LOOP].new_row(DimensionalLoopID="%s_d%d" % (cid, k), DimensionalLoopGroupID=lg,
-                                   DimensionalLoopPriority=k + 1, NumberOfIterations=m.group(1),
-                                   StepLabel=m.group(2) or "", LinkToDimensionalLoopParameterTable=T_PARAM,
-                                   LinkToDimensionalLoopParameterGroupID=pg)
+            self.t[T_LOOP].new_row(
+                DimensionalLoopID="%s_d%d" % (cid, k),
+                DimensionalLoopGroupID=lg,
+                DimensionalLoopPriority=k + 1,
+                NumberOfIterations=m.group(1),
+                StepLabel=m.group(2) or "",
+                LinkToDimensionalLoopParameterTable=T_PARAM,
+                LinkToDimensionalLoopParameterGroupID=pg,
+            )
             rest = parts[1:]
             j = 0
             while rest:
                 nm, eq, init = rest[0].partition("=")
                 if not eq or len(rest) < 2:
-                    sys.exit("Step '%s': loop=%s: each input is <name>=<init>:<step>." % (spec, lp))
-                self.t[T_PARAM].new_row(ParameterID="%s_d%d_p%d" % (cid, k, j), ParameterGroupID=pg,
-                                        ParameterName=nm, ParameterInitialValue=init, ParameterStepSize=rest[1])
+                    sys.exit(
+                        "Step '%s': loop=%s: each input is <name>=<init>:<step>."
+                        % (spec, lp)
+                    )
+                self.t[T_PARAM].new_row(
+                    ParameterID="%s_d%d_p%d" % (cid, k, j),
+                    ParameterGroupID=pg,
+                    ParameterName=nm,
+                    ParameterInitialValue=init,
+                    ParameterStepSize=rest[1],
+                )
                 rest, j = rest[2:], j + 1
-        v["LinkToMacroDimensionalLoopTable"], v["LinkToMacroDimensionalLoopGroupID"] = T_LOOP, lg
+        v["LinkToMacroDimensionalLoopTable"], v["LinkToMacroDimensionalLoopGroupID"] = (
+            T_LOOP,
+            lg,
+        )
 
     def place(self, plan, rows, at):
         """put freshly appended plan-table rows into the plan's steps, before step <at> (1-based; None = end)"""
@@ -327,32 +436,67 @@ class Plans:
             p.put(r, "IterationPlanGroupID", gid)
             p.rows.remove(r)
         steps = self.steps(plan)
-        idx = p.rows.index(steps[at - 1]) if at and 0 < at <= len(steps) else (
-            p.rows.index(steps[-1]) + 1 if steps else len(p.rows))
+        idx = (
+            p.rows.index(steps[at - 1])
+            if at and 0 < at <= len(steps)
+            else (p.rows.index(steps[-1]) + 1 if steps else len(p.rows))
+        )
         p.rows[idx:idx] = rows
 
     def describe(self, step, n):
         p = self.t[T_PLAN]
         c, r = self.cmd_row(step)
-        out = "  %2d  %-26s %-3s" % (n, p.get(step, "CommandType"), "" if p.get(step, "Status") in ("On", "1", "True") else "OFF")
+        out = "  %2d  %-26s %-3s" % (
+            n,
+            p.get(step, "CommandType"),
+            "" if p.get(step, "Status") in ("On", "1", "True") else "OFF",
+        )
         if r:
-            vals = ["%s=%s" % (h, r[i]) for i, h in enumerate(c.h[1:-3], 1)
-                    if r[i] not in ("", "DEFAULT", "NO_LINK") and not h.startswith("LinkTo")]
+            vals = [
+                "%s=%s" % (h, r[i])
+                for i, h in enumerate(c.h[1:-3], 1)
+                if r[i] not in ("", "DEFAULT", "NO_LINK") and not h.startswith("LinkTo")
+            ]
             out += " " + " ".join(vals)
             tg = c.get(r, "LinkToTargetsGroupID")
             if tg:
-                ts = ["%s/%s" % (self.t[T_TARGET].get(x, "LinkToTarget"), self.t[T_TARGET].get(x, "LinkToTargetUID"))
-                      for x in self.t[T_TARGET].rows if x[0] == tg]
+                ts = [
+                    "%s/%s"
+                    % (
+                        self.t[T_TARGET].get(x, "LinkToTarget"),
+                        self.t[T_TARGET].get(x, "LinkToTargetUID"),
+                    )
+                    for x in self.t[T_TARGET].rows
+                    if x[0] == tg
+                ]
                 out += " targets=" + ",".join(ts)
             lg = c.get(r, "LinkToMacroDimensionalLoopGroupID")
             if lg:
                 lt, pt = self.t[T_LOOP], self.t[T_PARAM]
-                for lr in [x for x in lt.rows if lt.get(x, "DimensionalLoopGroupID") == lg]:
+                for lr in [
+                    x for x in lt.rows if lt.get(x, "DimensionalLoopGroupID") == lg
+                ]:
                     pg = lt.get(lr, "LinkToDimensionalLoopParameterGroupID")
-                    ps = ",".join("%s=%s:%s" % (pt.get(x, "ParameterName"), pt.get(x, "ParameterInitialValue"),
-                                                pt.get(x, "ParameterStepSize")) for x in pt.rows if pt.get(x, "ParameterGroupID") == pg)
-                    out += " loop[prio %s]=%sx(%s%s)" % (lt.get(lr, "DimensionalLoopPriority"), lt.get(lr, "NumberOfIterations"), ps,
-                                                       " @" + lt.get(lr, "StepLabel") if lt.get(lr, "StepLabel") not in ("", "DEFAULT") else "")
+                    ps = ",".join(
+                        "%s=%s:%s"
+                        % (
+                            pt.get(x, "ParameterName"),
+                            pt.get(x, "ParameterInitialValue"),
+                            pt.get(x, "ParameterStepSize"),
+                        )
+                        for x in pt.rows
+                        if pt.get(x, "ParameterGroupID") == pg
+                    )
+                    out += " loop[prio %s]=%sx(%s%s)" % (
+                        lt.get(lr, "DimensionalLoopPriority"),
+                        lt.get(lr, "NumberOfIterations"),
+                        ps,
+                        (
+                            " @" + lt.get(lr, "StepLabel")
+                            if lt.get(lr, "StepLabel") not in ("", "DEFAULT")
+                            else ""
+                        ),
+                    )
         tsub = p.get(step, "TargetSubsystem")
         if tsub not in ("", "DEFAULT"):
             out += " subsystem=" + tsub
@@ -361,7 +505,14 @@ class Plans:
     def show(self, plan):
         row = self.plan_row(plan)
         st = self.t[T_ITER].get(row, "Status")
-        print("Plan %s (%s), %d step(s):" % (plan, "enabled" if st in ("On", "1", "True") else "DISABLED", len(self.steps(plan))))
+        print(
+            "Plan %s (%s), %d step(s):"
+            % (
+                plan,
+                "enabled" if st in ("On", "1", "True") else "DISABLED",
+                len(self.steps(plan)),
+            )
+        )
         for n, s in enumerate(self.steps(plan), 1):
             print(self.describe(s, n))
 
@@ -372,21 +523,46 @@ def commit(group, tabs, plan_name, dry):
         return 0
     versions = "".join("%s,%s," % (n, t.save()) for n, t in tabs.items())
     gname = group[0] if group else "iterateGroup"
-    r = cfg(False, "saveNewTableGroup", "groupName=" + gname, "groupComment=" + quote("iteration_plan.py: " + plan_name, safe=""),
-            "tableList=" + versions)
+    r = cfg(
+        False,
+        "saveNewTableGroup",
+        "groupName=" + gname,
+        "groupComment=" + quote("iteration_plan.py: " + plan_name, safe=""),
+        "tableList=" + versions,
+    )
     dup = re.search(r"duplicate of an existing group key \((\d+)\)", err_of(r) or "")
-    key = dup.group(1) if dup else (r.find("TableGroupKey").get("value") if r.find("TableGroupKey") is not None else None)
+    key = (
+        dup.group(1)
+        if dup
+        else (
+            r.find("TableGroupKey").get("value")
+            if r.find("TableGroupKey") is not None
+            else None
+        )
+    )
     if not key:
-        sys.exit("ERROR saving the group: %s" % ((err_of(r) or ET.tostring(r).decode())[:500]))
+        sys.exit(
+            "ERROR saving the group: %s"
+            % ((err_of(r) or ET.tostring(r).decode())[:500])
+        )
     for ign in ("0", "1"):
-        act = cfg(False, "activateTableGroup", "groupName=" + gname, "groupKey=" + key, "ignoreWarnings=" + ign)
+        act = cfg(
+            False,
+            "activateTableGroup",
+            "groupName=" + gname,
+            "groupKey=" + key,
+            "ignoreWarnings=" + ign,
+        )
         k = act.find("Iterate-ActiveGroupKey")
         if k is not None and k.get("value") == key:
             break
     else:
         sys.exit("The group was saved (%s key %s) but not activated." % (gname, key))
     print("Saved and activated Iterate group %s key %s." % (gname, key))
-    print("New plan: apply_config_reload.sh <fsm>. Edited plan already played: restart ots. Then: ots_drive_udp_test <ip> <port> raw \"Iterator,iteratePlay,%s\"" % plan_name)
+    print(
+        'New plan: apply_config_reload.sh <fsm>. Edited plan already played: restart ots. Then: ots_drive_udp_test <ip> <port> raw "Iterator,iteratePlay,%s"'
+        % plan_name
+    )
     return 0
 
 
@@ -395,7 +571,9 @@ def step_numbers(P, plan, words):
     out = []
     for w in words:
         if not re.fullmatch(r"\d+", w) or not 1 <= int(w) <= len(steps):
-            sys.exit("Step number '%s': plan %s has steps 1..%d." % (w, plan, len(steps)))
+            sys.exit(
+                "Step number '%s': plan %s has steps 1..%d." % (w, plan, len(steps))
+            )
         out.append(steps[int(w) - 1])
     return out
 
@@ -406,13 +584,27 @@ def main():
     a = [x for x in a if x != "-n"]
     force = "-f" in a
     a = [x for x in a if x != "-f"]
-    if not a or a[0] not in ("list", "show", "create", "add", "remove", "move", "set", "enable", "disable", "delete"):
+    if not a or a[0] not in (
+        "list",
+        "show",
+        "create",
+        "add",
+        "remove",
+        "move",
+        "set",
+        "enable",
+        "disable",
+        "delete",
+    ):
         print(__doc__)
         return 1
     cmd = a[0]
     group, tabs = load_all()
     if T_ITER not in tabs or T_PLAN not in tabs:
-        sys.exit("The Configuration GUI does not know %s / %s (table definitions missing)." % (T_ITER, T_PLAN))
+        sys.exit(
+            "The Configuration GUI does not know %s / %s (table definitions missing)."
+            % (T_ITER, T_PLAN)
+        )
     P = Plans(tabs)
     if cmd == "list":
         if not P.t[T_ITER].rows:
@@ -421,8 +613,15 @@ def main():
         print("Active Iterate group %s key %s. Plans:" % group)
         for r in P.t[T_ITER].rows:
             s = P.steps(r[0])
-            print("  %-24s %-4s %d step(s): %s" % (r[0], P.t[T_ITER].get(r, "Status"), len(s),
-                  ", ".join(P.t[T_PLAN].get(x, "CommandType") for x in s)))
+            print(
+                "  %-24s %-4s %d step(s): %s"
+                % (
+                    r[0],
+                    P.t[T_ITER].get(r, "Status"),
+                    len(s),
+                    ", ".join(P.t[T_PLAN].get(x, "CommandType") for x in s),
+                )
+            )
         return 0
     if len(a) < 2:
         print(__doc__)
@@ -441,11 +640,20 @@ def main():
             print(__doc__)
             return 1
         if exists and not force:
-            sys.exit("Plan %s exists: use -f to replace it, or add/remove/set to change it." % plan)
+            sys.exit(
+                "Plan %s exists: use -f to replace it, or add/remove/set to change it."
+                % plan
+            )
         if exists:
             P.delete_plan(plan)
-        P.t[T_ITER].new_row(**{"IterationPlanName": plan, "Status": "On", "LinkToIterationPlanTable": T_PLAN,
-                               "LinkToIterationPlanGroupID": plan + "Commands"})
+        P.t[T_ITER].new_row(
+            **{
+                "IterationPlanName": plan,
+                "Status": "On",
+                "LinkToIterationPlanTable": T_PLAN,
+                "LinkToIterationPlanGroupID": plan + "Commands",
+            }
+        )
         rows = [P.new_step(plan, s) for s in a[2:]]
         P.place(plan, rows, None)
     else:
@@ -469,7 +677,11 @@ def main():
             p.rows.remove(s)
             P.place(plan, [], None)  # no-op, keeps the gid lookup consistent
             steps = P.steps(plan)
-            idx = p.rows.index(steps[int(a[3]) - 1]) if int(a[3]) <= len(steps) else p.rows.index(steps[-1]) + 1
+            idx = (
+                p.rows.index(steps[int(a[3]) - 1])
+                if int(a[3]) <= len(steps)
+                else p.rows.index(steps[-1]) + 1
+            )
             p.rows.insert(idx, s)
         elif cmd == "set" and len(a) >= 4:
             (s,) = step_numbers(P, plan, [a[2]])
@@ -483,8 +695,17 @@ def main():
                 elif k in P.t[T_PLAN].h:
                     P.t[T_PLAN].put(s, k, val)
                 else:
-                    sys.exit("No column %s in this step (command table columns: %s; plan columns: Status, TargetSubsystem)." %
-                             (k, ", ".join(c.h[1:-2]) if c else "none: this step has no parameters"))
+                    sys.exit(
+                        "No column %s in this step (command table columns: %s; plan columns: Status, TargetSubsystem)."
+                        % (
+                            k,
+                            (
+                                ", ".join(c.h[1:-2])
+                                if c
+                                else "none: this step has no parameters"
+                            ),
+                        )
+                    )
         elif cmd in ("enable", "disable"):
             val = "On" if cmd == "enable" else "Off"
             if len(a) == 2:

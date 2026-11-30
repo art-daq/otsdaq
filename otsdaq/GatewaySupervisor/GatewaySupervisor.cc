@@ -33,14 +33,14 @@
 
 #include <dirent.h>    // for opendir, readdir (find most recent FSM last alias file)
 #include <sys/stat.h>  // for mkdir
-#include <cctype>      // for std::isspace
-#include <chrono>      // std::chrono::seconds
-#include <cstdio>      // for snprintf
-#include <fstream>
-#include <thread>  // std::this_thread::sleep_for
-#include <iomanip>  // std::setw etc.
-#include <functional>
 #include <algorithm>
+#include <cctype>  // for std::isspace
+#include <chrono>  // std::chrono::seconds
+#include <cstdio>  // for snprintf
+#include <fstream>
+#include <functional>
+#include <iomanip>  // std::setw etc.
+#include <thread>   // std::this_thread::sleep_for
 
 using namespace ots;
 
@@ -838,7 +838,8 @@ try
 		sleepUnlessStopped(5);  // stagger the two loops a bit
 	__COUTV__(doDisconnected);
 
-	std::chrono::high_resolution_clock::time_point lastStatus =  // not _V2:: (libstdc++-internal name)
+	std::chrono::high_resolution_clock::time_point
+	    lastStatus =  // not _V2:: (libstdc++-internal name)
 	    std::chrono::high_resolution_clock::now();
 	time_t lastSlowStatusWarnTime =
 	    time(0);  // suppress during startup while remote gateways are coming up
@@ -4267,7 +4268,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					    << "\n"
 					    << "Iterator,<command>[,<parameter>] - command: iteratePlay "
 					       "(parameter: plan name), iteratePlayGenerated (parameter: "
-					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration 0|1>;<log "
+					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration "
+					       "0|1>;<log "
 					       "entry>, ';' for ','), iteratePause, iterateHalt, "
 					       "getIterationPlanStatus; replies with the Iterator's XML"
 					    << "\n"
@@ -5119,20 +5121,23 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					std::string iterParameter =
 					    comma == std::string::npos ? "" : rest.substr(comma + 1);
 					if(iterCommand == "iteratePlayGenerated")
-						std::replace(iterParameter.begin(), iterParameter.end(), ';', ',');
+						std::replace(
+						    iterParameter.begin(), iterParameter.end(), ';', ',');
 
 					HttpXmlDocument xmlOut;
 					try
 					{
 						if(iterCommand != "iteratePlay" &&
 						   iterCommand != "iteratePlayGenerated" &&
-						   iterCommand != "iteratePause" && iterCommand != "iterateHalt" &&
+						   iterCommand != "iteratePause" &&
+						   iterCommand != "iterateHalt" &&
 						   iterCommand != "getIterationPlanStatus")
 						{
-							__SS__ << "Unknown Iterator command '" << iterCommand
-							       << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
-							          "iterateHalt, getIterationPlanStatus)."
-							       << __E__;
+							__SS__
+							    << "Unknown Iterator command '" << iterCommand
+							    << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
+							       "iterateHalt, getIterationPlanStatus)."
+							    << __E__;
 							__SS_THROW__;
 						}
 						// same rule as the browser path: the Iterator may not take over a
@@ -7187,7 +7192,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 				xoap::MessageReference reply = SOAPMessenger::sendWithSOAPReply(
 				    supervisorInfo.getDescriptor(),
 				    SOAPUtilities::makeSOAPMessageReference(
-				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/,
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
 				        noticeParameters),
 				    replyTimeoutSeconds);
 
@@ -7235,7 +7241,8 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 
 				__SS__ << "Transition '" << transitionName << "' "
 				       << (transitionIsNeverRefused
-				               ? "was done for the other supervisors without waiting longer for '"
+				               ? "was done for the other supervisors without waiting "
+				                 "longer for '"
 				               : "could not start due to '")
 				       << supervisorInfo.getName() << "' (LID " << supervisorInfo.getId()
 				       << " in context '" << supervisorInfo.getContextName() << "') ";
@@ -7262,8 +7269,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 			}
 
 			__COUT__ << "Supervisor '" << supervisorInfo.getName() << "' "
-			         << (gaveNoAnswer ? "did not answer 'get ready'"
-			                          : "is not ready")
+			         << (gaveNoAnswer ? "did not answer 'get ready'" : "is not ready")
 			         << " for transition '" << transitionName << "' (waited "
 			         << notReadyWaitSeconds << " of " << maxNotReadyWaitSeconds
 			         << " seconds). Reason: " << notReadyReason << __E__;
@@ -7323,7 +7329,7 @@ void GatewaySupervisor::reportSupervisorsNotReadyForTransition(void)
 ///	After a transition (or a failed attempt), tell every supervisor
 ///	"stand down - <transition> completed/failed." Never throws.
 void GatewaySupervisor::sendStandDownForTransition(const std::string& transitionName,
-                                                   bool transitionCompleted)
+                                                   bool               transitionCompleted)
 {
 	const unsigned int replyTimeoutSeconds = 2;
 	const std::string  transitionResult    = transitionCompleted ? "completed" : "failed";
@@ -7340,15 +7346,15 @@ void GatewaySupervisor::sendStandDownForTransition(const std::string& transition
 			try
 			{
 				SOAPParameters noticeParameters;
-				noticeParameters.addParameter(
-				    "Notice", "StandDown");
+				noticeParameters.addParameter("Notice", "StandDown");
 				noticeParameters.addParameter("Transition", transitionName);
 				noticeParameters.addParameter("Result", transitionResult);
 
 				SOAPMessenger::sendWithSOAPReply(
 				    supervisorInfo.getDescriptor(),
 				    SOAPUtilities::makeSOAPMessageReference(
-				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/,
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
 				        noticeParameters),
 				    replyTimeoutSeconds);
 			}
@@ -7427,8 +7433,8 @@ bool GatewaySupervisor::stateMachineThread(toolbox::task::WorkLoop* workLoop)
 		//	(no 'get ready' is sent for Error/Fail, so no 'stand down' either)
 		if(command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
 		   command != RunControlStateMachine::FAIL_TRANSITION_NAME)
-			sendStandDownForTransition(
-			    command, reply == command + "Done" /*transitionCompleted*/);
+			sendStandDownForTransition(command,
+			                           reply == command + "Done" /*transitionCompleted*/);
 		reportSupervisorsNotReadyForTransition();
 	}
 	catch(...)
@@ -12918,7 +12924,8 @@ try
 		else if(requestType == "accountSettings")
 		{
 			std::string type = CgiDataUtilities::postData(
-			    cgiIn, "type");  // updateAccount, createAccount, deleteAccount
+			    cgiIn,
+			    "type");  // updateAccount, createAccount, deleteAccount, resetPassword
 			int type_int = -1;
 
 			if(type == "updateAccount")
@@ -12927,6 +12934,8 @@ try
 				type_int = theWebUsers_.MOD_TYPE_ADD;
 			else if(type == "deleteAccount")
 				type_int = theWebUsers_.MOD_TYPE_DELETE;
+			else if(type == "resetPassword")
+				type_int = theWebUsers_.MOD_TYPE_RESET_PASSWORD;
 
 			std::string username    = CgiDataUtilities::postData(cgiIn, "username");
 			std::string displayname = CgiDataUtilities::postData(cgiIn, "displayname");

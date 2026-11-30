@@ -11,7 +11,8 @@ using namespace ots;
 const std::string CoreSupervisorBase::WORK_LOOP_DONE    = "Done";
 const std::string CoreSupervisorBase::WORK_LOOP_WORKING = "Working";
 
-const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_COMMAND    = "SystemTransitionNotice";
+const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_COMMAND =
+    "SystemTransitionNotice";
 const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_GET_READY  = "GetReady";
 const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_STAND_DOWN = "StandDown";
 const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_ARE_YOU_READY = "AreYouReady";

@@ -1,9 +1,9 @@
 #include "otsdaq/TableCore/TableInfoReader.h"
 
 #include "otsdaq/Macros/StringMacros.h"
-#include "otsdaq/XmlUtilities/XercesPlatform.h"  // thread-safe Xerces Initialize/Terminate
 #include "otsdaq/XmlUtilities/ConvertFromXML.h"
 #include "otsdaq/XmlUtilities/DOMTreeErrorReporter.h"
+#include "otsdaq/XmlUtilities/XercesPlatform.h"  // thread-safe Xerces Initialize/Terminate
 
 // #include "TimeFormatter.h"
 

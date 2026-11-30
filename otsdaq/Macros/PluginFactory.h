@@ -28,7 +28,8 @@ class PluginFactory
   public:
 	explicit PluginFactory(std::string const& suffix    = "plugin",
 	                       std::string const& makerName = "makePlugin")
-	    : suffix_(suffix), makerName_(makerName)
+	    : suffix_(suffix)
+	    , makerName_(makerName)
 	{
 	}
 

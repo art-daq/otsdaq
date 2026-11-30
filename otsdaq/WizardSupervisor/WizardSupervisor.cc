@@ -17,14 +17,14 @@
 
 #include <dirent.h>    //for DIR
 #include <sys/stat.h>  // mkdir
-#include <filesystem>
+#include <algorithm>
 #include <chrono>  // std::chrono::seconds
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>  // std::this_thread::sleep_for
-#include <algorithm>
 namespace filesystem = std::filesystem;
 using namespace ots;
 
@@ -641,7 +641,8 @@ void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 		else if(requestType == "accountSettings")
 		{
 			std::string type = CgiDataUtilities::postData(
-			    cgiIn, "type");  // updateAccount, createAccount, deleteAccount
+			    cgiIn,
+			    "type");  // updateAccount, createAccount, deleteAccount, resetPassword
 			int type_int = -1;
 
 			if(type == "updateAccount")
@@ -650,6 +651,8 @@ void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 				type_int = GatewaySupervisor::theWebUsers_.MOD_TYPE_ADD;
 			else if(type == "deleteAccount")
 				type_int = GatewaySupervisor::theWebUsers_.MOD_TYPE_DELETE;
+			else if(type == "resetPassword")
+				type_int = GatewaySupervisor::theWebUsers_.MOD_TYPE_RESET_PASSWORD;
 
 			std::string username    = CgiDataUtilities::postData(cgiIn, "username");
 			std::string displayname = CgiDataUtilities::postData(cgiIn, "displayname");

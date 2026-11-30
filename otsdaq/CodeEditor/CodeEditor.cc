@@ -5,11 +5,11 @@
 #include <dirent.h>    //DIR and dirent
 #include <sys/stat.h>  //for mkdir
 #include <cctype>      //for std::toupper
-#include <map>         //for std::map
-#include <regex>       //for std::regex
-#include <sstream>     //for std::stringstream
-#include <thread>      //for std::thread
 #include <functional>
+#include <map>      //for std::map
+#include <regex>    //for std::regex
+#include <sstream>  //for std::stringstream
+#include <thread>   //for std::thread
 
 using namespace ots;
 

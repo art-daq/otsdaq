@@ -5,8 +5,8 @@
 #include <netdb.h>
 #include <netinet/in.h>  // inet_aton, struct sockaddr_in
 #include <strings.h>     // bzero
-#include <regex>
 #include <iostream>
+#include <regex>
 #include <thread>
 
 using namespace ots;
