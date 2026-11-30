@@ -81,6 +81,7 @@ class WorkLoopManager;
 	{
 		friend class WizardSupervisor;
 		friend class Iterator;
+		friend class IteratorPluginVInterface;  ///< experiment Iterator plugins reach members through its forwarders
 
 		static const std::string COMMAND_PARAM_LOG_ENTRY_PREAMBLE;
 		static const std::string COMMAND_PARAM_SUBSYSTEM_COMMON_PREAMBLE;
@@ -168,8 +169,8 @@ class WorkLoopManager;
 		virtual void 					forceSupervisorPropertyValues					(void) override;  ///< override to force supervisor property values (and ignore user settings)
 
 
-	private:
-		/// Remote MacroMaker UDP access (used by Iterator remote FE macros and the Iterate GUI)
+	public:
+		/// Remote MacroMaker UDP access (used by Iterator remote FE macros, the Iterate GUI, and Iterator plugins)
 		struct RemoteFEMacroInfo
 		{
 			struct MacroInfo
@@ -188,6 +189,7 @@ class WorkLoopManager;
 		static std::string 				queryRemoteMacroMaker							(const std::string& ipPort, const std::string& command, unsigned int inactivityTimeoutSeconds, const std::string& localIpAddress, std::function<void(int /*percent*/)> progressCb = nullptr, const std::atomic<bool>* abortFlag = nullptr);  ///< static (safe from detached threads): returns full response ("<ROOT>...</ROOT>" or "Error: ..."); forwards <progress> packets to callback; throws promptly if *abortFlag becomes true
 		static RemoteFEMacroInfo 		parseFEMacroInfo								(const std::string& feMacroInfoXml);  ///< parses GetFrontendMacroInfo response
 
+	private:
 		unsigned int 					getNextRunNumber								(const std::string& fsmName = "");
 		void 							setNextRunNumber								(unsigned int runNumber, const std::string& fsmName = "");
 		std::string 					getLastLogEntry									(const std::string& logType, const std::string& fsmName = "");
@@ -421,9 +423,10 @@ class WorkLoopManager;
 
 		std::mutex   		broadcastCommandMessageIndexMutex_;
 		unsigned int 		broadcastCommandMessageIndex_;
-		std::atomic<bool>	broadcastIterationsDone_{true};
+		std::atomic<bool>	broadcastSubsystemIterationsDone_{true};  ///< outer loop: synchronized across subsystems
+		std::atomic<bool>	broadcastIterationsDone_{true};            ///< inner loop: synchronized within one subsystem
 		std::mutex   		broadcastIterationBreakpointMutex_;
-		unsigned int 		broadcastIterationBreakpoint_;  ///< pause transition when iteration index
+		unsigned int 		broadcastIterationBreakpoint_;  ///< pause transition when subsystem-iteration index
 													 ///< matches breakpoint index
 		std::mutex			broadcastCommandStatusUpdateMutex_;
 		std::string			broadcastCommandStatus_;
@@ -527,9 +530,17 @@ public:	//used by remote subsystem control and status
 
 		std::vector<GatewaySupervisor::RemoteGatewayInfo> 	remoteGatewayApps_;
 		std::mutex											remoteGatewayAppsMutex_;
+
+		///< Remote gateways (by fullName) that were fsm_included when the current broadcast began.
+		///< Captured once per transition in broadcastMessage() so that an include/exclude change
+		///< made by a user mid-transition cannot make the completion poll wait on (or ignore) a
+		///< subsystem that the send step treated differently. Re-captured on the next transition.
+		std::set<std::string>								broadcastIncludedRemoteGatewayNames_;
+		bool        										isRemoteGatewayIncludedInBroadcast(const RemoteGatewayInfo& remoteGatewayApp) const;
 		std::map<std::string /* appName */,
 			bool /* lastStatusGood */> 						appLastStatusGood_;
 		std::mutex											dualStatusThreadMutex_;
+		std::map<std::string, time_t>						remoteAlertCooldown_; ///< guarded by dualStatusThreadMutex_; suppresses repeated desktop alerts per remote app
 
 		std::string											ipAddressForStateChangesOverUDP_; ///< IP used for UDP reverse-login propagation to remote gateways
 		int													portForReverseLoginOverUDP_ = 0;  ///< UDP port for reverse-login; 0 = disabled
@@ -555,6 +566,11 @@ public:	//used by remote subsystem control and status
 		static void 				GetRemoteGatewayIcons						(GatewaySupervisor::RemoteGatewayInfo& remoteGatewayApp, const std::unique_ptr<TransceiverSocket>& remoteGatewaySocket);
 		void						loadRemoteGatewaySettings					(std::vector<GatewaySupervisor::RemoteGatewayInfo>& remoteGateways, bool onlyNotFound = false) const;
 		void						saveRemoteGatewaySettings					(void) const;
+		std::string					getSubsystemLaunchRunType					(void);
+		void						setSubsystemLaunchRunType					(const std::string& runType);
+		std::mutex					subsystemLaunchRunTypeMutex_;
+		std::string					subsystemLaunchRunType_; ///< system-wide (shared by all users) FSM name selected in the Subsystem Launch page, persisted under SERVICE_DATA_PATH
+		bool						subsystemLaunchRunTypeLoaded_ = false;
 		static std::string			translateURLForRequestOrigin				(const std::string& url, const std::string& requestOrigin, std::map<std::string /* requestOrigin */, std::map<std::string /* requestUrlHostPort */, std::string /* translatedHostPort */>>& portTranslationMap);
 		static std::string			translateRemoteIconStringForRequestOrigin	(const std::string& iconString, const std::string& requestOrigin, std::map<std::string /* requestOrigin */, std::map<std::string /* requestUrlHostPort */, std::string /* translatedHostPort */>>& portTranslationMap);
 

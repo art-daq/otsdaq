@@ -52,6 +52,7 @@ using namespace ots;
 #define FSM_USERS_PREFERENCES_FILETYPE "pref"
 
 #define REMOTE_SUBSYSTEM_SETTINGS_FILE_NAME "RemoteSubsystems.txt"
+#define SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME "SubsystemLaunchRunType.txt"
 
 #define TLVL_StateChanger		 	9	// = TLVL_DEBUG + 9
 #define TLVL_RemoteIcons		 	10	// = TLVL_DEBUG + 10
@@ -450,30 +451,35 @@ try
 	int    portForReverseLoginOverUDP  = 0;  //if 0, then not reverse login not enabled
 	std::string ipAddressForStateChangesOverUDP = "";  //if "", then not enabled
 
-	std::map<std::string /* context uid */,
-	         std::pair<int64_t /* available log space KB */,
-	                   int64_t /* available data space KB */>>
+	// last known free space per context for the three watched disks: the one holding
+	// $OTSDAQ_LOG_DIR, the one holding $OTSDAQ_DATA, and the host's /var
+	struct AvailableDiskSpaceKB
+	{
+		int64_t log = 0, data = 0, var = 0;
+	};
+	std::map<std::string /* context uid */, AvailableDiskSpaceKB>
 	    availableDiskSpaceKB_map;
 	// Single shared "last alert" timestamp per disk per context — any window firing
 	// resets it, so a flood of correlated alerts is suppressed. Faster-window
 	// thresholds still get more chances because they use shorter silence periods.
 	std::map<std::string /* context uid */, time_t /* last alert */>
-	    rateToLogDiskAlert_map, rateToDataDiskAlert_map;
+	    rateToLogDiskAlert_map, rateToDataDiskAlert_map, rateToVarDiskAlert_map;
 	// Per-disk "first time the trip condition was observed" — used to require the
 	// condition to be sustained for a few seconds before firing. Cleared on any
 	// pass that does not see a trip, so brief transients reset the clock.
 	std::map<std::string /* context uid */, time_t /* first trip seen */>
-	    firstTripLogObserved_map, firstTripDataObserved_map;
+	    firstTripLogObserved_map, firstTripDataObserved_map, firstTripVarObserved_map;
 	// Time-suppression for the hard-low "available disk space low" alarm so a
 	// disk hovering near MIN does not spam every status pass.
 	std::map<std::string /* context uid */, time_t /* last alert */> hardLowLogAlert_map,
-	    hardLowDataAlert_map;
+	    hardLowDataAlert_map, hardLowVarAlert_map;
 	// Workloop start time — used to skip the rate alarms during a warmup window
 	// while the historical-sample deque is dominated by the seed value (which is
 	// usually captured during the noisy startup burst).
 	const time_t workloopStartTime = time(0);
 
-	int64_t availableLogSpaceKB_MIN = 0, availableDataSpaceKB_MIN = 0;
+	int64_t availableLogSpaceKB_MIN = 0, availableDataSpaceKB_MIN = 0,
+	        availableVarSpaceKB_MIN = 0;
 
 	try  // Note!! User can prevent data check by export OTSDAQ_LOG_DISK_MINIMUM=0
 	{
@@ -494,6 +500,16 @@ try
 		availableDataSpaceKB_MIN = 1000000;  //1 GB default in KBs;
 	}
 	__COUTV__(availableDataSpaceKB_MIN);
+
+	try  // Note!! User can prevent /var check by export OTSDAQ_VAR_DISK_MINIMUM=0
+	{
+		availableVarSpaceKB_MIN = std::stoull(__ENV__("OTSDAQ_VAR_DISK_MINIMUM"));
+	}
+	catch(...)
+	{
+		availableVarSpaceKB_MIN = 1000000;  //1 GB default in KBs;
+	}
+	__COUTV__(availableVarSpaceKB_MIN);
 
 	auto formatRateKBps = [](float rateKBps) -> std::string {
 		float       absRate = rateKBps < 0 ? -rateKBps : rateKBps;
@@ -520,6 +536,7 @@ try
 	};
 	const std::string otsdaq_log_dir  = __ENV__("OTSDAQ_LOG_DIR");
 	const std::string otsdaq_data_dir = __ENV__("OTSDAQ_DATA");
+	const std::string otsdaq_var_dir  = CorePropertySupervisorBase::OTSDAQ_VAR_DIR;
 
 	if(doDisconnected)
 		sleep(5);  // stagger the two loops a bit
@@ -527,8 +544,9 @@ try
 
 	std::chrono::_V2::system_clock::time_point lastStatus =
 	    std::chrono::high_resolution_clock::now();
-	time_t lastSlowStatusWarnTime = 0;
-	size_t statusWasSlowCount     = 0;
+	time_t lastSlowStatusWarnTime =
+	    time(0);  // suppress during startup while remote gateways are coming up
+	size_t statusWasSlowCount = 0;
 
 	std::string value;
 
@@ -676,9 +694,10 @@ try
 			std::vector<SupervisorInfo::SubappInfo> subapps;
 			int                                     progressInteger;
 
-			int64_t            availableLogSpaceKB = 0, availableDataSpaceKB = 0;
-			auto               appInfo = it.second;
-			const std::string& appName = appInfo.getName();
+			int64_t availableLogSpaceKB = 0, availableDataSpaceKB = 0,
+			        availableVarSpaceKB = 0;
+			auto               appInfo  = it.second;
+			const std::string& appName  = appInfo.getName();
 
 			bool isDisconnected =
 			    appLastStatusGood.find(appName) != appLastStatusGood.end() &&
@@ -712,9 +731,13 @@ try
 						availableDataSpaceKB =
 						    theSupervisor
 						        ->CorePropertySupervisorBase::getAvailableDataSpaceKB();
+						availableVarSpaceKB =
+						    theSupervisor
+						        ->CorePropertySupervisorBase::getAvailableVarSpaceKB();
 
 						__COUTVS__(TLVL_StatusWorkloop, availableLogSpaceKB);
 						__COUTVS__(TLVL_StatusWorkloop, availableDataSpaceKB);
+						__COUTVS__(TLVL_StatusWorkloop, availableVarSpaceKB);
 
 						// send back status and progress parameters
 						const std::string& err =
@@ -1745,7 +1768,27 @@ try
 									   //relaunch lull: suppress for 60 s after a user-initiated relaunch
 									   (liveRelaunchTime == 0 ||
 									    time(0) - liveRelaunchTime > 60))
-										theSupervisor->addSystemMessage("*", ss.str());
+									{
+										std::string alertKey =
+										    remoteGatewayApp.appInfo.url +
+										    remoteGatewayApp.appInfo.name;
+										bool doAlert = false;
+										{
+											std::lock_guard<std::mutex> lock(
+											    theSupervisor->dualStatusThreadMutex_);
+											auto& lastTime =
+											    theSupervisor
+											        ->remoteAlertCooldown_[alertKey];
+											if(time(0) - lastTime > 600)
+											{
+												lastTime = time(0);
+												doAlert  = true;
+											}
+										}
+										if(doAlert)
+											theSupervisor->addSystemMessage("*",
+											                                ss.str());
+									}
 								}
 
 								//mark last status bad
@@ -1962,19 +2005,6 @@ try
 								                  .commandSentTime) <
 								         2))  //respect grace period after send
 								{
-									if(theSupervisor->remoteGatewayApps_[i]
-									       .appInfo.status != "")
-										__COUT_INFO__
-										    << "DIAG: clear-stale wiping '"
-										    << theSupervisor->remoteGatewayApps_[i]
-										           .appInfo.name
-										    << "' status='"
-										    << theSupervisor->remoteGatewayApps_[i]
-										           .appInfo.status.substr(0, 40)
-										    << "' commandSentTime="
-										    << theSupervisor->remoteGatewayApps_[i]
-										           .commandSentTime
-										    << __E__;
 									theSupervisor->remoteGatewayApps_[i].appInfo.status =
 									    "";  //clear status as indicator to be erased
 								}
@@ -2084,19 +2114,21 @@ try
 										    (remoteGatewayApp.command == "Sent");
 										if(justCompletedSend)  //apply command clear, skip write-back this iteration
 										{
-											__COUT_INFO__
-											    << "DIAG: justCompletedSend for '"
-											    << remoteGatewayApp.appInfo.name
-											    << "' sharedStatus='"
-											    << theSupervisor->remoteGatewayApps_[i]
-											           .appInfo.status.substr(0, 40)
-											    << "' polledStatus='"
-											    << remoteGatewayApp.appInfo.status.substr(
-											           0, 40)
-											    << "' command='"
-											    << theSupervisor->remoteGatewayApps_[i]
-											           .command
-											    << "'" << __E__;
+											if(theSupervisor->remoteGatewayApps_[i]
+											       .appInfo.status !=
+											   remoteGatewayApp.appInfo.status)
+												__COUT__
+												    << "Remote '"
+												    << remoteGatewayApp.appInfo.name
+												    << "' status diverged after send: "
+												       "shared='"
+												    << theSupervisor
+												           ->remoteGatewayApps_[i]
+												           .appInfo.status.substr(0, 40)
+												    << "' polled='"
+												    << remoteGatewayApp.appInfo.status
+												           .substr(0, 40)
+												    << "'" << __E__;
 											theSupervisor->remoteGatewayApps_[i].command =
 											    "";
 											theSupervisor->remoteGatewayApps_[i]
@@ -2122,48 +2154,10 @@ try
 										                  .commandSentTime) <
 										         5))  //dont trust done progress briefly after send, but allow write-back after 5s
 										{
-											__COUT_INFO__
-											    << "DIAG: suppressing stale write-back "
-											       "for '"
-											    << remoteGatewayApp.appInfo.name
-											    << "' polledStatus='"
-											    << remoteGatewayApp.appInfo.status.substr(
-											           0, 40)
-											    << "' sharedStatus='"
-											    << theSupervisor->remoteGatewayApps_[i]
-											           .appInfo.status.substr(0, 40)
-											    << "' sharedCmd='"
-											    << theSupervisor->remoteGatewayApps_[i]
-											           .command
-											    << "' commandingRemote="
-											    << commandingRemoteGatewayApps
-											    << " commandSentTime="
-											    << theSupervisor->remoteGatewayApps_[i]
-											           .commandSentTime
-											    << __E__;
+											// suppress stale write-back
 										}
 										else
 										{
-											if(theSupervisor->remoteGatewayApps_[i]
-											       .appInfo.status !=
-											   remoteGatewayApp.appInfo.status)
-												__COUT_INFO__
-												    << "DIAG: write-back changing '"
-												    << remoteGatewayApp.appInfo.name
-												    << "' from='"
-												    << theSupervisor
-												           ->remoteGatewayApps_[i]
-												           .appInfo.status.substr(0, 40)
-												    << "' to='"
-												    << remoteGatewayApp.appInfo.status
-												           .substr(0, 40)
-												    << "' commandSentTime="
-												    << theSupervisor
-												           ->remoteGatewayApps_[i]
-												           .commandSentTime
-												    << " commandingRemote="
-												    << commandingRemoteGatewayApps
-												    << __E__;
 											theSupervisor->remoteGatewayApps_[i]
 											    .commandSentTime = 0;
 											theSupervisor->remoteGatewayApps_[i].appInfo =
@@ -2327,6 +2321,7 @@ try
 					parameters.addParameter("Subapps");
 					parameters.addParameter("AvailableLogSpaceKB");
 					parameters.addParameter("AvailableDataSpaceKB");
+					parameters.addParameter("AvailableVarSpaceKB");
 					SOAPUtilities::receive(statusMessage, parameters);
 					auto parseMs =
 					    std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -2476,6 +2471,13 @@ try
 					else
 						availableDataSpaceKB = std::stoull(value);
 					__COUTVS__(TLVL_DebugStatusDetail, availableDataSpaceKB);
+					value = parameters.getValue(
+					    "AvailableVarSpaceKB");  // absent from older apps
+					if(!value.size())
+						availableVarSpaceKB = 0;
+					else
+						availableVarSpaceKB = std::stoull(value);
+					__COUTVS__(TLVL_DebugStatusDetail, availableVarSpaceKB);
 
 					if(!appLastStatusGood[appName])
 					{
@@ -2727,66 +2729,75 @@ try
 
 			__COUTVS__(TLVL_DebugStatusWorkloop, availableLogSpaceKB);
 			__COUTVS__(TLVL_DebugStatusWorkloop, availableDataSpaceKB);
+			__COUTVS__(TLVL_DebugStatusWorkloop, availableVarSpaceKB);
 
-			//alert and record available disk space
-			auto spaceIt = availableDiskSpaceKB_map.find(appInfo.getContextName());
+			//alert and record available disk space -- same treatment for each disk:
+			//	a fresh non-zero reading that dropped below MIN fires a rate-limited
+			//	system message; a zero reading (app not first in context, or older app
+			//	without the field) falls back to the last known value for this context
 			const time_t hardLowSilenceSecs = 5 * 60;  //rate-limit hard-low alarms
 			const time_t nowForHardLow      = time(0);
-			if(availableLogSpaceKB)  //if non-zero, then assume is latest valid value
-			{
-				if((spaceIt == availableDiskSpaceKB_map.end() ||  //and new value
-				    spaceIt->second.first > availableLogSpaceKB) &&
-				   availableLogSpaceKB < availableLogSpaceKB_MIN)  //and below threshold
-				{
-					//rate-limit: do not fire if we already alerted recently for this context
-					auto lastIt = hardLowLogAlert_map.find(appInfo.getContextName());
-					if(lastIt == hardLowLogAlert_map.end() ||
-					   nowForHardLow - lastIt->second > hardLowSilenceSecs)
-					{
-						theSupervisor->addSystemMessage(
-						    "*",
-						    "LOG disk space low (at host='" + appInfo.getHostname() +
-						        "' and path='" + otsdaq_log_dir +
-						        "/'): " + std::to_string(availableLogSpaceKB / 1024) +
-						        " MB remaining.");
-						hardLowLogAlert_map[appInfo.getContextName()] = nowForHardLow;
-					}
-				}
-				availableDiskSpaceKB_map[appInfo.getContextName()].first =
-				    availableLogSpaceKB;
-			}
-			else if(spaceIt !=
-			        availableDiskSpaceKB_map.end())  //else use last known value
-				availableLogSpaceKB = spaceIt->second.first;
+			auto& lastKnownSpace = availableDiskSpaceKB_map[appInfo.getContextName()];
 
-			if(availableDataSpaceKB)  //if non-zero, then assume is latest valid value
-			{
-				if((spaceIt == availableDiskSpaceKB_map.end() ||  //and new value
-				    spaceIt->second.second > availableDataSpaceKB) &&
-				   availableDataSpaceKB < availableDataSpaceKB_MIN)  //and below threshold
+			auto recordAndAlertHardLow = [&](const std::string&
+			                                     diskTag,  //"LOG", "DATA", "VAR"
+			                                 const std::string& diskPath,
+			                                 int64_t&           availableSpaceKB,
+			                                 int64_t&           lastKnownSpaceKB,
+			                                 int64_t            availableSpaceKB_MIN,
+			                                 std::map<std::string, time_t>& alertMap) {
+				if(!availableSpaceKB)  //no fresh reading: keep showing the last known value
 				{
-					auto lastIt = hardLowDataAlert_map.find(appInfo.getContextName());
-					if(lastIt == hardLowDataAlert_map.end() ||
+					availableSpaceKB = lastKnownSpaceKB;
+					return;
+				}
+				if(lastKnownSpaceKB > availableSpaceKB &&    //dropped since last pass
+				   availableSpaceKB < availableSpaceKB_MIN)  //and below threshold
+				{
+					auto lastIt = alertMap.find(appInfo.getContextName());
+					if(lastIt == alertMap.end() ||
 					   nowForHardLow - lastIt->second > hardLowSilenceSecs)
 					{
 						theSupervisor->addSystemMessage(
 						    "*",
-						    "DATA disk space low (at host='" + appInfo.getHostname() +
-						        "' and path='" + otsdaq_data_dir +
-						        "/'): " + std::to_string(availableDataSpaceKB / 1024) +
+						    diskTag + " disk space low (at host='" +
+						        appInfo.getHostname() + "' and path='" + diskPath +
+						        "/'): " + std::to_string(availableSpaceKB / 1024) +
 						        " MB remaining.");
-						hardLowDataAlert_map[appInfo.getContextName()] = nowForHardLow;
+						alertMap[appInfo.getContextName()] = nowForHardLow;
 					}
 				}
-				availableDiskSpaceKB_map[appInfo.getContextName()].second =
-				    availableDataSpaceKB;
-			}
-			else if(spaceIt !=
-			        availableDiskSpaceKB_map.end())  //else use last known value
-				availableDataSpaceKB = spaceIt->second.second;
+				lastKnownSpaceKB = availableSpaceKB;
+			};
+
+			recordAndAlertHardLow("LOG",
+			                      otsdaq_log_dir,
+			                      availableLogSpaceKB,
+			                      lastKnownSpace.log,
+			                      availableLogSpaceKB_MIN,
+			                      hardLowLogAlert_map);
+			recordAndAlertHardLow("DATA",
+			                      otsdaq_data_dir,
+			                      availableDataSpaceKB,
+			                      lastKnownSpace.data,
+			                      availableDataSpaceKB_MIN,
+			                      hardLowDataAlert_map);
+			// /var hard-low only when it is a different disk from log and data (a
+			// shared root volume would otherwise raise the same alarm three times)
+			if(availableVarSpaceKB && (availableVarSpaceKB == availableLogSpaceKB ||
+			                           availableVarSpaceKB == availableDataSpaceKB))
+				lastKnownSpace.var = availableVarSpaceKB;  //record, no separate alarm
+			else
+				recordAndAlertHardLow("VAR",
+				                      otsdaq_var_dir,
+				                      availableVarSpaceKB,
+				                      lastKnownSpace.var,
+				                      availableVarSpaceKB_MIN,
+				                      hardLowVarAlert_map);
 
 			__COUTVS__(TLVL_DebugStatusWorkloop, availableLogSpaceKB);
 			__COUTVS__(TLVL_DebugStatusWorkloop, availableDataSpaceKB);
+			__COUTVS__(TLVL_DebugStatusWorkloop, availableVarSpaceKB);
 
 			theSupervisor->allSupervisorInfo_
 			    .setSupervisorStatus(  //====================================== set supervisor status
@@ -2796,7 +2807,8 @@ try
 			        detail,
 			        subapps,
 			        availableLogSpaceKB,
-			        availableDataSpaceKB);
+			        availableDataSpaceKB,
+			        availableVarSpaceKB);
 
 			//if no recent alert, check if rate to disk is too high ------------
 			// Windows go from longest-and-quietest to shortest-and-loudest. A
@@ -2840,6 +2852,10 @@ try
 			                             info.getDataUsageRateLastHalfHourKBps(),
 			                             info.getDataUsageRateLastQuarterHourKBps(),
 			                             info.getDataUsageRateNowKBps()};
+			const float  varRates[4]  = {info.getVarUsageRateLastHourKBps(),
+			                             info.getVarUsageRateLastHalfHourKBps(),
+			                             info.getVarUsageRateLastQuarterHourKBps(),
+			                             info.getVarUsageRateNowKBps()};
 			const time_t logSpans[4]  = {
                 info.getLogSpaceSampleAgeSeconds(slotForWindow[0]),
                 info.getLogSpaceSampleAgeSeconds(slotForWindow[1]),
@@ -2850,6 +2866,11 @@ try
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[1]),
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[2]),
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[3])};
+			const time_t varSpans[4] = {
+			    info.getVarSpaceSampleAgeSeconds(slotForWindow[0]),
+			    info.getVarSpaceSampleAgeSeconds(slotForWindow[1]),
+			    info.getVarSpaceSampleAgeSeconds(slotForWindow[2]),
+			    info.getVarSpaceSampleAgeSeconds(slotForWindow[3])};
 
 			auto checkDiskRateAlerts = [&](const std::string& diskTag,   //"LOG" or "DATA"
 			                               const std::string& diskWord,  //"log" or "data"
@@ -2940,6 +2961,27 @@ try
 				                    firstTripDataObserved_map);
 			else
 				firstTripDataObserved_map.erase(appInfo.getContextName());
+
+			//same for /var: skip when it is the same physical disk as log or data
+			auto sameRates = [](const float(&a)[4], const float(&b)[4]) {
+				return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
+			};
+			bool varIsSameAsLogOrData = (availableVarSpaceKB == availableLogSpaceKB &&
+			                             sameRates(varRates, logRates)) ||
+			                            (availableVarSpaceKB == availableDataSpaceKB &&
+			                             sameRates(varRates, dataRates));
+			if(!varIsSameAsLogOrData)
+				checkDiskRateAlerts("VAR",
+				                    "/var",
+				                    otsdaq_var_dir,
+				                    availableVarSpaceKB,
+				                    availableVarSpaceKB_MIN,
+				                    varRates,
+				                    varSpans,
+				                    rateToVarDiskAlert_map,
+				                    firstTripVarObserved_map);
+			else
+				firstTripVarObserved_map.erase(appInfo.getContextName());
 
 			// Measure time spent on this app's status
 			auto appStatusMs =
@@ -3426,6 +3468,14 @@ try
 					remoteGatewayApp.appInfo.availableDataSpaceKB = std::stoull(value);
 
 				value = StringMacros::extractXmlField(
+				    remoteStatusString, "availableVarSpaceKB", 0, after);
+				__COUTVS__(TLVL_RemoteStatusParams, value);
+				if(!value.size())  // older remote Gateway
+					remoteGatewayApp.appInfo.availableVarSpaceKB = 0;
+				else
+					remoteGatewayApp.appInfo.availableVarSpaceKB = std::stoull(value);
+
+				value = StringMacros::extractXmlField(
 				    remoteStatusString, "logUsageRateKBps", 0, after);
 				__COUTVS__(TLVL_RemoteStatusParams, value);
 				if(!value.size())
@@ -3438,6 +3488,13 @@ try
 				if(!value.size())
 					value = "0";
 				remoteGatewayApp.appInfo.dataUsageRateKBps = std::stof(value);
+
+				value = StringMacros::extractXmlField(
+				    remoteStatusString, "varUsageRateKBps", 0, after);
+				__COUTVS__(TLVL_RemoteStatusParams, value);
+				if(!value.size())
+					value = "0";
+				remoteGatewayApp.appInfo.varUsageRateKBps = std::stof(value);
 
 				value =
 				    StringMacros::extractXmlField(remoteStatusString, "time", 0, after);
@@ -3529,6 +3586,13 @@ try
 				remoteGatewayApp.subapps[name].availableDataSpaceKB = std::stoull(value);
 
 				value = StringMacros::extractXmlField(
+				    remoteStatusString, "availableVarSpaceKB", 0, after);
+				__COUTVS__(TLVL_RemoteStatusParams, value);
+				if(!value.size())  // older remote Gateway
+					value = "0";
+				remoteGatewayApp.subapps[name].availableVarSpaceKB = std::stoull(value);
+
+				value = StringMacros::extractXmlField(
 				    remoteStatusString, "logUsageRateKBps", 0, after);
 				__COUTVS__(TLVL_RemoteStatusParams, value);
 				if(!value.size())
@@ -3541,6 +3605,13 @@ try
 				if(!value.size())
 					value = "0";
 				remoteGatewayApp.subapps[name].dataUsageRateKBps = std::stof(value);
+
+				value = StringMacros::extractXmlField(
+				    remoteStatusString, "varUsageRateKBps", 0, after);
+				__COUTVS__(TLVL_RemoteStatusParams, value);
+				if(!value.size())
+					value = "0";
+				remoteGatewayApp.subapps[name].varUsageRateKBps = std::stof(value);
 
 				value =
 				    StringMacros::extractXmlField(remoteStatusString, "time", 0, after);
@@ -3845,6 +3916,11 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 					    << "\n"
 					    << "GetAliasGlobalFields,<configAlias>"
 					    << "\n"
+					    << "SetGroupAliases,<alias>,<groupName>,<groupKey>,<comment>[,<"
+					       "alias>,"
+					       "<groupName>,<groupKey>,<comment>...],<author> - all fields "
+					       "URI-encoded; saves and activates a new Backbone"
+					    << "\n"
 					    << "FiniteStateMachineName,Command,Parameter(s)"
 					    << "\n";
 
@@ -4076,6 +4152,10 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 						    "availableDataSpaceKB",
 						    std::to_string(appInfo.getAvailableDataSpaceKB()),
 						    supervisorNode);  // get data space
+						xmlOut.addAttributeToNode(
+						    "availableVarSpaceKB",
+						    std::to_string(appInfo.getAvailableVarSpaceKB()),
+						    supervisorNode);  // get /var space
 						float rate = appInfo.getLogUsageRateLastHourKBps();
 						if(rate == 0)
 							rate = appInfo.getLogUsageRateLastHalfHourKBps();
@@ -4096,6 +4176,16 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 						xmlOut.addAttributeToNode("dataUsageRateKBps",
 						                          std::to_string(rate),
 						                          supervisorNode);  // get data usage rate
+						rate = appInfo.getVarUsageRateLastHourKBps();
+						if(rate == 0)
+							rate = appInfo.getVarUsageRateLastHalfHourKBps();
+						if(rate == 0)
+							rate = appInfo.getVarUsageRateLastQuarterHourKBps();
+						if(rate == 0)
+							rate = appInfo.getVarUsageRateNowKBps();
+						xmlOut.addAttributeToNode("varUsageRateKBps",
+						                          std::to_string(rate),
+						                          supervisorNode);  // get /var usage rate
 						xmlOut.addAttributeToNode(
 						    "class",
 						    appInfo.getClass(),
@@ -4389,6 +4479,9 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 						xmlOut.addNumberElementToData(
 						    "availableDataSpaceKB",
 						    appInfo.getAvailableDataSpaceKB());  // get data space
+						xmlOut.addNumberElementToData(
+						    "availableVarSpaceKB",
+						    appInfo.getAvailableVarSpaceKB());  // get /var space
 						float rate = appInfo.getLogUsageRateLastHourKBps();
 						if(rate == 0)
 							rate = appInfo.getLogUsageRateLastHalfHourKBps();
@@ -4407,6 +4500,15 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 							rate = appInfo.getDataUsageRateNowKBps();
 						xmlOut.addNumberElementToData("dataUsageRateKBps",
 						                              rate);  // get data usage rate
+						rate = appInfo.getVarUsageRateLastHourKBps();
+						if(rate == 0)
+							rate = appInfo.getVarUsageRateLastHalfHourKBps();
+						if(rate == 0)
+							rate = appInfo.getVarUsageRateLastQuarterHourKBps();
+						if(rate == 0)
+							rate = appInfo.getVarUsageRateNowKBps();
+						xmlOut.addNumberElementToData("varUsageRateKBps",
+						                              rate);  // get /var usage rate
 						xmlOut.addTextElementToData(
 						    "class",
 						    appInfo.getClass());  // get application class
@@ -5149,6 +5251,71 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 					sock.acknowledge(iconString, true /* verbose */);
 					continue;
 				}  //end GetRemoteDesktopIcons
+				else if(buffer.find("SetGroupAliases,") == 0)
+				{
+					// SetGroupAliases,<alias>,<name>,<key>,<comment>[,...4-field blocks],<author>
+					std::vector<std::string> commandFields =
+					    StringMacros::getVectorFromString(buffer, {','});
+
+					std::string acknowledgeString;
+					if(commandFields.size() < 6 || (commandFields.size() - 2) % 4 != 0)
+						acknowledgeString =
+						    "Error: SetGroupAliases expects 4 fields per alias plus "
+						    "author, "
+						    "got " +
+						    std::to_string(commandFields.size() - 1) + " fields.";
+					else if(theSupervisor->theStateMachine_.isInTransition())
+						acknowledgeString =
+						    "Error: FSM in transition; group aliases can not be modified "
+						    "now.";
+					else
+					{
+						std::vector<ConfigurationSupervisorBase::GroupAliasEdit>
+						    aliasEdits;
+						for(size_t fieldIndex = 1;
+						    fieldIndex + 3 < commandFields.size() - 1;
+						    fieldIndex += 4)
+							aliasEdits.push_back(
+							    {StringMacros::decodeURIComponent(
+							         commandFields[fieldIndex]),
+							     StringMacros::decodeURIComponent(
+							         commandFields[fieldIndex + 1]),
+							     TableGroupKey(StringMacros::decodeURIComponent(
+							         commandFields[fieldIndex + 2])),
+							     StringMacros::decodeURIComponent(
+							         commandFields[fieldIndex + 3])});
+						std::string author =
+						    StringMacros::decodeURIComponent(commandFields.back());
+
+						__COUT_INFO__ << "Remote request to set " << aliasEdits.size()
+						              << " group alias(es) by '" << author << "'"
+						              << __E__;
+						try
+						{
+							ConfigurationManagerRW aliasWriteConfigManager(author);
+							auto activatedBackbone = ConfigurationSupervisorBase::
+							    setGroupAliasesInActiveBackbone(&aliasWriteConfigManager,
+							                                    aliasEdits);
+							acknowledgeString = "Done," + activatedBackbone.first + "," +
+							                    activatedBackbone.second.toString();
+						}
+						catch(const std::exception& e)
+						{
+							acknowledgeString = std::string("Error: ") +
+							                    std::string(e.what()).substr(0, 1000);
+						}
+						catch(...)
+						{
+							acknowledgeString =
+							    "Error: unknown error setting group aliases.";
+						}
+					}
+
+					__COUT__ << "SetGroupAliases response: "
+					         << acknowledgeString.substr(0, 200) << __E__;
+					sock.acknowledge(acknowledgeString, false /* verbose */);
+					continue;
+				}  //end SetGroupAliases
 				else if(buffer.find("GetAliasGlobalFields,") == 0)
 				{
 					std::vector<std::string> params =
@@ -5776,6 +5943,16 @@ void GatewaySupervisor::stateMachineXgiHandler(xgi::Input* in, xgi::Output* out)
 	fsmWindowName             = StringMacros::decodeURIComponent(fsmWindowName);
 	std::string currentState  = theStateMachine_.getCurrentStateName();
 
+	// the Iterator command handler takes one parameter; for an experiment plugin
+	// command pack "<plugin>:<pluginCommand>" into it (see Iterator::handlePluginCommand)
+	std::string iteratorParameter = fsmWindowName;
+	if(command == "iteratePluginCommand")
+		iteratorParameter = StringMacros::decodeURIComponent(
+		                        CgiDataUtilities::getOrPostData(cgiIn, "plugin")) +
+		                    ":" +
+		                    StringMacros::decodeURIComponent(
+		                        CgiDataUtilities::getOrPostData(cgiIn, "pluginCommand"));
+
 	__COUT__ << "Check for Handled by theIterator_, activeStateMachineWindowName_ = "
 	         << activeStateMachineWindowName_ << __E__;
 
@@ -5785,7 +5962,7 @@ void GatewaySupervisor::stateMachineXgiHandler(xgi::Input* in, xgi::Output* out)
 	    (activeStateMachineName_ == fsmName &&
 	     command.find("iterate") ==
 	         0) /* for combo iterate/fsm GUIs like SubsystemLaunch.js */) &&
-	   theIterator_.handleCommandRequest(xmlOut, command, fsmWindowName))
+	   theIterator_.handleCommandRequest(xmlOut, command, iteratorParameter))
 	{
 		__COUT__ << "Handled by theIterator_" << __E__;
 		xmlOut.outputXmlDocument((std::ostringstream*)out, false);
@@ -5936,6 +6113,20 @@ try
 			}
 			break;
 		}
+	}
+
+	/////////////////
+	// Iterator plugin ownership (do here because remote commands bypass
+	//	stateMachineXgiHandler and therefore the Iterator command handler): while a
+	//	plugin is touching hardware, no DAQ transition may run, local or from a parent.
+	if(theIterator_.isPluginBlockingTransitions())
+	{
+		__SS__ << "Error - Can not accept '" << command
+		       << "' because an Iterator plugin owns the Iterator and may be accessing "
+		          "hardware. Stop the plugin first (iteratePluginCommand ... Stop) and "
+		          "wait for the Iterator to report Inactive."
+		       << __E__;
+		__SS_THROW__;
 	}
 
 	/////////////////
@@ -6962,7 +7153,7 @@ void GatewaySupervisor::enteringError(toolbox::Event::Reference event)
 		   << theStateMachine_.getStateName(failedEvent.getToState())
 		   << ".\n\nException:\n"
 		   << failedException.message() << __E__;  // rbegin()->at("message") << __E__;
-		    //<< failedEvent.getException().what() << __E__;
+		//<< failedEvent.getException().what() << __E__;
 	}
 
 	__COUT_ERR__ << "\n" << ss.str();
@@ -9356,19 +9547,19 @@ try
 
 	while(!subIterationsDone)  // start subIteration handling loop
 	{
-		__COUT__ << "Broadcast thread " << threadIndex << "\t"
-		         << "Supervisor instance = '" << appInfo.getName()
-		         << "' [LID=" << appInfo.getId() << "] in Context '"
-		         << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
-		         << "] Command = " << command << __E__;
+		__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+		          << "Supervisor instance = '" << appInfo.getName()
+		          << "' [LID=" << appInfo.getId() << "] in Context '"
+		          << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
+		          << "] Command = " << command << __E__;
 
 		// Before accessing any supervisor state on this sub-iteration,
 		// check if the thread has been told to exit.
 		if(exitFlag && exitFlag->load(std::memory_order_acquire))
 		{
-			__COUT__ << "Broadcast thread " << threadIndex
-			         << " exitFlag set at top of sub-iteration loop; abandoning work."
-			         << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex
+			          << " exitFlag set at top of sub-iteration loop; abandoning work."
+			          << __E__;
 			return true;
 		}
 
@@ -9386,9 +9577,9 @@ try
 		}
 
 		if(iteration || subIteration)
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Adding iteration parameters " << iteration << "." << subIteration
-			         << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Adding iteration parameters " << iteration << "."
+			          << subIteration << __E__;
 
 		RunControlStateMachine::theProgressBar_.step();
 
@@ -9412,9 +9603,9 @@ try
 
 		if(iteration == 0 && subIteration == 0)  //first time through the supervisors
 		{
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Sending message to Supervisor " << appInfo.getName()
-			         << " [LID=" << appInfo.getId() << "]: " << command << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Sending message to Supervisor " << appInfo.getName()
+			          << " [LID=" << appInfo.getId() << "]: " << command << __E__;
 
 			givenAppDetail = "";
 		}
@@ -9425,20 +9616,18 @@ try
 				    std::to_string(iteration) + ":" + std::to_string(subIteration);
 			if(subIteration == 0)
 			{
-				for(unsigned int j = 0; j < 4; ++j)
-					__COUT__ << "Broadcast thread " << threadIndex << "\t"
-					         << "Sending message to Supervisor " << appInfo.getName()
-					         << " [LID=" << appInfo.getId() << "]: " << command
-					         << " (iteration: " << iteration << ")" << __E__;
+				__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+				          << "Sending message to Supervisor " << appInfo.getName()
+				          << " [LID=" << appInfo.getId() << "]: " << command
+				          << " (iteration: " << iteration << ")" << __E__;
 			}
 			else
 			{
-				for(unsigned int j = 0; j < 4; ++j)
-					__COUT__ << "Broadcast thread " << threadIndex << "\t"
-					         << "Sending message to Supervisor " << appInfo.getName()
-					         << " [LID=" << appInfo.getId() << "]: " << command
-					         << " (iteration: " << iteration
-					         << ", sub-iteration: " << subIteration << ")" << __E__;
+				__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+				          << "Sending message to Supervisor " << appInfo.getName()
+				          << " [LID=" << appInfo.getId() << "]: " << command
+				          << " (iteration: " << iteration
+				          << ", sub-iteration: " << subIteration << ")" << __E__;
 			}
 		}
 
@@ -9452,25 +9641,25 @@ try
 			SOAPUtilities::addParameters(message, parameters);
 		}
 
-		__COUT__ << "Broadcast thread " << threadIndex << "\t"
-		         << "Sending... \t" << SOAPUtilities::translate(message) << std::endl;
+		__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+		          << "Sending... \t" << SOAPUtilities::translate(message) << std::endl;
 
 		try  // attempt transmit of transition command
 		{
-			__COUT__ << "Broadcast thread " << threadIndex
-			         << "\t givenAppStatus=" << givenAppStatus << __E__;
-			__COUT__ << "Broadcast thread " << threadIndex
-			         << "\t appInfo.getStatus()=" << appInfo.getStatus() << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex
+			          << "\t givenAppStatus=" << givenAppStatus << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex
+			          << "\t appInfo.getStatus()=" << appInfo.getStatus() << __E__;
 
 			// wait for app to exist in status before sending commands
 			int waitAttempts = 0;
 			while(appInfo.getStatus() == SupervisorInfo::APP_STATUS_UNKNOWN)
 			{
-				__COUT__ << "Broadcast thread " << threadIndex << "\t"
-				         << "Waiting for Supervisor " << appInfo.getName()
-				         << " [LID=" << appInfo.getId()
-				         << "] in unknown state. waitAttempts of 10 = " << waitAttempts
-				         << __E__;
+				__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+				          << "Waiting for Supervisor " << appInfo.getName()
+				          << " [LID=" << appInfo.getId()
+				          << "] in unknown state. waitAttempts of 10 = " << waitAttempts
+				          << __E__;
 				++waitAttempts;
 				if(waitAttempts == 10)
 				{
@@ -9497,11 +9686,12 @@ try
 
 			__COUTT__ << "here in lock " << appInfo.getId() << __E__;
 
-			__COUT__ << "Broadcast thread in lock " << threadIndex << "\t"
-			         << "Sending... \t" << SOAPUtilities::translate(message) << std::endl;
+			__COUTT__ << "Broadcast thread in lock " << threadIndex << "\t"
+			          << "Sending... \t" << SOAPUtilities::translate(message)
+			          << std::endl;
 			// for transition attempt, set status for app, in case the request occupies the target app
 			std::string tmpReply = send(appInfo.getDescriptor(), message);
-			__COUTV__(tmpReply);
+			__COUTTV__(tmpReply);
 			//using the intermediate temporary string seems to possibly help when there are multiple crashes of FSM entities
 			reply = tmpReply;
 
@@ -9510,14 +9700,14 @@ try
 			// out immediately – supervisorPtr / `this` may already be invalid.
 			if(exitFlag && exitFlag->load(std::memory_order_acquire))
 			{
-				__COUT__ << "Broadcast thread " << threadIndex
-				         << " exitFlag set after send(); abandoning work." << __E__;
+				__COUTT__ << "Broadcast thread " << threadIndex
+				          << " exitFlag set after send(); abandoning work." << __E__;
 				return true;  // report "done" so caller does not touch supervisor state
 			}
 
 			// then release mutex here using scope change, to allow the app to start giving its own updates
 		}
-		catch(const xdaq::exception::Exception& e)  // due to xoap send failure
+		catch(xdaq::exception::Exception& e)  // due to xoap send failure
 		{
 			// Check exit flag before using any more supervisor members in the retry path.
 			if(exitFlag && exitFlag->load(std::memory_order_acquire))
@@ -9535,14 +9725,15 @@ try
 			       << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
 			       << "].\n\n"
 			       << "Xoap message failure. Did the target Supervisor crash? Try "
-			          "re-initializing or restarting otsdaq."
-			       << __E__;
+			          "re-initializing or restarting otsdaq.\n\n"
+			       << "Reason given by the messaging layer: "
+			       << xcept::stdformat_exception_history(e) << __E__;
 			__COUT_ERR__ << ss.str();
 
 			try
 			{
-				__COUT__ << "Broadcast thread " << threadIndex << "\t"
-				         << "Try again.." << __E__;
+				__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+				          << "Try again.." << __E__;
 
 				{
 					// add a second try parameter flag
@@ -9563,9 +9754,9 @@ try
 					SOAPUtilities::addParameters(message, parameters);
 				}
 
-				__COUT__ << "Broadcast thread " << threadIndex << "\t"
-				         << "Re-Sending... " << SOAPUtilities::translate(message)
-				         << std::endl;
+				__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+				          << "Re-Sending... " << SOAPUtilities::translate(message)
+				          << std::endl;
 
 				reply = send(appInfo.getDescriptor(), message);
 
@@ -9593,13 +9784,13 @@ try
 				             << "Second try failed.." << __E__;
 				XCEPT_RAISE(toolbox::fsm::exception::Exception, ss.str());
 			}
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "2nd try passed.." << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "2nd try passed.." << __E__;
 		}  // end send catch
 
-		__COUT__ << "Broadcast thread " << threadIndex << "\t"
-		         << "Reply received from " << appInfo.getName()
-		         << " [LID=" << appInfo.getId() << "]: " << reply << __E__;
+		__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+		          << "Reply received from " << appInfo.getName()
+		          << " [LID=" << appInfo.getId() << "]: " << reply << __E__;
 
 		// Before processing the reply (which accesses supervisor state),
 		// check if the thread has been told to exit.
@@ -9611,7 +9802,8 @@ try
 		}
 
 		if((reply != command + "Done") && (reply != command + "Response") &&
-		   (reply != command + "Iterate") && (reply != command + "SubIterate"))
+		   (reply != command + "Iterate") && (reply != command + "SubsystemIterate") &&
+		   (reply != command + "SubIterate"))
 		{
 			__SS__ << "Error! Gateway Supervisor can NOT " << command
 			       << " Supervisor instance = '" << appInfo.getName()
@@ -9621,8 +9813,8 @@ try
 			       << reply;
 			__COUT_ERR__ << ss.str() << __E__;
 
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Getting error message..." << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Getting error message..." << __E__;
 			try
 			{
 				xoap::MessageReference errorMessage =
@@ -9671,7 +9863,7 @@ try
 				// else throw exception and go into Error
 				XCEPT_RAISE(toolbox::fsm::exception::Exception, ss.str());
 			}
-			catch(const xdaq::exception::Exception& e)  // due to xoap send failure
+			catch(xdaq::exception::Exception& e)  // due to xoap send failure
 			{
 				// Check exit flag before touching supervisor state in the throw path.
 				if(exitFlag && exitFlag->load(std::memory_order_acquire))
@@ -9689,8 +9881,9 @@ try
 				       << "] in Context '" << appInfo.getContextName()
 				       << "' [URL=" << appInfo.getURL() << "].\n\n"
 				       << "Xoap message failure. Did the target Supervisor crash? Try "
-				          "re-initializing or restarting otsdaq."
-				       << __E__;
+				          "re-initializing or restarting otsdaq.\n\n"
+				       << "Reason given by the messaging layer: "
+				       << xcept::stdformat_exception_history(e) << __E__;
 				__COUT_ERR__ << ss.str();
 				XCEPT_RAISE(toolbox::fsm::exception::Exception, ss.str());
 			}
@@ -9703,14 +9896,31 @@ try
 			// 	front-ends with higher priority see the incremented iteration index.
 
 			iterationsDone = false;
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Supervisor instance = '" << appInfo.getName()
-			         << "' [LID=" << appInfo.getId() << "] in Context '"
-			         << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
-			         << "] flagged for another iteration to " << command
-			         << "... (iteration: " << iteration << ")" << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Supervisor instance = '" << appInfo.getName()
+			          << "' [LID=" << appInfo.getId() << "] in Context '"
+			          << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
+			          << "] flagged for another iteration to " << command
+			          << "... (iteration: " << iteration << ")" << __E__;
 
 		}  // end still working response handling
+		else if(reply == command + "SubsystemIterate")
+		{
+			// when 'SubsystemIterate' this front-end is done with inner iterations
+			// but needs another cross-subsystem sync barrier before continuing.
+			// iterationsDone stays true (inner loop can finish),
+			// but signal the outer loop to keep going.
+
+			// iterationsDone = true (already the default)
+			broadcastSubsystemIterationsDone_ = false;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Supervisor instance = '" << appInfo.getName()
+			          << "' [LID=" << appInfo.getId() << "] in Context '"
+			          << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
+			          << "] flagged for another subsystem-iteration to " << command
+			          << "... (iteration: " << iteration << ")" << __E__;
+
+		}  // end subsystem-iteration response handling
 		else if(reply == command + "SubIterate")
 		{
 			// when 'Working' this front-end is expecting
@@ -9719,26 +9929,26 @@ try
 			// index.
 
 			subIterationsDone = false;
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Supervisor instance = '" << appInfo.getName()
-			         << "' [LID=" << appInfo.getId() << "] in Context '"
-			         << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
-			         << "] flagged for another sub-iteration to " << command
-			         << "... (iteration: " << iteration
-			         << ", sub-iteration: " << subIteration << ")" << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Supervisor instance = '" << appInfo.getName()
+			          << "' [LID=" << appInfo.getId() << "] in Context '"
+			          << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
+			          << "] flagged for another sub-iteration to " << command
+			          << "... (iteration: " << iteration
+			          << ", sub-iteration: " << subIteration << ")" << __E__;
 		}
 		else  // else success response
 		{
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Supervisor instance = '" << appInfo.getName()
-			         << "' [LID=" << appInfo.getId() << "] in Context '"
-			         << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
-			         << "] was " << command << "'d correctly!" << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Supervisor instance = '" << appInfo.getName()
+			          << "' [LID=" << appInfo.getId() << "] in Context '"
+			          << appInfo.getContextName() << "' [URL=" << appInfo.getURL()
+			          << "] was " << command << "'d correctly!" << __E__;
 		}
 
 		if(subIteration)
-			__COUT__ << "Broadcast thread " << threadIndex << "\t"
-			         << "Completed sub-iteration: " << subIteration << __E__;
+			__COUTT__ << "Broadcast thread " << threadIndex << "\t"
+			          << "Completed sub-iteration: " << subIteration << __E__;
 		++subIteration;
 
 	}  // end subIteration handling loop
@@ -9780,8 +9990,8 @@ void GatewaySupervisor::broadcastMessageThread(
 	// they will eventually unblock when their SOAP call times out on its own.
 	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
 
-	__COUT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
-	         << "established..." << __E__;
+	__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
+	          << "established..." << __E__;
 
 	while(!threadStruct->exitThread_)
 	{
@@ -9792,9 +10002,9 @@ void GatewaySupervisor::broadcastMessageThread(
 		std::lock_guard<std::mutex> lock(threadStruct->threadMutex_);
 		if(threadStruct->workToDo_)
 		{
-			__COUT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
-			         << "starting work... command = " << threadStruct->getCommand()
-			         << __E__;
+			__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
+			          << "starting work... command = " << threadStruct->getCommand()
+			          << __E__;
 
 			try
 			{
@@ -9814,9 +10024,9 @@ void GatewaySupervisor::broadcastMessageThread(
 				// invalid — do not touch any supervisor state; just exit.
 				if(threadStruct->exitThread_)
 				{
-					__COUT__ << "Broadcast thread " << threadStruct->threadIndex_
-					         << " caught exception after exitThread_ set; "
-					         << "abandoning without touching supervisor state." << __E__;
+					__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_
+					          << " caught exception after exitThread_ set; "
+					          << "abandoning without touching supervisor state." << __E__;
 					threadStruct->workToDo_ = false;
 					threadStruct->working_  = false;
 					return;
@@ -9838,9 +10048,9 @@ void GatewaySupervisor::broadcastMessageThread(
 			// supervisorPtr potentially invalid.
 			if(threadStruct->exitThread_)
 			{
-				__COUT__ << "Broadcast thread " << threadStruct->threadIndex_
-				         << " exitThread_ set after work completed; "
-				         << "skipping supervisor state update." << __E__;
+				__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_
+				          << " exitThread_ set after work completed; "
+				          << "skipping supervisor state update." << __E__;
 				threadStruct->workToDo_ = false;
 				// Do NOT touch supervisorPtr from here on.
 				break;  // exit the primary while loop
@@ -9848,23 +10058,23 @@ void GatewaySupervisor::broadcastMessageThread(
 
 			if(!threadStruct->getIterationsDone())
 			{
-				__COUT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
-				         << "flagged for another iteration." << __E__;
+				__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
+				          << "flagged for another iteration." << __E__;
 
 				// set global iterationsDone
 				supervisorPtr->broadcastIterationsDone_ = false;
 			}
 
-			__COUT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
-			         << "done with work." << __E__;
+			__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
+			          << "done with work." << __E__;
 
 			threadStruct->workToDo_ = false;
 		}  // end work
 
 	}  // end primary while loop
 
-	__COUT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
-	         << "exited." << __E__;
+	__COUTT__ << "Broadcast thread " << threadStruct->threadIndex_ << "\t"
+	          << "exited." << __E__;
 	threadStruct->working_ = false;  // indicate exiting
 }  // end broadcastMessageThread()
 
@@ -9921,8 +10131,8 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 	// initialize to false (not done)
 	for(const auto& vectorAtPriority : orderedSupervisors)
 		supervisorIterationsDone->push(vectorAtPriority.size());  // push_back(
-		    // std::vector<uint8_t>(vectorAtPriority.size(),
-		    // false /*initial value*/));
+	// std::vector<uint8_t>(vectorAtPriority.size(),
+	// false /*initial value*/));
 
 	unsigned int iteration = 0;
 	// unsigned int subIteration;
@@ -9947,8 +10157,8 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 	catch(...)
 	{
 		// ignore error for backwards compatibility
-		__COUT__ << "Number of threads not in configuration, so defaulting to "
-		         << numberOfThreads << __E__;
+		__COUTT__ << "Number of threads not in configuration, so defaulting to "
+		          << numberOfThreads << __E__;
 	}
 
 	// Note: if 1 thread, then create no threads
@@ -9956,7 +10166,7 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 	if(numberOfThreads == 1)
 		numberOfThreads = 0;
 
-	__COUTV__(numberOfThreads);
+	__COUTTV__(numberOfThreads);
 
 	// std::vector<GatewaySupervisor::BroadcastThreadStruct> broadcastThreadStructs_(numberOfThreads);
 	broadcastThreadStructs_.clear();
@@ -9981,313 +10191,424 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 
 	RunControlStateMachine::theProgressBar_.step();
 
-	broadcastMessageToRemoteGateways(originalMessage);
+	unsigned int subsystemIteration = 0;
+
+	// Snapshot the included remote gateways for the whole transition (send + poll).
+	// A user toggling include/exclude while the transition runs must not change which
+	// subsystems the completion poll waits on; the new choice applies to the next transition.
+	{
+		std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
+		broadcastIncludedRemoteGatewayNames_.clear();
+		for(const auto& remoteGatewayApp : remoteGatewayApps_)
+			if(remoteGatewayApp.fsm_included)
+				broadcastIncludedRemoteGatewayNames_.insert(remoteGatewayApp.fullName);
+	}
+
+	// Standalone: no top-level above (not UDP-driven) and no included remote subsystems below.
+	// Local apps are told the STANDALONE subsystem-iteration index so nobody idles a pass
+	// waiting for a subsystem that does not exist.
+	bool standaloneSubsystem =
+	    !isRemoteSubsystemIteration_ && broadcastIncludedRemoteGatewayNames_.empty();
+	__COUT_INFO__ << "Broadcasting '" << command << "' in "
+	              << (standaloneSubsystem ? "STANDALONE" : "multi-subsystem")
+	              << " mode (subsystemIterationIndex "
+	              << (standaloneSubsystem ? "= STANDALONE" : "= 0,1,2,...") << ") with "
+	              << broadcastIncludedRemoteGatewayNames_.size()
+	              << " included remote gateway(s): "
+	              << StringMacros::setToString(broadcastIncludedRemoteGatewayNames_)
+	              << __E__;
+
+	broadcastMessageToRemoteGateways(
+	    originalMessage);  // initial send (subsystemIteration 0)
 
 	RunControlStateMachine::theProgressBar_.step();
 
 	try
 	{
 		//:::::::::::::::::::::::::::::::::::::::::::::::::::::
-		// Send a SOAP message to every Supervisor in order by priority
-		do  // while !iterationsDone
+		// OUTER LOOP: subsystem-iteration (synchronized across subsystems)
+		do  // while !broadcastSubsystemIterationsDone_
 		{
-			__COUT__ << "Iteration loop pass: iteration=" << iteration << " for command '"
-			         << command << "'" << __E__;
+			broadcastSubsystemIterationsDone_ = true;
 
-			broadcastIterationsDone_ = true;
-
-			{  // start mutex scope
+			{  // start mutex scope — breakpoint pauses on subsystem-iteration
 				std::lock_guard<std::mutex> lock(broadcastIterationBreakpointMutex_);
-				iterationBreakpoint = broadcastIterationBreakpoint_;  // get breakpoint
-			}                                                         // end mutex scope
+				iterationBreakpoint = broadcastIterationBreakpoint_;
+			}
 
 			if(iterationBreakpoint < (unsigned int)-1)
-				__COUT__ << "Iteration breakpoint currently is " << iterationBreakpoint
-				         << __E__;
-			if(iteration >= iterationBreakpoint)
+				__COUTT__ << "Subsystem-iteration breakpoint currently is "
+				          << iterationBreakpoint << __E__;
+			if(subsystemIteration >= iterationBreakpoint)
 			{
-				broadcastIterationsDone_ = false;
-				__COUT__ << "Waiting at transition breakpoint - iteration = " << iteration
-				         << __E__;
+				broadcastSubsystemIterationsDone_ = false;
+				__COUTT__ << "Waiting at transition breakpoint - subsystemIteration = "
+				          << subsystemIteration << __E__;
 				usleep(5 * 1000 * 1000 /*5 s*/);
 				continue;  // wait until breakpoint moved
 			}
 
-			if(iteration)
+			if(subsystemIteration)
 			{
-				__COUT_INFO__ << "DIAG: re-broadcasting iteration=" << iteration
-				              << " for command '" << command << "'" << __E__;
+				__COUT__ << "Re-broadcasting subsystem-iteration " << subsystemIteration
+				         << " (iteration " << iteration << ") for command '" << command
+				         << "'" << __E__;
 
-				// Re-send command to non-done remote gateways with updated iteration index
-				broadcastMessageToRemoteGateways(originalMessage, iteration);
+				// Re-send command to non-done remote gateways with updated subsystem-iteration index
+				broadcastMessageToRemoteGateways(originalMessage, subsystemIteration);
 			}
 
-			for(unsigned int i = 0; i < supervisorIterationsDone->size(); ++i)
+			// INNER LOOP: iteration (synchronized within one subsystem, no remote round-trip)
+			do  // while !broadcastIterationsDone_
 			{
-				for(unsigned int j = 0; j < supervisorIterationsDone->size(i); ++j)
+				__COUTT__ << "Iteration loop pass: subsystemIteration="
+				          << subsystemIteration << " iteration=" << iteration
+				          << " for command '" << command << "'" << __E__;
+
+				broadcastIterationsDone_ = true;
+
+				for(unsigned int i = 0; i < supervisorIterationsDone->size(); ++i)
 				{
-					checkForAsyncError();
+					// every supervisor at this priority level gets its attempt; errors are
+					// collected and thrown together after the level completes
+					std::vector<std::string> supervisorErrorsAtPriority;
+					unsigned int             supervisorsAttemptedAtPriority = 0;
 
-					if((*supervisorIterationsDone)[i][j])
-						continue;  // skip if supervisor is already done
-
-					const SupervisorInfo& appInfo = *(orderedSupervisors[i][j]);
-
-					// re-acquire original message
-					message = SOAPUtilities::makeSOAPMessageReference(
-					    SOAPUtilities::translate(originalMessage));
-
-					// add iteration index to message
-					if(iteration)
+					for(unsigned int j = 0; j < supervisorIterationsDone->size(i); ++j)
 					{
-						// add the iteration index as a parameter to message
-						SOAPParameters parameters;
-						parameters.addParameter("iterationIndex", iteration);
-						SOAPUtilities::addParameters(message, parameters);
-					}
+						checkForAsyncError();
 
-					if(numberOfThreads)
-					{
-						// schedule message to first open thread
-						assignedJob = false;
-						do
+						if((*supervisorIterationsDone)[i][j])
+							continue;  // skip if supervisor is already done
+
+						const SupervisorInfo& appInfo = *(orderedSupervisors[i][j]);
+						++supervisorsAttemptedAtPriority;
+
+						// re-acquire original message
+						message = SOAPUtilities::makeSOAPMessageReference(
+						    SOAPUtilities::translate(originalMessage));
+
+						// add iteration indices to message
+						if(standaloneSubsystem || subsystemIteration || iteration)
 						{
-							for(unsigned int k = 0; k < numberOfThreads; ++k)
-							{
-								if(!broadcastThreadStructs_[k]->workToDo_)
-								{
-									// found our thread!
-									assignedJob = true;
-									__COUT__ << "Giving work to thread " << k
-									         << ", command = " << command << __E__;
-
-									std::lock_guard<std::mutex> lock(
-									    broadcastThreadStructs_[k]->threadMutex_);
-									broadcastThreadStructs_[k]->setMessage(
-									    appInfo,
-									    message,
-									    command,
-									    iteration,
-									    (*supervisorIterationsDone)[i][j],
-									    supervisorIterationsDone);
-
-									break;
-								}
-							}  // end thread assigning search
-
-							if(!assignedJob)
-							{
-								__COUT__ << "No free broadcast threads, "
-								         << "waiting for an available thread..." << __E__;
-								usleep(100 * 1000 /*100 ms*/);
-							}
-						} while(!assignedJob);
-					}
-					else  // no thread
-					{
-						if(handleBroadcastMessageTarget(
-						       appInfo, message, command, iteration, reply))
-							(*supervisorIterationsDone)[i][j] = true;
-						else
-							broadcastIterationsDone_ = false;
-					}
-
-				}  // end supervisors at same priority broadcast loop
-
-				unsigned int numberOfEndpointsAtPriority =
-				    supervisorIterationsDone->size(i);
-
-				// before proceeding to next priority,
-				//	make sure all threads have completed
-				if(numberOfThreads)
-				{
-					__COUT__ << "Iteration priority level command work has been "
-					            "broadcast to threads. Waiting for threads to finish..."
-					         << __E__;
-					bool      done;
-					const int timeoutSeconds  = 4 * 60;  //4 minutes for each iteration
-					uint32_t  lastMinutesLeft = -1;
-					time_t    start;
-					time(&start);
-					uint32_t waitIt = 0;
-					do
-					{
-						done                              = true;
-						unsigned int numOfThreadsWithWork = 0;
-						unsigned int lastUnfinishedThread = -1;
-
-						for(unsigned int i = 0; i < numberOfThreads; ++i)
-							if(broadcastThreadStructs_[i]->workToDo_)
-							{
-								done = false;
-								++numOfThreadsWithWork;
-								lastUnfinishedThread = i;
-							}
-							else if(broadcastThreadStructs_[i]->error_)
-							{
-								__COUT__ << "Found thread in error! Throwing state "
-								            "machine error: "
-								         << broadcastThreadStructs_[i]->getReply()
-								         << __E__;
-								XCEPT_RAISE(toolbox::fsm::exception::Exception,
-								            broadcastThreadStructs_[i]->getReply());
-							}
-
-						if(!done)  // update status and sleep
-						{
-							if(difftime(time(0), start) > timeoutSeconds)
-							{
-								__SS__ << "Timeout (" << timeoutSeconds / 60
-								       << " minutes) waiting for threads to finish "
-								          "command = "
-								       << command << "!" << __E__;
-
-								ss << "\n"
-								   << numOfThreadsWithWork << " of "
-								   << numberOfEndpointsAtPriority
-								   << " endpoint(s) timed out:\n";
-								for(unsigned int ti = 0; ti < numberOfThreads; ++ti)
-									if(broadcastThreadStructs_[ti]->workToDo_)
-									{
-										const auto& failingAppInfo =
-										    broadcastThreadStructs_[ti]->getAppInfo();
-										ss << "  - App: " << failingAppInfo.getName()
-										   << " (ID: " << failingAppInfo.getId() << ")"
-										   << ", Context: "
-										   << failingAppInfo.getContextName()
-										   << ", Hostname: "
-										   << failingAppInfo.getHostname() << __E__;
-									}
-
-								ss << "\n"
-								   << "Please review the failing endpoint. Each "
-								      "transition iteration must finish in under "
-								   << timeoutSeconds / 60
-								   << " minutes. If a transition must take longer, "
-								      "please review the endpoint code, and break up the "
-								      "transition into multiple steps (i.e. iterations)."
-								   << __E__;
-								__SS_THROW__;
-							}
-
-							std::stringstream waitSs;
-							if(iteration > 0)
-								waitSs << "(Iteration #" << iteration << ") ";
-							waitSs << "Waiting on " << numOfThreadsWithWork << " of "
-							       << numberOfThreads
-							       << " threads to finish. Command = " << command;
-							if(command ==
-							   RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
-								waitSs << " w/" + RunControlStateMachine::
-								                      getLastAttemptedConfigureGroup();
-							if(numOfThreadsWithWork == 1)
-							{
-								waitSs << ".. "
-								       << broadcastThreadStructs_[lastUnfinishedThread]
-								              ->getAppInfo()
-								              .getName()
-								       << ":"
-								       << broadcastThreadStructs_[lastUnfinishedThread]
-								              ->getAppInfo()
-								              .getId();
-							}
-							waitSs << __E__;
-
-							time_t secondsLeft =
-							    (timeoutSeconds - difftime(time(0), start));
-							uint32_t minutesLeft = secondsLeft / 60;
-							if(secondsLeft < 10)
-								__COUT_WARN__
-								    << waitSs.str() << "\n"
-								    << "Timeout threshold (for iteration #" << iteration
-								    << ") is " << timeoutSeconds / 60 << " minutes... "
-								    << secondsLeft << " seconds remaining before timeout!"
-								    << __E__;
-							else if(lastMinutesLeft != minutesLeft && minutesLeft < 3)
-								__COUT_WARN__
-								    << waitSs.str() << "\n"
-								    << "Timeout threshold (for iteration #" << iteration
-								    << ") is " << timeoutSeconds / 60 << " minutes... "
-								    << minutesLeft << " minutes remaining before timeout!"
-								    << __E__;
-							else if((waitIt++) % 20 == 0)
-								__COUT__ << waitSs.str() << "\n"
-								         << "Timeout threshold (for iteration #"
-								         << iteration << ") is " << timeoutSeconds / 60
-								         << " minutes (" << secondsLeft
-								         << " seconds remaining before timeout)."
-								         << __E__;
-							else
-								__COUTT__ << waitSs.str();
-							lastMinutesLeft = minutesLeft;
-
-							waitSs << "\n"
-							       << "Timeout threshold is " << timeoutSeconds / 60
-							       << " minutes (" << secondsLeft
-							       << " seconds remaining before timeout)." << __E__;
-
-							{  // create lock scope that does not include sleep
-								std::lock_guard<std::mutex> lock(
-								    broadcastCommandStatusUpdateMutex_);
-								broadcastCommandStatus_ = waitSs.str();
-							}
-							usleep(100 * 1000 /*100ms*/);
+							SOAPParameters parameters;
+							if(standaloneSubsystem)
+								parameters.addParameter(
+								    "subsystemIterationIndex",
+								    (int)VStateMachine::SUBSYSTEM_ITERATION_STANDALONE);
+							else if(subsystemIteration)
+								parameters.addParameter("subsystemIterationIndex",
+								                        (int)subsystemIteration);
+							if(iteration)
+								parameters.addParameter("iterationIndex", (int)iteration);
+							SOAPUtilities::addParameters(message, parameters);
 						}
 
-					} while(!done);
-					__COUT__ << "All threads done with priority level work." << __E__;
-				}  // end thread complete verification
+						if(numberOfThreads)
+						{
+							// schedule message to first open thread
+							assignedJob = false;
+							do
+							{
+								for(unsigned int k = 0; k < numberOfThreads; ++k)
+								{
+									if(!broadcastThreadStructs_[k]->workToDo_)
+									{
+										// found our thread!
+										assignedJob = true;
+										__COUTT__ << "Giving work to thread " << k
+										          << ", command = " << command << __E__;
 
-			}  // end supervisor broadcast loop for each priority
+										std::lock_guard<std::mutex> lock(
+										    broadcastThreadStructs_[k]->threadMutex_);
+										broadcastThreadStructs_[k]->setMessage(
+										    appInfo,
+										    message,
+										    command,
+										    iteration,
+										    (*supervisorIterationsDone)[i][j],
+										    supervisorIterationsDone);
 
-			//			if (!proceed)
-			//			{
-			//				__COUT__ << "Breaking out of primary loop." << __E__;
-			//				break;
-			//			}
+										break;
+									}
+								}  // end thread assigning search
 
-			// Wait for remote gateways to complete this iteration pass
-			// (may set broadcastIterationsDone_ = false if any remote requests another iteration)
-			broadcastMessageToRemoteGatewaysComplete(originalMessage, iteration);
+								if(!assignedJob)
+								{
+									__COUTT__ << "No free broadcast threads, "
+									          << "waiting for an available thread..."
+									          << __E__;
+									usleep(100 * 1000 /*100 ms*/);
+								}
+							} while(!assignedJob);
+						}
+						else  // no thread
+						{
+							try
+							{
+								if(handleBroadcastMessageTarget(
+								       appInfo, message, command, iteration, reply))
+									(*supervisorIterationsDone)[i][j] = true;
+								else
+									broadcastIterationsDone_ = false;
+							}
+							catch(
+							    const toolbox::fsm::exception::Exception& supervisorError)
+							{
+								__COUT_ERR__
+								    << "Supervisor instance = '" << appInfo.getName()
+								    << "' failed " << command
+								    << "; continuing with remaining supervisors at "
+								       "this priority level: "
+								    << supervisorError.what() << __E__;
+								supervisorErrorsAtPriority.push_back(
+								    supervisorError.what());
+							}
+						}
 
-			__COUT__ << "After iteration=" << iteration << " for command '" << command
-			         << "': broadcastIterationsDone_=" << broadcastIterationsDone_
-			         << __E__;
+					}  // end supervisors at same priority broadcast loop
 
-			if(iteration || !broadcastIterationsDone_)
+					unsigned int numberOfEndpointsAtPriority =
+					    supervisorIterationsDone->size(i);
+
+					// before proceeding to next priority,
+					//	make sure all threads have completed
+					if(numberOfThreads)
+					{
+						__COUT__
+						    << "Iteration priority level command work has been "
+						       "broadcast to threads. Waiting for threads to finish..."
+						    << __E__;
+						bool      done;
+						const int timeoutSeconds = 4 * 60;  //4 minutes for each iteration
+						uint32_t  lastMinutesLeft = -1;
+						time_t    start;
+						time(&start);
+						uint32_t waitIt = 0;
+						do
+						{
+							done                              = true;
+							unsigned int numOfThreadsWithWork = 0;
+							unsigned int lastUnfinishedThread = -1;
+
+							for(unsigned int i = 0; i < numberOfThreads; ++i)
+								if(broadcastThreadStructs_[i]->workToDo_)
+								{
+									done = false;
+									++numOfThreadsWithWork;
+									lastUnfinishedThread = i;
+								}
+								else if(broadcastThreadStructs_[i]->error_)
+								{
+									// collect and keep waiting so the remaining threads at
+									// this priority level finish their supervisors' attempts
+									__COUT_ERR__
+									    << "Broadcast thread " << i
+									    << " reported an error; continuing to wait "
+									       "for the remaining threads: "
+									    << broadcastThreadStructs_[i]->getReply()
+									    << __E__;
+									supervisorErrorsAtPriority.push_back(
+									    broadcastThreadStructs_[i]->getReply());
+									broadcastThreadStructs_[i]->error_ =
+									    false;  // collected
+								}
+
+							if(!done)  // update status and sleep
+							{
+								if(difftime(time(0), start) > timeoutSeconds)
+								{
+									__SS__ << "Timeout (" << timeoutSeconds / 60
+									       << " minutes) waiting for threads to finish "
+									          "command = "
+									       << command << "!" << __E__;
+
+									ss << "\n"
+									   << numOfThreadsWithWork << " of "
+									   << numberOfEndpointsAtPriority
+									   << " endpoint(s) timed out:\n";
+									for(unsigned int ti = 0; ti < numberOfThreads; ++ti)
+										if(broadcastThreadStructs_[ti]->workToDo_)
+										{
+											const auto& failingAppInfo =
+											    broadcastThreadStructs_[ti]->getAppInfo();
+											ss << "  - App: " << failingAppInfo.getName()
+											   << " (ID: " << failingAppInfo.getId()
+											   << ")"
+											   << ", Context: "
+											   << failingAppInfo.getContextName()
+											   << ", Hostname: "
+											   << failingAppInfo.getHostname() << __E__;
+										}
+
+									ss << "\n"
+									   << "Please review the failing endpoint. Each "
+									      "transition iteration must finish in under "
+									   << timeoutSeconds / 60
+									   << " minutes. If a transition must take longer, "
+									      "please review the endpoint code, and break up "
+									      "the "
+									      "transition into multiple steps (i.e. "
+									      "iterations)."
+									   << __E__;
+									__SS_THROW__;
+								}
+
+								std::stringstream waitSs;
+								if(iteration > 0)
+									waitSs << "(Iteration #" << iteration << ") ";
+								waitSs << "Waiting on " << numOfThreadsWithWork << " of "
+								       << numberOfThreads
+								       << " threads to finish. Command = " << command;
+								if(command ==
+								   RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
+									waitSs << " w/" +
+									              RunControlStateMachine::
+									                  getLastAttemptedConfigureGroup();
+								if(numOfThreadsWithWork == 1)
+								{
+									waitSs
+									    << ".. "
+									    << broadcastThreadStructs_[lastUnfinishedThread]
+									           ->getAppInfo()
+									           .getName()
+									    << ":"
+									    << broadcastThreadStructs_[lastUnfinishedThread]
+									           ->getAppInfo()
+									           .getId();
+								}
+								waitSs << __E__;
+
+								time_t secondsLeft =
+								    (timeoutSeconds - difftime(time(0), start));
+								uint32_t minutesLeft = secondsLeft / 60;
+								if(secondsLeft < 10)
+									__COUT_WARN__
+									    << waitSs.str() << "\n"
+									    << "Timeout threshold (for iteration #"
+									    << iteration << ") is " << timeoutSeconds / 60
+									    << " minutes... " << secondsLeft
+									    << " seconds remaining before timeout!" << __E__;
+								else if(lastMinutesLeft != minutesLeft && minutesLeft < 3)
+									__COUT_WARN__
+									    << waitSs.str() << "\n"
+									    << "Timeout threshold (for iteration #"
+									    << iteration << ") is " << timeoutSeconds / 60
+									    << " minutes... " << minutesLeft
+									    << " minutes remaining before timeout!" << __E__;
+								else if((waitIt++) % 20 == 0)
+									__COUT__
+									    << waitSs.str() << "\n"
+									    << "Timeout threshold (for iteration #"
+									    << iteration << ") is " << timeoutSeconds / 60
+									    << " minutes (" << secondsLeft
+									    << " seconds remaining before timeout)." << __E__;
+								else
+									__COUTT__ << waitSs.str();
+								lastMinutesLeft = minutesLeft;
+
+								waitSs << "\n"
+								       << "Timeout threshold is " << timeoutSeconds / 60
+								       << " minutes (" << secondsLeft
+								       << " seconds remaining before timeout)." << __E__;
+
+								{  // create lock scope that does not include sleep
+									std::lock_guard<std::mutex> lock(
+									    broadcastCommandStatusUpdateMutex_);
+									broadcastCommandStatus_ = waitSs.str();
+								}
+								usleep(100 * 1000 /*100ms*/);
+							}
+
+						} while(!done);
+						__COUTT__ << "All threads done with priority level work."
+						          << __E__;
+					}  // end thread complete verification
+
+					if(!supervisorErrorsAtPriority.empty())
+					{
+						__SS__ << supervisorErrorsAtPriority.size() << " of "
+						       << supervisorsAttemptedAtPriority
+						       << " Supervisor(s) failed " << command
+						       << " at priority level " << i << " (iteration "
+						       << iteration
+						       << "). Every supervisor at this level was attempted; "
+						          "lower-priority levels were not started.\n";
+						for(const auto& supervisorError : supervisorErrorsAtPriority)
+							ss << "\n  - " << supervisorError;
+						__COUT_ERR__ << ss.str();
+						XCEPT_RAISE(toolbox::fsm::exception::Exception, ss.str());
+					}
+
+				}  // end supervisor broadcast loop for each priority
+
+				//			if (!proceed)
+				//			{
+				//				__COUT__ << "Breaking out of primary loop." << __E__;
+				//				break;
+				//			}
+
+				// (inner iteration status)
+				{
+					std::stringstream ss;
+					if(iteration > 0)
+						ss << "SubsystemIteration " << subsystemIteration
+						   << ", Iteration " << iteration << ": ";
+					ss << (broadcastIterationsDone_ ? "complete" : "continuing") << __E__;
+					__COUTT__ << ss.str();
+
+					std::lock_guard<std::mutex> lock(broadcastCommandStatusUpdateMutex_);
+					broadcastCommandStatus_ = ss.str();
+				}
+				++iteration;  // never resets — keeps incrementing across subsystem-iteration boundaries
+
+			} while(!broadcastIterationsDone_);
+			// END INNER LOOP (iteration)
+
+			// Wait for remote gateways to complete this subsystem-iteration pass
+			// (may set broadcastSubsystemIterationsDone_ = false if any remote requests another)
+			broadcastMessageToRemoteGatewaysComplete(originalMessage, subsystemIteration);
+
+			__COUTT__ << "After subsystemIteration=" << subsystemIteration
+			          << " (iteration=" << iteration << ") for command '" << command
+			          << "': broadcastSubsystemIterationsDone_="
+			          << broadcastSubsystemIterationsDone_ << __E__;
+
+			if(subsystemIteration || !broadcastSubsystemIterationsDone_)
 			{
-				if(!broadcastIterationsDone_ && isRemoteSubsystemIteration_)
+				if(!broadcastSubsystemIterationsDone_ && isRemoteSubsystemIteration_)
 				{
 					// Subsystem iteration driven by top-level: signal needNextIteration and wait
-					unsigned int nextIteration = iteration + 1;
+					unsigned int nextSubsystemIteration = subsystemIteration + 1;
 					{
 						std::lock_guard<std::mutex> lock(
 						    broadcastCommandStatusUpdateMutex_);
 						broadcastCommandStatus_ =
-						    "needNextIteration:" + std::to_string(nextIteration);
+						    "needNextIteration:" + std::to_string(nextSubsystemIteration);
 					}
-					__COUT__ << "Top-level driven subsystem iteration: signaling "
-					            "needNextIteration:"
-					         << nextIteration << ", waiting for re-send..." << __E__;
+					__COUTT__ << "Top-level driven subsystem iteration: signaling "
+					             "needNextIteration:"
+					          << nextSubsystemIteration << ", waiting for re-send..."
+					          << __E__;
 
 					{
 						std::unique_lock<std::mutex> lock(remoteIterationMutex_);
-						if(remoteIterationIndex_ < nextIteration)
+						if(remoteIterationIndex_ < nextSubsystemIteration)
 						{
 							auto deadline = std::chrono::steady_clock::now() +
 							                std::chrono::minutes(4);
-							while(remoteIterationIndex_ < nextIteration &&
+							while(remoteIterationIndex_ < nextSubsystemIteration &&
 							      !remoteSubsystemErrorReceived_)
 							{
 								remoteIterationCV_.wait_for(lock,
 								                            std::chrono::seconds(1));
 								if(std::chrono::steady_clock::now() >= deadline &&
-								   remoteIterationIndex_ < nextIteration)
+								   remoteIterationIndex_ < nextSubsystemIteration)
 								{
 									__SS__ << "Timeout (4 min) waiting for top-level to "
 									          "send "
 									          "IterationIndex:"
-									       << nextIteration
+									       << nextSubsystemIteration
 									       << " -- top-level may have lost communication."
 									       << __E__;
 									__SS_THROW__;
@@ -10298,51 +10619,73 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 						{
 							remoteSubsystemErrorReceived_ = false;
 							__SS__ << "Top-level Error/Fail received while waiting "
-							          "for iteration re-send -- the start sequence "
+							          "for subsystem-iteration re-send -- the start "
+							          "sequence "
 							          "can never complete, aborting."
 							       << __E__;
 							__SS_THROW__;
 						}
-						if(remoteIterationIndex_ != nextIteration)
+						if(remoteIterationIndex_ != nextSubsystemIteration)
 						{
 							__SS__ << "Unexpected IterationIndex re-send: got "
 							       << remoteIterationIndex_ << " but expected "
-							       << nextIteration << __E__;
+							       << nextSubsystemIteration << __E__;
 							__SS_THROW__;
 						}
-						__COUT__ << "Received iteration re-send: IterationIndex:"
-						         << remoteIterationIndex_ << __E__;
+						__COUT__
+						    << "Received subsystem-iteration re-send: IterationIndex:"
+						    << remoteIterationIndex_ << __E__;
 					}
 
 					{
 						std::lock_guard<std::mutex> lock(
 						    broadcastCommandStatusUpdateMutex_);
-						broadcastCommandStatus_ =
-						    "Completed iteration: " + std::to_string(iteration) +
-						    " (top-level driven, continuing)";
+						broadcastCommandStatus_ = "Completed subsystem-iteration: " +
+						                          std::to_string(subsystemIteration) +
+						                          " (top-level driven, continuing)";
 					}
 				}
 				else
 				{
 					std::stringstream ss;
-					if(iteration > 0)
-						ss << "Iteration " << iteration << ": ";
-					ss << (broadcastIterationsDone_ ? "complete (all done)"
-					                                : "complete (need more iterations)")
+					if(subsystemIteration > 0)
+						ss << "Subsystem-iteration " << subsystemIteration << ": ";
+					ss << (broadcastSubsystemIterationsDone_
+					           ? "complete (all done)"
+					           : "complete (need more subsystem-iterations)")
 					   << __E__;
-					__COUT__ << ss.str();
+					__COUTT__ << ss.str();
 
 					std::lock_guard<std::mutex> lock(broadcastCommandStatusUpdateMutex_);
 					broadcastCommandStatus_ = ss.str();
 				}
 			}
-			++iteration;
 
-		} while(!broadcastIterationsDone_);
+			// Reset per-app iteration-done flags for the next subsystem-iteration pass
+			// so that apps returning SubsystemIterate get called again
+			if(!broadcastSubsystemIterationsDone_)
+			{
+				for(unsigned int i = 0; i < supervisorIterationsDone->size(); ++i)
+					for(unsigned int j = 0; j < supervisorIterationsDone->size(i); ++j)
+						(*supervisorIterationsDone)[i][j] = false;
+			}
 
-		__COUT__ << "Iteration loop complete after " << iteration
-		         << " iteration(s) for command '" << command << "'" << __E__;
+			++subsystemIteration;
 
+		} while(!broadcastSubsystemIterationsDone_);
+		// END OUTER LOOP (subsystem-iteration)
+
+		__COUT__ << "Iteration loop complete after " << subsystemIteration
+		         << " subsystem-iteration(s), " << iteration
+		         << " total iteration(s) for command '" << command << "'" << __E__;
+
+		// Keep the remote-driven context only across Initialize: a Configure received
+		// from the top-level while in Initial state is pre-empted with an Initialize,
+		// and the Configure that follows must still run remote-driven. Any other
+		// completed broadcast clears it, so a later async transition (Error, Pause,
+		// Stop via execTransition, which bypass the command-receipt handler) does not
+		// inherit a stale top-level context.
+		if(command != RunControlStateMachine::INIT_TRANSITION_NAME)
 		{
 			std::lock_guard<std::mutex> lock(remoteIterationMutex_);
 			isRemoteSubsystemIteration_ = false;
@@ -10366,13 +10709,20 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 			remoteIterationIndex_       = 0;
 		}
 
+		// Clear the published status so a 'needNextIteration:N' left over from an
+		// aborted barrier wait is not read by the top-level during its next transition.
+		{
+			std::lock_guard<std::mutex> lock(broadcastCommandStatusUpdateMutex_);
+			broadcastCommandStatus_ = "";
+		}
+
 		// Queue Error command to remote subsystems still mid-iteration so they
 		// break out of their 4-minute wait immediately instead of timing out.
 		{
 			std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
 			for(auto& rga : remoteGatewayApps_)
 			{
-				if(!rga.fsm_included || rga.iterationsDone)
+				if(!isRemoteGatewayIncludedInBroadcast(rga) || rga.iterationsDone)
 					continue;
 				if(rga.command != "" && rga.command != "Sent")
 					continue;  // already has a pending command
@@ -10482,6 +10832,17 @@ void GatewaySupervisor::signalAndWaitForBroadcastThreads(unsigned int numberOfTh
 }  // end signalAndWaitForBroadcastThreads()
 
 //==============================================================================
+/// True if this remote gateway was fsm_included when the current broadcast began.
+/// Send, completion poll, and error cleanup all use this one answer so a mid-transition
+/// include/exclude change cannot make them disagree.
+bool GatewaySupervisor::isRemoteGatewayIncludedInBroadcast(
+    const RemoteGatewayInfo& remoteGatewayApp) const
+{
+	return broadcastIncludedRemoteGatewayNames_.find(remoteGatewayApp.fullName) !=
+	       broadcastIncludedRemoteGatewayNames_.end();
+}  // end isRemoteGatewayIncludedInBroadcast()
+
+//==============================================================================
 void GatewaySupervisor::broadcastMessageToRemoteGateways(
     const xoap::MessageReference message, unsigned int iteration)
 {
@@ -10511,7 +10872,8 @@ void GatewaySupervisor::broadcastMessageToRemoteGateways(
 	}
 
 	// Brief lock to snapshot remoteGatewayApps_ for processing without holding mutex
-	__COUT__ << "broadcastMessageToRemoteGateways v2 (copy-process-writeback) iteration="
+	__COUT__ << "broadcastMessageToRemoteGateways v2 (copy-process-writeback) "
+	            "subsystemIteration="
 	         << iteration << __E__;
 	std::vector<GatewaySupervisor::RemoteGatewayInfo> localApps;
 	{
@@ -10523,7 +10885,7 @@ void GatewaySupervisor::broadcastMessageToRemoteGateways(
 
 	for(auto& remoteGatewayApp : localApps)
 	{
-		if(!remoteGatewayApp.fsm_included)
+		if(!isRemoteGatewayIncludedInBroadcast(remoteGatewayApp))
 		{
 			__COUT__ << "Skipping excluded Remote gateway '"
 			         << remoteGatewayApp.appInfo.name << "' for FSM command = " << command
@@ -10709,9 +11071,6 @@ void GatewaySupervisor::broadcastMessageToRemoteGateways(
 		//re-broadcasts should not overwrite real transitioning status)
 		if(iteration == 0)
 		{
-			__COUT_INFO__ << "DIAG: setting Launching for '"
-			              << remoteGatewayApp.appInfo.name << "' iteration=" << iteration
-			              << " to='Launching " << commandAndParams << "'" << __E__;
 			remoteGatewayApp.appInfo.status   = "Launching " + commandAndParams;
 			remoteGatewayApp.appInfo.progress = 0;
 		}
@@ -10736,11 +11095,6 @@ void GatewaySupervisor::broadcastMessageToRemoteGateways(
 					rga.doNotHaltWasCommandedHalt = localApp.doNotHaltWasCommandedHalt;
 					if(wasCommanded)
 					{
-						__COUT_INFO__
-						    << "DIAG: broadcast write-back for '" << rga.appInfo.name
-						    << "' oldStatus='" << rga.appInfo.status.substr(0, 40)
-						    << "' newStatus='" << localApp.appInfo.status.substr(0, 40)
-						    << "' command='" << localApp.command << "'" << __E__;
 						rga.command = localApp.command;
 						rga.fsmName = localApp.fsmName;
 						if(localApp.config_dump.size())
@@ -10802,7 +11156,7 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 		for(auto& remoteGatewayApp : remoteGatewayApps)
 		{
 			//skip remote gateways that were not commanded
-			if(!remoteGatewayApp.fsm_included)
+			if(!isRemoteGatewayIncludedInBroadcast(remoteGatewayApp))
 				continue;
 			if(remoteGatewayApp.iterationsDone)
 				continue;  //skip if already done with all iterations
@@ -10851,9 +11205,35 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 				// Check if remote gateway is requesting another iteration
 				// Format: "needNextIteration:N" where N is the next iteration index wanted
 				// Must be lock-step: after sending iteration I, only accept needNextIteration:(I+1)
+				// Only honored while the remote is still transitioning: a token left in the
+				// detail of a remote that already reached a resting state is stale.
 				const std::string needNextIterationPrefix = "needNextIteration:";
 				size_t            needNextIterationPos =
 				    remoteGatewayApp.appInfo.detail.find(needNextIterationPrefix);
+				const bool remoteIsInRestingState =
+				    remoteGatewayApp.appInfo.status ==
+				        RunControlStateMachine::INITIAL_STATE_NAME ||
+				    remoteGatewayApp.appInfo.status ==
+				        RunControlStateMachine::HALTED_STATE_NAME ||
+				    remoteGatewayApp.appInfo.status ==
+				        RunControlStateMachine::CONFIGURED_STATE_NAME ||
+				    remoteGatewayApp.appInfo.status ==
+				        RunControlStateMachine::RUNNING_STATE_NAME ||
+				    remoteGatewayApp.appInfo.status ==
+				        RunControlStateMachine::PAUSED_STATE_NAME ||
+				    remoteGatewayApp.appInfo.status ==
+				        RunControlStateMachine::SHUTDOWN_STATE_NAME ||
+				    remoteGatewayApp.appInfo.status.find(
+				        RunControlStateMachine::FAILED_STATE_NAME) == 0;
+				if(needNextIterationPos != std::string::npos && remoteIsInRestingState)
+				{
+					__COUT__ << "Ignoring stale needNextIteration from '"
+					         << remoteGatewayApp.appInfo.name << "' (status is '"
+					         << remoteGatewayApp.appInfo.status
+					         << "', a resting state, so it is not mid-transition)."
+					         << __E__;
+					needNextIterationPos = std::string::npos;
+				}
 				if(needNextIterationPos != std::string::npos)
 				{
 					unsigned int requestedIteration = 0;
@@ -10917,9 +11297,9 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 					         << iterationIndex << ") for command '" << command << "'"
 					         << __E__;
 
-					broadcastIterationsDone_ = false;
-					// This gateway is done with this iteration pass;
-					// do not count as remaining (will be re-sent in next iteration pass)
+					broadcastSubsystemIterationsDone_ = false;
+					// This gateway is done with this subsystem-iteration pass;
+					// do not count as remaining (will be re-sent in next subsystem-iteration pass)
 					continue;
 				}
 
@@ -10931,8 +11311,14 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 				else
 					progress100cnt[remoteGatewayApp.fullName] = 0;
 
+				// The loop polls every msPerIteration (200 ms) while the remote status
+				// cache refreshes only every ~500 ms, so count polls, not samples:
+				// require ~60 seconds pinned at 100% before declaring the command
+				// ignored. A subsystem legitimately sits at 100% briefly between a
+				// pre-empted Initialize and its Configure pass, and while wrapping up
+				// an iteration pass.
 				if(progress100cnt[remoteGatewayApp.fullName] >
-				   7)  //roughly 15 seconds not moving
+				   60 * 1000 / msPerIteration)  //roughly 60 seconds not moving
 				{
 					__SS__ << "Something is wrong with FSM command '" << command
 					       << "' at Remote gateway '" << remoteGatewayApp.appInfo.name
@@ -11018,7 +11404,7 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 		{
 			std::stringstream waitSs;
 			if(iterationIndex > 0)
-				waitSs << "Iteration " << iterationIndex << ": ";
+				waitSs << "Subsystem-iteration " << iterationIndex << ": ";
 			waitSs << "Waiting on " << remainingRemoteGateways << " of "
 			       << totalRemoteGateways << " remote gateways to finish command '"
 			       << command << "'";
@@ -12124,6 +12510,7 @@ void GatewaySupervisor::setSupervisorPropertyDefaults()
 	        " | resetConsoleCounts=10"
 	        " | commandRemoteSubsystem=10 | setRemoteSubsystemFsmControl=10"  //remote subsystem control
 	        " | propagateLoginToSubsystem=10"  //force login cookie propagation to a restarted subsystem
+	        " | restoreRunConfigAliases=10"  //write RunRestoreConfig/Context aliases into every subsystem (RunDbViewer)
 	        " | addSystemMessage=10"  //post system messages from external tools (e.g. daqpy watchdog)
 	);
 
@@ -12210,6 +12597,7 @@ try
 	// getStateMachine
 	// getStateMachineLastLogEntry
 	// stateMachinePreferences
+	// subsystemLaunchRunType		-- system-wide Subsystem Launch run type (FSM name), shared by all users
 	// getStateMachineNames
 	// getCurrentState
 	// cancelStateMachineTransition
@@ -12359,6 +12747,19 @@ try
 				theWebUsers_.getGenericPreference(
 				    userInfo.uid_, DEFAULT_FSM_NAME, &xmlOut);
 			}
+		}
+		else if(requestType == "subsystemLaunchRunType")
+		{
+			//system-wide run type (FSM name) for the Subsystem Launch page, shared by all users
+			std::string set = CgiDataUtilities::getData(cgiIn, "set");
+			if(set == "1")
+			{
+				std::string runType = CgiDataUtilities::getData(cgiIn, "runType");
+				__SUP_COUTV__(runType);
+				setSubsystemLaunchRunType(runType);
+			}
+			xmlOut.addTextElementToData("subsystemLaunchRunType",
+			                            getSubsystemLaunchRunType());
 		}
 		else if(requestType == "getAliasList")
 		{
@@ -12645,6 +13046,9 @@ try
 				xmlOut.addNumberElementToData("availableDataSpaceGB",
 				                              appInfo.getAvailableDataSpaceKB() /
 				                                  1000.0f / 1000.0f);  // get data space
+				xmlOut.addNumberElementToData("availableVarSpaceGB",
+				                              appInfo.getAvailableVarSpaceKB() / 1000.0f /
+				                                  1000.0f);  // get /var space
 				float rate = appInfo.getLogUsageRateLastHourKBps();
 				if(rate == 0)
 					rate = appInfo.getLogUsageRateLastHalfHourKBps();
@@ -12664,6 +13068,15 @@ try
 				__SUP_COUTT__ << appInfo.getName() << " rate=" << rate << __E__;
 				xmlOut.addNumberElementToData("dataUsageRateKBps",
 				                              rate);  // get data usage rate
+				rate = appInfo.getVarUsageRateLastHourKBps();
+				if(rate == 0)
+					rate = appInfo.getVarUsageRateLastHalfHourKBps();
+				if(rate == 0)
+					rate = appInfo.getVarUsageRateLastQuarterHourKBps();
+				if(rate == 0)
+					rate = appInfo.getVarUsageRateNowKBps();
+				xmlOut.addNumberElementToData("varUsageRateKBps",
+				                              rate);  // get /var usage rate
 				xmlOut.addTextElementToData("class",
 				                            appInfo.getClass());  // get application class
 				xmlOut.addTextElementToData("url",
@@ -12718,6 +13131,10 @@ try
 					    subappInfoPair.second.availableDataSpaceKB / 1000.0f / 1000.0f,
 					    subappElement);  // get data space
 					xmlOut.addNumberElementToParent(
+					    "subapp_availableVarSpaceGB",
+					    subappInfoPair.second.availableVarSpaceKB / 1000.0f / 1000.0f,
+					    subappElement);  // get /var space
+					xmlOut.addNumberElementToParent(
 					    "subapp_logUsageRateKBps",
 					    subappInfoPair.second.logUsageRateKBps,
 					    subappElement);  // get log usage rate
@@ -12725,6 +13142,10 @@ try
 					    "subapp_dataUsageRateKBps",
 					    subappInfoPair.second.dataUsageRateKBps,
 					    subappElement);  // get data usage rate
+					xmlOut.addNumberElementToParent(
+					    "subapp_varUsageRateKBps",
+					    subappInfoPair.second.varUsageRateKBps,
+					    subappElement);  // get /var usage rate
 					xmlOut.addTextElementToParent("subapp_url",
 					                              subappInfoPair.second.url,
 					                              subappElement);  // get detail
@@ -12775,10 +13196,15 @@ try
 				    "availableDataSpaceGB",
 				    appInfo.availableDataSpaceKB / 1000.0f / 1000.0f);  // get data space
 				xmlOut.addNumberElementToData(
+				    "availableVarSpaceGB",
+				    appInfo.availableVarSpaceKB / 1000.0f / 1000.0f);  // get /var space
+				xmlOut.addNumberElementToData(
 				    "logUsageRateKBps", appInfo.logUsageRateKBps);  // get log usage rate
 				xmlOut.addNumberElementToData(
 				    "dataUsageRateKBps",
 				    appInfo.dataUsageRateKBps);  // get data usage rate
+				xmlOut.addNumberElementToData(
+				    "varUsageRateKBps", appInfo.varUsageRateKBps);  // get /var usage rate
 				xmlOut.addTextElementToData("class",
 				                            appInfo.class_name);  // get application class
 				xmlOut.addTextElementToData("url",
@@ -12833,6 +13259,10 @@ try
 					    subappInfoPair.second.availableDataSpaceKB / 1000.0f / 1000.0f,
 					    subappElement);  // get data space
 					xmlOut.addNumberElementToParent(
+					    "subapp_availableVarSpaceGB",
+					    subappInfoPair.second.availableVarSpaceKB / 1000.0f / 1000.0f,
+					    subappElement);  // get /var space
+					xmlOut.addNumberElementToParent(
 					    "subapp_logUsageRateKBps",
 					    subappInfoPair.second.logUsageRateKBps,
 					    subappElement);  // get log usage rate
@@ -12840,6 +13270,10 @@ try
 					    "subapp_dataUsageRateKBps",
 					    subappInfoPair.second.dataUsageRateKBps,
 					    subappElement);  // get data usage rate
+					xmlOut.addNumberElementToParent(
+					    "subapp_varUsageRateKBps",
+					    subappInfoPair.second.varUsageRateKBps,
+					    subappElement);  // get /var usage rate
 					xmlOut.addTextElementToParent("subapp_url",
 					                              subappInfoPair.second.parent_url,
 					                              subappElement);  // get detail
@@ -12957,14 +13391,12 @@ try
 			    accounts == "1",  // include accounts if admin
 			    userInfo.getGroupPermissionLevels());
 
-			if(tmpUserWithLock !=
-			   theWebUsers_
-			       .getUserWithLock())  // if there was a change, broadcast system message
-				theWebUsers_.addSystemMessage(
-				    "*",
-				    theWebUsers_.getUserWithLock() == ""
-				        ? tmpUserWithLock + " has unlocked ots."
-				        : theWebUsers_.getUserWithLock() + " has locked ots.");
+			if(tmpUserWithLock != theWebUsers_.getUserWithLock())
+				__COUT_INFO__ << (theWebUsers_.getUserWithLock() == ""
+				                      ? tmpUserWithLock + " has unlocked ots."
+				                      : theWebUsers_.getUserWithLock() +
+				                            " has locked ots.")
+				              << __E__;
 
 			//Also add Remote Subystems users-with-lock!
 			std::vector<GatewaySupervisor::RemoteGatewayInfo>
@@ -13048,8 +13480,9 @@ try
 
 			for(unsigned int i = 0; i < states.size(); ++i)  // get all states
 			{
-				stateStr[0]             = states[i];
-				DOMElement* stateParent = xmlOut.addTextElementToData("state", stateStr);
+				stateStr[0] = states[i];
+				xercesc::DOMElement* stateParent =
+				    xmlOut.addTextElementToData("state", stateStr);
 
 				xmlOut.addTextElementToParent(
 				    "state_name", theStateMachine_.getStateName(states[i]), stateParent);
@@ -13455,9 +13888,9 @@ try
 				iconString +=
 				    "," + std::string(icon.enforceOneWindowInstance_ ? "1" : "0");
 				iconString += "," + std::string("1");  // set permission to 1 so the
-				    // desktop shows every icon that the
-				    // server allows (i.e., trust server
-				    // security, ignore client security)
+				// desktop shows every icon that the
+				// server allows (i.e., trust server
+				// security, ignore client security)
 				iconString += "," + icon.imageURL_;
 
 				if(doAddressTranslation)
@@ -13650,6 +14083,10 @@ try
 				}
 			}  //end SubsystemCommon lists
 
+			//system-wide Subsystem Launch run type, so every open page follows a change by any user
+			xmlOut.addTextElementToData("subsystemLaunchRunType",
+			                            getSubsystemLaunchRunType());
+
 			{  //get system status
 
 				xmlOut.addTextElementToData(
@@ -13733,9 +14170,6 @@ try
 				    std::to_string(remoteSubsystem.appInfo.id));  //remote gateway LID
 				xmlOut.addTextElementToData("subsystem_landingPage",
 				                            remoteSubsystem.landingPage);
-				__COUTT__ << "DIAG: getRemoteSubsystemStatus sending '"
-				          << remoteSubsystem.appInfo.name << "' status='"
-				          << remoteSubsystem.appInfo.status.substr(0, 40) << "'" << __E__;
 				xmlOut.addTextElementToData("subsystem_status",
 				                            remoteSubsystem.appInfo.status);
 				xmlOut.addTextElementToData(
@@ -14326,6 +14760,190 @@ try
 				__SUP_SS_THROW__;
 			}
 		}
+		else if(requestType == "restoreRunConfigAliases")
+		{
+			// For every subsystem that took part in a run, create/overwrite the group
+			// aliases RunRestoreConfig and RunRestoreContext in that subsystem's own
+			// config DB, pointing at the groups recorded for the run. The run DB is
+			// the authority here; the browser only supplies the run number.
+			std::string runNumberString = CgiDataUtilities::postData(cgiIn, "runNumber");
+			std::string runInfoPluginName =
+			    CgiDataUtilities::postData(cgiIn, "runInfoPluginName");
+			std::string runInfoPluginUID =
+			    CgiDataUtilities::postData(cgiIn, "runInfoPluginUID");
+
+			__SUP_COUTV__(runNumberString);
+			__SUP_COUTV__(runInfoPluginName);
+			__SUP_COUTV__(runInfoPluginUID);
+
+			unsigned int runNumber = 0;
+			if(runNumberString.empty() ||
+			   !StringMacros::getNumber(runNumberString, runNumber) || runNumber == 0)
+			{
+				__SUP_SS__ << "Illegal run number '" << runNumberString
+				           << "' for restoreRunConfigAliases!" << __E__;
+				__SUP_SS_THROW__;
+			}
+			if(theStateMachine_.isInTransition())
+			{
+				__SUP_SS__ << "The state machine is in transition; group aliases can not "
+				              "be modified now. Try again when the transition completes."
+				           << __E__;
+				__SUP_SS_THROW__;
+			}
+
+			std::unique_ptr<RunInfoVInterface> runInfoInterface(
+			    makeRunInfo(runInfoPluginName, runInfoPluginUID));
+			if(runInfoInterface == nullptr)
+			{
+				__SUP_SS__ << "Run Info plugin construction failed for '"
+				           << runInfoPluginName << "'" << __E__;
+				__SUP_SS_THROW__;
+			}
+			std::vector<std::vector<std::string>> subsystemRows =
+			    runInfoInterface->getRunConfigSubsystemInfo(runNumber);
+			if(subsystemRows.empty())
+			{
+				__SUP_SS__ << "No subsystem configuration records found for run "
+				           << runNumber << "." << __E__;
+				__SUP_SS_THROW__;
+			}
+
+			const std::string author = userInfo.username_;
+			const std::string configRestoreComment =
+			    "This alias was created to restore the Run #" +
+			    std::to_string(runNumber) + " config group";
+			const std::string contextRestoreComment =
+			    "This alias was created to restore the Run #" +
+			    std::to_string(runNumber) + " context group";
+
+			xmlOut.addTextElementToData("run_number", std::to_string(runNumber));
+
+			for(const auto& subsystemRow : subsystemRows)
+			{
+				// row: [subsystem, cfgAlias, cfgName, cfgKey, ctxName, ctxKey, ...]
+				if(subsystemRow.size() < 6)
+					continue;
+				const std::string& subsystemName = subsystemRow[0];
+
+				std::vector<ConfigurationSupervisorBase::GroupAliasEdit> aliasEdits = {
+				    {"RunRestoreConfig",
+				     subsystemRow[2],
+				     TableGroupKey(subsystemRow[3]),
+				     configRestoreComment},
+				    {"RunRestoreContext",
+				     subsystemRow[4],
+				     TableGroupKey(subsystemRow[5]),
+				     contextRestoreComment}};
+
+				std::string resultString;
+				try
+				{
+					if(subsystemName == "Gateway")
+					{
+						ConfigurationManagerRW aliasWriteConfigManager(author);
+						auto                   activatedBackbone =
+						    ConfigurationSupervisorBase::setGroupAliasesInActiveBackbone(
+						        &aliasWriteConfigManager, aliasEdits);
+						resultString = "Done," + activatedBackbone.first + "," +
+						               activatedBackbone.second.toString();
+					}
+					else
+					{
+						std::string remoteGatewayUrl;
+						std::string remoteGatewayStatus;
+						bool        remoteGatewayKnown = false;
+						{
+							std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
+							for(const auto& remoteGatewayApp : remoteGatewayApps_)
+								if(remoteGatewayApp.fullName == subsystemName ||
+								   remoteGatewayApp.appInfo.name == subsystemName)
+								{
+									remoteGatewayKnown  = true;
+									remoteGatewayUrl    = remoteGatewayApp.appInfo.url;
+									remoteGatewayStatus = remoteGatewayApp.appInfo.status;
+									break;
+								}
+						}
+						if(!remoteGatewayKnown)
+						{
+							resultString = "Warning: subsystem '" + subsystemName +
+							               "' is not a remote subsystem of this Gateway.";
+							goto recordRestoreResult;
+						}
+						// The status poll marks an unreachable subsystem UNKNOWN; do not
+						// spend a UDP timeout on it, report it as unavailable instead.
+						if(remoteGatewayStatus == SupervisorInfo::APP_STATUS_UNKNOWN ||
+						   remoteGatewayStatus.empty())
+						{
+							resultString = "Warning: subsystem '" + subsystemName +
+							               "' is not currently available (status '" +
+							               remoteGatewayStatus + "').";
+							goto recordRestoreResult;
+						}
+
+						std::vector<std::string> urlFields =
+						    StringMacros::getVectorFromString(remoteGatewayUrl, {':'});
+						if(urlFields.size() != 3)
+						{
+							__SS__ << "Malformed URL for subsystem '" << subsystemName
+							       << "': " << remoteGatewayUrl << __E__;
+							__SS_THROW__;
+						}
+
+						std::string setAliasesCommand = "SetGroupAliases";
+						for(const auto& aliasEdit : aliasEdits)
+							setAliasesCommand +=
+							    "," + StringMacros::encodeURIComponent(aliasEdit.alias) +
+							    "," +
+							    StringMacros::encodeURIComponent(aliasEdit.groupName) +
+							    "," +
+							    StringMacros::encodeURIComponent(
+							        aliasEdit.groupKey.toString()) +
+							    "," + StringMacros::encodeURIComponent(aliasEdit.comment);
+						setAliasesCommand +=
+						    "," + StringMacros::encodeURIComponent(author);
+
+						__SUP_COUT_INFO__ << "Sending to subsystem '" << subsystemName
+						                  << "' at " << remoteGatewayUrl << ": "
+						                  << setAliasesCommand << __E__;
+
+						Socket            remoteGatewaySocket(urlFields[1],
+                                                   atoi(urlFields[2].c_str()));
+						TransceiverSocket requestSocket(ipAddressForStateChangesOverUDP_);
+						requestSocket.initialize();
+						// the remote side saves and activates a Backbone group, which can
+						// take several seconds
+						resultString =
+						    requestSocket.sendAndReceive(remoteGatewaySocket,
+						                                 setAliasesCommand,
+						                                 30 /*timeoutSeconds*/);
+
+						if(resultString.empty())
+							resultString = "Warning: no response from subsystem '" +
+							               subsystemName +
+							               "' (its otsdaq may predate the "
+							               "SetGroupAliases command, or "
+							               "it stopped responding).";
+					}
+				}
+				catch(const std::exception& e)
+				{
+					resultString = std::string("Error: ") + e.what();
+				}
+				catch(...)
+				{
+					resultString = "Error: unknown error.";
+				}
+
+			recordRestoreResult:
+				__SUP_COUT_INFO__ << "restoreRunConfigAliases run " << runNumber << " '"
+				                  << subsystemName << "': " << resultString.substr(0, 300)
+				                  << __E__;
+				xmlOut.addTextElementToData("subsystem", subsystemName);
+				xmlOut.addTextElementToData("result", resultString.substr(0, 1000));
+			}
+		}
 		else if(requestType == "gatewayLaunchOTS" || requestType == "gatewayLaunchWiz")
 		{
 			// NOTE: similar to ConfigurationGUI version but DOES keep active login
@@ -14351,79 +14969,99 @@ try
 		{
 			__COUT_WARN__ << requestType << " requestType received! " << __E__;
 
-			std::string targetSubsystem =
+			std::string targetSubsystemCsvList =
 			    CgiDataUtilities::getData(cgiIn, "targetSubsystem");
-			__SUP_COUTV__(targetSubsystem);
-			//launch Target Subsystem's remote ots instance
+			__SUP_COUTV__(targetSubsystemCsvList);
 
-			__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_ for "
-			            "subsystem '"
-			         << targetSubsystem << "'..." << __E__;
+			// split CSV list of target subsystem names
+			std::vector<std::string> targetSubsystems;
+			{
+				std::istringstream targetSubsystemStream(targetSubsystemCsvList);
+				std::string        targetSubsystemToken;
+				while(std::getline(targetSubsystemStream, targetSubsystemToken, ','))
+					if(targetSubsystemToken.size())
+						targetSubsystems.push_back(targetSubsystemToken);
+			}
 
-			bool                        found = false;
+			if(targetSubsystems.empty())
+			{
+				__SUP_SS__ << "No target subsystem(s) specified in request!" << __E__;
+				__SUP_SS_THROW__;
+			}
+
+			__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
+			         << " target subsystem(s) to reboot..." << __E__;
+
+			__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..."
+			         << __E__;
+
+			std::vector<std::string>    notFoundSubsystems;
 			std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
 
-			__COUT__ << "gatewayLaunchOTSInstance: mutex acquired for subsystem '"
-			         << targetSubsystem << "'" << __E__;
+			__COUT__ << "gatewayLaunchOTSInstance: mutex acquired" << __E__;
 
-			for(auto& remoteGatewayApp : remoteGatewayApps_)
-				if(targetSubsystem == remoteGatewayApp.appInfo.name)
-				{
-					found = true;
-
-					std::stringstream commandSs;
-					commandSs << "LAUNCH_INSTANCE";
-					commandSs << ";" << remoteGatewayApp.instanceUser;
-					commandSs << ";" << remoteGatewayApp.instanceHost;
-					//assume ots path is parent of USER_DATA
-					size_t i = remoteGatewayApp.instancePath.rfind('/');
-					if(i != std::string::npos)
-						commandSs << ";" << remoteGatewayApp.instancePath.substr(0, i);
-					else
-						commandSs << ";" << remoteGatewayApp.instancePath;
-					commandSs << ";"
-					          << "Normal";
-					commandSs << ";" << remoteGatewayApp.setupType;
-					commandSs << ";"
-					          << remoteGatewayApp.instancePath;  //full USER_DATA path
-					__SUP_COUTV__(commandSs.str());
-
-					__COUT__ << "gatewayLaunchOTSInstance: about to call "
-					            "launchStartOneServerCommand"
-					         << " for subsystem '" << targetSubsystem
-					         << "' targeting context '" << getContextUID() << "'"
-					         << __E__;
-
-					GatewaySupervisor::launchStartOneServerCommand(
-					    commandSs.str(),
-					    //"LAUNCH_INSTANCE;user;hostname;/home/user/ots_spack_fast;Normal;shift1",
-					    CorePropertySupervisorBase::theConfigurationManager_,
-					    getContextUID());
-
-					__COUT__ << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
-					            "returned"
-					         << " for subsystem '" << targetSubsystem << "'" << __E__;
-
-					//force status for immediate user feedback
-					remoteGatewayApp.command =
-					    "Reboot";  //use command process for getting updated status
-					remoteGatewayApp.appInfo.status   = "Rebooting... ";
-					remoteGatewayApp.appInfo.progress = 1;
-					remoteGatewayApp.relaunchTime     = time(0);
-
-					addSystemMessage("*",
-					                 "Subsystem '" + remoteGatewayApp.appInfo.name +
-					                     "' was relaunched at " +
-					                     StringMacros::getTimestampString() + ".");
-				}
-
-			__COUT__ << "gatewayLaunchOTSInstance: releasing mutex for subsystem '"
-			         << targetSubsystem << "' found=" << found << __E__;
-
-			if(!found)
+			for(const auto& targetSubsystem : targetSubsystems)
 			{
-				__SUP_SS__ << "Did not find any matching subsystems for target '"
-				           << targetSubsystem << "' attempted!" << __E__;
+				bool found = false;
+
+				for(auto& remoteGatewayApp : remoteGatewayApps_)
+					if(targetSubsystem == remoteGatewayApp.appInfo.name)
+					{
+						found = true;
+
+						std::stringstream commandSs;
+						commandSs << "LAUNCH_INSTANCE";
+						commandSs << ";" << remoteGatewayApp.instanceUser;
+						commandSs << ";" << remoteGatewayApp.instanceHost;
+						size_t i = remoteGatewayApp.instancePath.rfind('/');
+						if(i != std::string::npos)
+							commandSs << ";"
+							          << remoteGatewayApp.instancePath.substr(0, i);
+						else
+							commandSs << ";" << remoteGatewayApp.instancePath;
+						commandSs << ";"
+						          << "Normal";
+						commandSs << ";" << remoteGatewayApp.setupType;
+						commandSs << ";" << remoteGatewayApp.instancePath;
+						__SUP_COUTV__(commandSs.str());
+
+						__COUT__ << "gatewayLaunchOTSInstance: about to call "
+						            "launchStartOneServerCommand"
+						         << " for subsystem '" << targetSubsystem
+						         << "' targeting context '" << getContextUID() << "'"
+						         << __E__;
+
+						GatewaySupervisor::launchStartOneServerCommand(
+						    commandSs.str(),
+						    CorePropertySupervisorBase::theConfigurationManager_,
+						    getContextUID());
+
+						__COUT__
+						    << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
+						       "returned"
+						    << " for subsystem '" << targetSubsystem << "'" << __E__;
+
+						remoteGatewayApp.command          = "Reboot";
+						remoteGatewayApp.appInfo.status   = "Rebooting... ";
+						remoteGatewayApp.appInfo.progress = 1;
+						remoteGatewayApp.relaunchTime     = time(0);
+					}
+
+				if(!found)
+					notFoundSubsystems.push_back(targetSubsystem);
+			}
+
+			__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, "
+			         << notFoundSubsystems.size() << " not found" << __E__;
+
+			if(!notFoundSubsystems.empty())
+			{
+				__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
+				for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
+				    ++notFoundIndex)
+					ss << (notFoundIndex ? "', '" : "")
+					   << notFoundSubsystems[notFoundIndex];
+				ss << "' attempted!" << __E__;
 				__SUP_SS_THROW__;
 			}
 		}
@@ -14474,7 +15112,7 @@ try
 	catch(const std::runtime_error& e)
 	{
 		__SS__ << "An error was encountered handling requestType '" << requestType
-		       << "':" << e.what() << __E__;
+		       << "': " << e.what() << __E__;
 		__COUT__ << "\n" << ss.str();
 		xmlOut.addTextElementToData("Error", ss.str());
 	}
@@ -15200,7 +15838,10 @@ void GatewaySupervisor::launchStartOneServerCommand(const std::string&    comman
 		if(strncmp(line, command.c_str(), 90) == 0)
 		{
 			__SS__ << "The command looks to have been ignored by " << hostname
-			       << ". Is the ots launch script still running on that node?" << __E__;
+			       << ". Is the ots launch script still running on that node?"
+			       << " Try 'ots -a' on " << hostname
+			       << " to restart the action handler without restarting xdaq processes."
+			       << __E__;
 			__SS_THROW__;
 		}
 		__COUTV__(line);
@@ -15319,10 +15960,13 @@ void GatewaySupervisor::launchStartOTSCommand(const std::string&              co
 
 			if(strncmp(line, command.c_str(), 90) == 0)
 			{
-				__SS__ << "The command '" << command << "' looks to have been ignored by "
-				       << hostname
-				       << ". Is the ots launch script still running on that node?"
-				       << __E__;
+				__SS__
+				    << "The command '" << command << "' looks to have been ignored by "
+				    << hostname
+				    << ". Is the ots launch script still running on that node?"
+				    << " Try 'ots -a' on " << hostname
+				    << " to restart the action handler without restarting xdaq processes."
+				    << __E__;
 				__SS_THROW__;
 			}
 			__COUTV__(line);
@@ -15407,10 +16051,9 @@ xoap::MessageReference GatewaySupervisor::supervisorCookieCheck(
 		if(requireLock && userWithLock == "" && uid != WebUsers::NOT_FOUND_IN_DATABASE)
 		{
 			std::string username = theWebUsers_.getUsersUsername(uid);
-			__COUT_INFO__
-			    << "Auto-taking lock for user '" << username
-			    << "' on behalf of remote supervisor (lock required, none held)."
-			    << __E__;
+			__COUT__ << "Auto-taking lock for user '" << username
+			         << "' on behalf of remote supervisor (lock required, none held)."
+			         << __E__;
 			if(theWebUsers_.setUserWithLock(uid, true /*lock*/, username))
 				userWithLock = username;
 		}
@@ -16321,6 +16964,49 @@ void GatewaySupervisor::saveRemoteGatewaySettings() const
 
 	settingsFile.close();
 }  // end saveRemoteGatewaySettings()
+
+//==============================================================================
+/// getSubsystemLaunchRunType
+///		Returns the system-wide Subsystem Launch run type (FSM name), shared by all users.
+///		Loaded from file on first access so it survives Gateway restarts.
+std::string GatewaySupervisor::getSubsystemLaunchRunType()
+{
+	std::lock_guard<std::mutex> lock(subsystemLaunchRunTypeMutex_);
+	if(!subsystemLaunchRunTypeLoaded_)
+	{
+		subsystemLaunchRunTypeLoaded_ = true;
+		std::string filepath          = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
+		                       SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
+		std::ifstream runTypeFile(filepath.c_str());
+		if(runTypeFile.is_open())
+		{
+			std::getline(runTypeFile, subsystemLaunchRunType_);
+			runTypeFile.close();
+		}
+		__SUP_COUTV__(subsystemLaunchRunType_);
+	}
+	return subsystemLaunchRunType_;
+}  // end getSubsystemLaunchRunType()
+
+//==============================================================================
+void GatewaySupervisor::setSubsystemLaunchRunType(const std::string& runType)
+{
+	std::lock_guard<std::mutex> lock(subsystemLaunchRunTypeMutex_);
+	subsystemLaunchRunType_       = runType;
+	subsystemLaunchRunTypeLoaded_ = true;
+
+	std::string filepath = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
+	                       SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
+	std::ofstream runTypeFile(filepath.c_str());
+	if(!runTypeFile.is_open())
+	{
+		__SUP_SS__ << "Cannot open Subsystem Launch run type file: " << filepath << __E__;
+		__SUP_SS_THROW__;
+	}
+	runTypeFile << runType << __E__;
+	runTypeFile.close();
+	__SUP_COUT__ << "Subsystem Launch run type set to '" << runType << "'" << __E__;
+}  // end setSubsystemLaunchRunType()
 
 //==============================================================================
 /// translateURLForRequestOrigin
