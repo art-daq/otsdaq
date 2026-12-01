@@ -34,9 +34,7 @@ AllSupervisorInfo::AllSupervisorInfo(void)
 //==============================================================================
 AllSupervisorInfo::AllSupervisorInfo(xdaq::ApplicationContext* applicationContext)
     : AllSupervisorInfo()
-{
-	init(applicationContext);
-}
+{ init(applicationContext); }
 
 //==============================================================================
 AllSupervisorInfo::~AllSupervisorInfo(void) { destroy(); }
@@ -174,8 +172,8 @@ void AllSupervisorInfo::organizeSupervisors(const XDAQContextTable* contextConfi
 	for(const auto& descriptor : allDescriptors)
 	{
 		name        = contextConfig ? contextConfig->getApplicationUID(
-                                   descriptor.second->getContextDescriptor()->getURL(),
-                                   descriptor.second->getLocalId())
+		                                  descriptor.second->getContextDescriptor()->getURL(),
+		                                  descriptor.second->getLocalId())
 		                            : "" /* config app name */;
 		contextName = contextConfig
 		                  ? contextConfig->getContextUID(
@@ -406,8 +404,8 @@ void AllSupervisorInfo::rebuildFromActiveContext(
 	__COUT__ << "Rebuilding info from the active Context..." << __E__;
 
 	ConfigurationManager    cfgMgr(false /* initForWriteAccess */,
-                                false /* doInitializeFromFhicl */,
-                                true /* forceNotFirstInContext */);
+	                               false /* doInitializeFromFhicl */,
+	                               true /* forceNotFirstInContext */);
 	const XDAQContextTable* contextConfig = cfgMgr.__GET_CONFIG__(XDAQContextTable);
 
 	const std::string ownContextUrl =
@@ -704,9 +702,7 @@ const SupervisorInfo& AllSupervisorInfo::getGatewayInfo(void) const
 //==============================================================================
 XDAQ_CONST_CALL xdaq::ApplicationDescriptor* AllSupervisorInfo::getGatewayDescriptor(
     void) const
-{
-	return getGatewayInfo().getDescriptor();
-}
+{ return getGatewayInfo().getDescriptor(); }
 
 //==============================================================================
 const SupervisorInfo& AllSupervisorInfo::getWizardInfo(void) const
@@ -722,9 +718,7 @@ const SupervisorInfo& AllSupervisorInfo::getWizardInfo(void) const
 //==============================================================================
 XDAQ_CONST_CALL xdaq::ApplicationDescriptor* AllSupervisorInfo::getWizardDescriptor(
     void) const
-{
-	return getWizardInfo().getDescriptor();
-}
+{ return getWizardInfo().getDescriptor(); }
 
 //==============================================================================
 const SupervisorInfo& AllSupervisorInfo::getArtdaqSupervisorInfo(void) const
@@ -827,7 +821,7 @@ AllSupervisorInfo::getOrderedSupervisorDescriptors(
 			        applicationPriorities.first);  // if no priority, then default to
 		// XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY
 		else  // take value, and do not allow DEFAULT value of 0 -> force to
-		      // XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY
+			  // XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY
 			orderedByPriority[it->second
 			                      ? it->second
 			                      : XDAQContextTable::XDAQApplication::DEFAULT_PRIORITY]

@@ -20,6 +20,7 @@ their content. This drives Firefox through its built-in WebDriver BiDi protocol 
 standard library: no Selenium, geckodriver or pip packages. Read-only toward the page except for what
 --eval does.
 """
+
 import argparse, base64, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
 
 

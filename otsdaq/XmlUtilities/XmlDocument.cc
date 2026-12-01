@@ -832,6 +832,4 @@ xercesc::DOMElement* XmlDocument::populateBinaryTreeNode(xercesc::DOMElement* an
 //==========================================================================================
 /// Used by developer Dario Menasce for alternative XML requests at web user interface.
 void XmlDocument::setDarioStyle(bool darioStyle)
-{
-	darioXMLStyle_ = darioStyle;
-}  //end setDarioStyle()
+{ darioXMLStyle_ = darioStyle; }  //end setDarioStyle()

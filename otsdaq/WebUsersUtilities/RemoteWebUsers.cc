@@ -109,7 +109,7 @@ bool RemoteWebUsers::xmlRequestToGateway(cgicc::Cgicc&              cgi,
 			return true;  //successful sequence login!
 		else
 			goto HANDLE_ACCESS_FAILURE;  // return false, access failed
-	}                                    //end  Wiz or Macormaker mode
+	}  //end  Wiz or Macormaker mode
 
 	// else proceed with inquiry to Gateway Supervisor
 

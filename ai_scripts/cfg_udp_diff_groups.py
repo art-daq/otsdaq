@@ -19,6 +19,7 @@ Options: --ignore-meta  ignore the Author and RecordInsertionTime columns (defau
 
 Exit status: 0 identical, 1 error, 3 different.
 """
+
 import os
 import subprocess
 import sys

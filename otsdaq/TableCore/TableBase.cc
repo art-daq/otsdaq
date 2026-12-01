@@ -379,7 +379,7 @@ void TableBase::trimTemporary(TableVersion targetVersion)
 				if(activeTableView_ &&
 				   getViewVersion() == it->first)  // if activeVersion is being erased!
 					deactivate();  // deactivate active view, instead of guessing at next
-					               // active view
+				                   // active view
 				tableViews_.erase(it++);
 			}
 			else
@@ -799,9 +799,7 @@ void TableBase::changeVersionAndActivateView(TableVersion temporaryVersion,
 
 //==============================================================================
 bool TableBase::isStored(const TableVersion& version) const
-{
-	return (tableViews_.find(version) != tableViews_.end());
-}  //end isStored()
+{ return (tableViews_.find(version) != tableViews_.end()); }  //end isStored()
 
 //==============================================================================
 bool TableBase::eraseView(TableVersion version)
@@ -823,15 +821,11 @@ const std::string& TableBase::getTableName(void) const { return tableName_; }
 
 //==============================================================================
 const std::string& TableBase::getTableDescription(void) const
-{
-	return tableDescription_;
-}  //end getTableDescription()
+{ return tableDescription_; }  //end getTableDescription()
 
 //==============================================================================
 const TableVersion& TableBase::getViewVersion(void) const
-{
-	return getView().getVersion();
-}  //end getViewVersion()
+{ return getView().getVersion(); }  //end getViewVersion()
 
 //==============================================================================
 /// latestAndMockupColumnNumberMismatch
@@ -944,9 +938,7 @@ void TableBase::setTableName(const std::string& tableName) { tableName_ = tableN
 
 //==============================================================================
 void TableBase::setTableDescription(const std::string& tableDescription)
-{
-	tableDescription_ = tableDescription;
-}  //end setTableDescription()
+{ tableDescription_ = tableDescription; }  //end setTableDescription()
 
 //==============================================================================
 /// deactivate
@@ -1233,7 +1225,7 @@ TableVersion TableBase::mergeViews(
 				// done creating conversion map
 				__COUTTV__(StringMacros::mapToString(groupidConversionMap));
 
-			}     // end group id conversion map fill
+			}  // end group id conversion map fill
 			else  // start uid conversion map fill
 			{
 				for(unsigned int rb = 0; rb < sourceViewB.getNumberOfRows(); ++rb)

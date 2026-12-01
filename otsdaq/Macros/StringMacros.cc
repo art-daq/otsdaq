@@ -1012,9 +1012,7 @@ std::string StringMacros::getTimestampString(const std::string& linuxTimeInSecon
 ///	returns ots style timestamp string
 ///	of known fixed size: Thu Aug 23 14:55:02 2001 CST
 std::string StringMacros::getTimestampString(const time_t linuxTimeInSeconds)
-{
-	return ots::TimestampString().get(linuxTimeInSeconds);
-}  // end getTimestampString()
+{ return ots::TimestampString().get(linuxTimeInSeconds); }  // end getTimestampString()
 
 //==============================================================================
 /// getTimeDurationString
@@ -1617,7 +1615,7 @@ bool StringMacros::extractCommonChunks(const std::vector<std::string>& haystack,
 					__COUTT__ << "Found built '" << builtString << "' in " << haystack[n]
 					          << __E__;
 			}  //end haystack loop
-		}      //end common chunk loop
+		}  //end common chunk loop
 
 		__COUTTV__(StringMacros::vectorToString(commonChunksToReturn));
 		__COUTTV__(commonChunksToReturn[0].size());

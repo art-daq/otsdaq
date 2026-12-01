@@ -26,6 +26,7 @@ allowIllegalColumns=1: this script does that request when OTS_CONFIG_UDP_PORT is
 (--no-refresh to skip). Other processes (front ends, data managers) read definitions at start:
 restart ots before using a changed table in a run.
 """
+
 import os
 import re
 import shutil

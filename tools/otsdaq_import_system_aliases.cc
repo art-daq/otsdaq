@@ -391,7 +391,7 @@ void ImportSystemAliasTableGroups(int argc, char* argv[])
 			    aliasPair.second.getNode("TableName").getValueAsString(),
 			    TableVersion(aliasPair.second.getNode("Version").getValueAsString()));
 		}  // end table aliases loop
-	}      // end extract group set
+	}  // end extract group set
 	catch(const std::runtime_error& e)
 	{
 		__COUT_ERR__ << "There was a fatal error: " << e.what() << __E__;

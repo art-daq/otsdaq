@@ -25,6 +25,7 @@ Example:
   mm_make_mom.py --var amp=10:10:100 SineSweep \\
       "ExampleInterface0 varTest myOtherArg=\\$amp" "delay 2" "mom ExampleMoM 1"
 """
+
 import json
 import os
 import re

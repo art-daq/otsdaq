@@ -46,9 +46,7 @@ std::string artdaq::generateMessageFacilityConfiguration(char const* /*progname*
                                                          bool /*useConsole*/,
                                                          bool /*printDebug*/,
                                                          char const* /*fileExtraName*/)
-{
-	return "";
-}
+{ return ""; }
 void artdaq::configureTRACE(fhicl::ParameterSet&) {}
 void artdaq::configureMessageFacility(char const* /*progname*/,
                                       bool /*useConsole*/,

@@ -621,7 +621,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 							groupInfo.second.latestKeyMemberMap_ = {};
 						}
 					}  // end group info loop
-				else   //multi-threading
+				else  //multi-threading
 				{
 					int threadsLaunched  = 0;
 					int foundThreadIndex = 0;
@@ -1421,13 +1421,13 @@ time_t ConfigurationManagerRW::getVersionCreationTime(const std::string& tableNa
 	std::string localAccumulatedErrors;
 	const auto  loadStartTime = std::chrono::steady_clock::now();
 	time_t      creationTime  = getVersionedTableByName(tableName,
-                                                  version,
-                                                  true /* looseColumnMatching */,
-                                                  &localAccumulatedErrors,
-                                                  false /* getRawData */,
-                                                  false /* touchLastAccessTime */)
-	                          ->getView(version)
-	                          .getCreationTime();
+	                                                    version,
+	                                                    true /* looseColumnMatching */,
+	                                                    &localAccumulatedErrors,
+	                                                    false /* getRawData */,
+	                                                    false /* touchLastAccessTime */)
+	                                ->getView(version)
+	                                .getCreationTime();
 
 	double loadSec =
 	    std::chrono::duration<double>(std::chrono::steady_clock::now() - loadStartTime)
@@ -1995,7 +1995,7 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 			// check member size for exact match
 			if(groupMemberMap.size() != compareToMemberMap.size())
 				continue;  // different size, so not same (groupMemberMap is a subset of
-				           // memberPairs)
+			               // memberPairs)
 
 			__GEN_COUT__ << "Found exact match with key: " << key << __E__;
 			// else found an exact match!
@@ -2115,7 +2115,7 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 
 		// if here, then no match found
 		return TableGroupKey();  // return invalid key
-	}                            //end multi-thread handling
+	}  //end multi-thread handling
 }  // end findTableGroup()
 
 //==============================================================================
@@ -3210,7 +3210,7 @@ void GroupEditStruct::saveChanges(const std::string& groupNameToSave,
 			    localNewBackboneKey,
 			    accumulatedWarnings ? accumulatedWarnings : nullptr);
 
-	}     //end non-backbone save type handling
+	}  //end non-backbone save type handling
 	else  //is backbone save type
 	{
 		// acquire all active groups and ignore errors, so that activateTableGroup does not
@@ -3441,7 +3441,7 @@ void ConfigurationManagerRW::testXDAQContext()
 			std::string  documentNameToLoad = "MessageFacilityTable";
 			TableVersion documentVersionToLoad(7);
 			TableBase    localDocLoader(
-                documentNameToLoad);  //can not use special table when filling
+			    documentNameToLoad);  //can not use special table when filling
 
 			__GEN_COUT__ << "Testing table save of non-existing " << documentNameToLoad
 			             << __E__;

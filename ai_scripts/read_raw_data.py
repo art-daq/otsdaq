@@ -18,6 +18,7 @@ Usage: read_raw_data.py <file> [--channels N] [--bits 8|12|16|32] [--show K] [--
   min, max, mean and the first K samples (default 8); --csv writes every sample (one row per sample
   time, one column per channel). Exit status: 0 ok, 1 cannot decode.
 """
+
 import argparse
 import struct
 import sys

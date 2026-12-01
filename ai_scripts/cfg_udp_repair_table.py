@@ -17,6 +17,7 @@ value of the old column in the same position. Then put the version in the group
 Usage: cfg_udp_repair_table.py <table> <version> [-n]     (-n: show the loaded rows, save nothing)
 Prerequisites: source setup_ots.sh; ots running with OTS_CONFIG_UDP_IP/OTS_CONFIG_UDP_PORT; Kerberos.
 """
+
 import os
 import subprocess
 import sys

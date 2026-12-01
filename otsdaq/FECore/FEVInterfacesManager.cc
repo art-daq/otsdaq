@@ -1853,7 +1853,7 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 						            << "' current value: " << doublePair.second.first
 						            << __E__;
 					        }  // end double loop
-				        }      // end update current value to initial value for all
+				        }  // end update current value to initial value for all
 				        // dimensional parameters
 
 				        for(dimensionIterationCnt[dimension] =
@@ -1891,8 +1891,8 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 							            << "' current value: " << doublePair.second.first
 							            << __E__;
 						        }  // end double loop
-					        }      // end update current value to next value for all
-					               // dimensional parameters
+					        }  // end update current value to next value for all
+					        // dimensional parameters
 				        }
 				        __GEN_COUT__ << "Completed dimension[" << dimension
 				                     << "] number of iterations := "
@@ -2341,8 +2341,8 @@ void FEVInterfacesManager::runFEMacro(const std::string& interfaceID,
 			    returnStrings[returnStrings.size() - 1]));
 			//
 			//			__CFG_COUT__ << argsOut[argsOut.size()-1].first << __E__;
-			__CFG_COUTT__ << (uint64_t) & (returnStrings[returnStrings.size() - 1])
-			                                  << __E__;
+			__CFG_COUTT__ << (uint64_t)&(returnStrings[returnStrings.size() - 1])
+			              << __E__;
 		}
 	}
 

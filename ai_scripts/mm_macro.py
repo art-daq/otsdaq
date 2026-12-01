@@ -27,6 +27,7 @@ hex number, so the macro would silently have no variable): the script refuses su
 The Macro Maker remote control: OTS_MACROMAKER_UDP_IP / OTS_MACROMAKER_UDP_PORT; the system must be Configured (front ends exist).
 Exit status: 0 ok, 1 error.
 """
+
 import os
 import re
 import socket

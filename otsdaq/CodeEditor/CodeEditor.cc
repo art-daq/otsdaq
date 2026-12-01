@@ -422,7 +422,7 @@ void CodeEditor::getFileContent(cgicc::Cgicc& cgiIn, HttpXmlDocument* xmlOut)
 	std::string extension = CgiDataUtilities::getData(cgiIn, "ext");
 	if(extension == "ots")
 		extension = "";         // special handling of ots extension (to get bash script
-		                        // properly)
+	                            // properly)
 	if(!(extension == "bin" ||  //allow bin for read-only
 	     (path.length() > 4 && path.substr(path.length() - 4) == "/ots")))
 		extension = safeExtensionString(extension);
@@ -565,7 +565,7 @@ void CodeEditor::getFileGitURL(cgicc::Cgicc& cgiIn, HttpXmlDocument* xmlOut)
 	std::string extension = CgiDataUtilities::getData(cgiIn, "ext");
 	if(extension == "ots")
 		extension = "";         // special handling of ots extension (to get bash script
-		                        // properly)
+	                            // properly)
 	if(!(extension == "bin" ||  //allow bin for read-only
 	     (path.length() > 4 && path.substr(path.length() - 4) == "/ots")))
 		extension = safeExtensionString(extension);
@@ -819,21 +819,21 @@ void CodeEditor::saveFileContent(cgicc::Cgicc&      cgiIn,
 	{
 		basepath = "/";
 		path     = CodeEditor::USER_DATA_PATH + "/" +
-		       path.substr((pathMatchPrepend + "$USER_DATA/").size());
+		           path.substr((pathMatchPrepend + "$USER_DATA/").size());
 	}
 	else if(path.substr(0, (pathMatchPrepend + "$OTSDAQ_WEB_PATH/").size()) ==
 	        pathMatchPrepend + "$OTSDAQ_WEB_PATH/")
 	{
 		basepath = "/";
 		path     = CodeEditor::OTSDAQ_WEB_PATH + "/" +
-		       path.substr((pathMatchPrepend + "$OTSDAQ_WEB_PATH/").size());
+		           path.substr((pathMatchPrepend + "$OTSDAQ_WEB_PATH/").size());
 	}
 	else if(path.substr(0, (pathMatchPrepend + "$OTSDAQ_DATA/").size()) ==
 	        pathMatchPrepend + "$OTSDAQ_DATA/")
 	{
 		basepath = "/";
 		path     = CodeEditor::OTSDAQ_DATA_PATH + "/" +
-		       path.substr((pathMatchPrepend + "$OTSDAQ_DATA/").size());
+		           path.substr((pathMatchPrepend + "$OTSDAQ_DATA/").size());
 	}
 	//__COUTV__(path);
 	//__COUTV__(basepath);

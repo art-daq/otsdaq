@@ -52,6 +52,7 @@ keeps playing its OLD version until ots is restarted (ots_mode.sh stop, then ots
 Play: ots_drive_udp_test <ip> <gateway udp port> raw "Iterator,iteratePlay,<Plan>".
 Prerequisites: source setup_ots.sh; ots running with the Configuration remote control; Kerberos ticket.
 """
+
 import copy
 import os
 import re

@@ -32,6 +32,7 @@ After --apply the new ports take effect only after a total restart, twice for co
 (configuration-model.md, "Which step makes a change take effect"): echo Y | ots -k; ots.
 Exit status: 0 ok (no conflict), 1 error, 2 conflicts found.
 """
+
 import argparse
 import os
 import re

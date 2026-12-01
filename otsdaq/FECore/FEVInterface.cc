@@ -30,9 +30,7 @@ struct FEMacroProgressForwarder
 	FEMacroProgressForwarder(const FEVInterface*                      source_,
 	                         const std::function<void(unsigned int)>& callback_)
 	    : source(source_), callback(callback_), previous(active)
-	{
-		active = this;
-	}
+	{ active = this; }
 	~FEMacroProgressForwarder() { active = previous; }
 };
 thread_local FEMacroProgressForwarder* FEMacroProgressForwarder::active = nullptr;
@@ -310,9 +308,7 @@ FESlowControlsChannel* FEVInterface::getNextSlowControlsChannel(void)
 //==============================================================================
 /// virtual in case channels are handled in multiple maps, for example
 unsigned int FEVInterface::getSlowControlsChannelCount(void)
-{
-	return mapOfSlowControlsChannels_.size();
-}  // end getSlowControlsChannelCount()
+{ return mapOfSlowControlsChannels_.size(); }  // end getSlowControlsChannelCount()
 
 //==============================================================================
 bool FEVInterface::slowControlsRunning(void)
@@ -550,7 +546,7 @@ try
 						//can NOT break; from while loop... must take iterator back to starting point channel iterator
 					}
 				}  //end while loop searching for buffered slow controls value
-			}      //end buffered value check
+			}  //end buffered value check
 
 			//get and handle sample if not already handled using buffered value
 			if(!usingBufferedValue)
@@ -588,7 +584,7 @@ try
 			if(txBuffer.size())
 				__FE_COUT__ << "txBuffer sz=" << txBuffer.size() << __E__;
 
-				// Use artdaq Metric Manager if available,
+			// Use artdaq Metric Manager if available,
 #ifndef OTS_LITE
 			if(channel->monitoringEnabled && metricMan && metricMan->Running() &&
 			   universalAddressSize_ <= 8)
@@ -1445,7 +1441,7 @@ void FEVInterface::receiveFromFrontEnd(const std::string& requester,
 
 		--timeoutInSeconds;
 		sleep(1);  // wait a sec
-	}              // end timeout loop
+	}  // end timeout loop
 
 	// should never get here
 }  // end receiveFromFrontEnd()
@@ -1567,7 +1563,7 @@ FEVInterface::macroStruct_t::macroStruct_t(const std::string& macroString)
 				         (c >= 'A' && c <= 'F')))
 					    return true;  // is variable name!
 			    return false;         // else is a valid hex string, so not variable name
-		    };                        // end local lambda localIsVariable()
+		    };  // end local lambda localIsVariable()
 
 		if(commandPieces[1][0] == 'r' && commandPieces.size() == 4)  // read type
 		{
@@ -1835,7 +1831,7 @@ void FEVInterface::runMacro(
 
 			usleep(delayOp.delay_ /*ms*/ * 1000);
 
-		}     // end delay op
+		}  // end delay op
 		else  // invalid type
 		{
 			__FE_SS__ << "Invalid command type '" << op.first << "!'" << __E__;

@@ -480,9 +480,7 @@ const std::string& TableViewColumnInfo::getType(void) const { return type_; }
 //==============================================================================
 /// returns the configued default value value for this particular column
 const std::string& TableViewColumnInfo::getDefaultValue(void) const
-{
-	return defaultValue_;
-}
+{ return defaultValue_; }
 const std::string& TableViewColumnInfo::getMinValue(void) const { return minValue_; }
 const std::string& TableViewColumnInfo::getMaxValue(void) const { return maxValue_; }
 
@@ -626,27 +624,21 @@ bool TableViewColumnInfo::isBoolType(void) const
 //==============================================================================
 /// isNumberDataType
 bool TableViewColumnInfo::isNumberDataType(void) const
-{
-	return (dataType_ == DATATYPE_NUMBER);
-}  // end isBoolType()
+{ return (dataType_ == DATATYPE_NUMBER); }  // end isBoolType()
 
 //==============================================================================
 const std::string& TableViewColumnInfo::getName(void) const { return name_; }
 
 //==============================================================================
 const std::string& TableViewColumnInfo::getStorageName(void) const
-{
-	return storageName_;
-}
+{ return storageName_; }
 
 //==============================================================================
 const std::string& TableViewColumnInfo::getDataType(void) const { return dataType_; }
 
 //==============================================================================
 const std::vector<std::string>& TableViewColumnInfo::getDataChoices(void) const
-{
-	return dataChoices_;
-}
+{ return dataChoices_; }
 
 //==============================================================================
 /// getBitMapInfo

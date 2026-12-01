@@ -15,6 +15,7 @@ restart ots. Check with: gateway_udp_cmd.sh <ip> <gateway UDP port> GetRemoteDes
 Prerequisites: source setup_ots.sh; ots running with OTS_CONFIG_UDP_IP/OTS_CONFIG_UDP_PORT; a
 Kerberos ticket for changes.
 """
+
 import os
 import subprocess
 import sys

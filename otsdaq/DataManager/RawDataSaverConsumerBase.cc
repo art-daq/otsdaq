@@ -59,9 +59,7 @@ void RawDataSaverConsumerBase::startProcessingData(std::string runNumber)
 ///	stopProcessingData(), which closes the file, and a resume (startProcessingData with an empty
 ///	run number) does not reopen it, so everything after a Resume would be lost.
 void RawDataSaverConsumerBase::pauseProcessingData(void)
-{
-	DataConsumer::stopProcessingData();
-}
+{ DataConsumer::stopProcessingData(); }
 
 //==============================================================================
 void RawDataSaverConsumerBase::stopProcessingData(void)

@@ -859,9 +859,7 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 ///	return string for group type
 const std::string& ConfigurationManager::getTypeNameOfGroup(
     const std::map<std::string /*name*/, TableVersion /*version*/>& memberMap)
-{
-	return convertGroupTypeToName(getTypeOfGroup(memberMap));
-}  // end getTypeNameOfGroup()
+{ return convertGroupTypeToName(getTypeOfGroup(memberMap)); }  // end getTypeNameOfGroup()
 
 //==============================================================================
 /// dumpMacroMakerModeFhicl
@@ -1047,7 +1045,7 @@ void ConfigurationManager::recursiveTreeToFhicl(ConfigurationTree node,
 
 		}  // end fe fields
 
-	}        // close UID content
+	}  // close UID content
 	POPTAB;  // close UID decoration
 	OUT << "} //end " << node.getValueAsString() << " record" << __E__;
 
@@ -1715,8 +1713,7 @@ void ConfigurationManager::dumpActiveConfiguration(
 		    <<
 
 		    // List all choices (must match accepted dumpType strings)
-		    "Group Keys"
-		    << ", "
+		    "Group Keys" << ", "
 		    << "Table Versions"
 		    << ", "
 		    << "Group Keys and Table Versions"
@@ -3672,9 +3669,7 @@ ConfigurationTree ConfigurationManager::getNode(const std::string& nodeString,
 //==============================================================================
 std::map<std::string, ConfigurationTree> ConfigurationManager::getNodes(
     const std::string& nodeString) const
-{
-	return getNode(nodeString).getChildrenMap();
-}
+{ return getNode(nodeString).getChildrenMap(); }
 
 //==============================================================================
 /// getFirstPathToNode
@@ -4136,7 +4131,7 @@ ConfigurationManager::getVersionAliases(void) const
 		if(retMap.find(tableName) != retMap.end() &&
 		   retMap[tableName].find(versionAlias) != retMap[tableName].end())
 			continue;  // skip repeats (Note: this also prevents overwriting of Scratch
-			           // alias)
+		               // alias)
 
 		// validate that SubsystemCommonContext aliases only reference Context group tables
 		if(versionAlias == SUBSYSTEM_COMMON_CONTEXT_VERSION_ALIAS ||
@@ -4356,21 +4351,15 @@ const std::set<std::string>& ConfigurationManager::getActiveContextMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getFixedContextMemberNames()
-{
-	return ConfigurationManager::fixedContextMemberNames_;
-}  // end getContextMemberNames()
+{ return ConfigurationManager::fixedContextMemberNames_; }  // end getContextMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getBackboneMemberNames()
-{
-	return ConfigurationManager::backboneMemberNames_;
-}  // end getBackboneMemberNames()
+{ return ConfigurationManager::backboneMemberNames_; }  // end getBackboneMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getIterateMemberNames()
-{
-	return ConfigurationManager::iterateMemberNames_;
-}  // end getIterateMemberNames()
+{ return ConfigurationManager::iterateMemberNames_; }  // end getIterateMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getConfigurationMemberNames(void)

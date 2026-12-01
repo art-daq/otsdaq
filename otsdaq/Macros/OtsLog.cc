@@ -232,9 +232,7 @@ void ots::log::setApplicationName(const std::string& name)
 
 int  ots::log::threshold(void) { return threshold_.load(std::memory_order_relaxed); }
 void ots::log::setThreshold(int level)
-{
-	threshold_.store(level, std::memory_order_relaxed);
-}
+{ threshold_.store(level, std::memory_order_relaxed); }
 
 //==============================================================================
 /// one line: "HH:MM:SS.mmm LEVEL subject file:line | text"

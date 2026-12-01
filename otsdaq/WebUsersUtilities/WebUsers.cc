@@ -4008,7 +4008,7 @@ void WebUsers::addSystemMessage(const std::vector<std::string>& targetUsers,
 
 		std::string filename = (std::string)WEB_LOGIN_DB_PATH +
 		                       (std::string)USERS_DB_PATH + "/.tmp_email.txt";
-		FILE* fp = fopen(filename.c_str(), "w");
+		FILE*       fp       = fopen(filename.c_str(), "w");
 		if(!fp)
 		{
 			__SS__ << "Could not open email file: " << filename << __E__;

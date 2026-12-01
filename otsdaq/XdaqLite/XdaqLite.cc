@@ -346,10 +346,10 @@ void xoap::SOAPMessage::readFrom(const std::string& in)
 	size_t      col  = qn.find(':');
 	std::string name = col == std::string::npos ? qn : qn.substr(col + 1);
 	SOAPElement el   = SOAPPart(&bodyElements_)
-	                     .getEnvelope()
-	                     .getBody()
-	                     .addBodyElement(SOAPName(
-	                         name, col == std::string::npos ? "" : qn.substr(0, col)));
+	                       .getEnvelope()
+	                       .getBody()
+	                       .addBodyElement(SOAPName(
+	                           name, col == std::string::npos ? "" : qn.substr(0, col)));
 	if(sp == std::string::npos)
 		return;
 	std::string attrs = tag.substr(sp);
@@ -373,7 +373,7 @@ void xoap::SOAPMessage::readFrom(const std::string& in)
 		        {"&quot;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}})
 			for(size_t f = val.find(rep.first); f != std::string::npos;
 			    f        = val.find(rep.first, f + rep.second.size()))
-                val.replace(f, rep.first.size(), rep.second);
+				val.replace(f, rep.first.size(), rep.second);
 		if(key.find("xmlns") != 0)
 			el.addAttribute(SOAPName(key), val);
 		pos = q2 + 1;
@@ -484,13 +484,13 @@ void cgicc::Cgicc::parseMultipart(const std::string& boundary, const std::string
 
 		std::string headers = body.substr(hdrStart, hdrEnd - hdrStart);
 		auto        attr    = [&headers](const std::string& key) {
-            size_t k = headers.find(
-                " " + key + "=\"");  // leading space: "name" must not match "filename"
-            if(k == std::string::npos)
-                return std::string();
-            k += key.size() + 3;
-            size_t q = headers.find('"', k);
-            return headers.substr(k, q == std::string::npos ? std::string::npos : q - k);
+			size_t k = headers.find(
+			    " " + key + "=\"");  // leading space: "name" must not match "filename"
+			if(k == std::string::npos)
+				return std::string();
+			k += key.size() + 3;
+			size_t q = headers.find('"', k);
+			return headers.substr(k, q == std::string::npos ? std::string::npos : q - k);
 		};
 		std::string type;
 		size_t      ct = headers.find("Content-Type:");
@@ -499,7 +499,7 @@ void cgicc::Cgicc::parseMultipart(const std::string& boundary, const std::string
 			ct += 13;
 			size_t ctEnd = headers.find_first_of("\r\n", ct);
 			type         = headers.substr(
-                ct, ctEnd == std::string::npos ? std::string::npos : ctEnd - ct);
+			    ct, ctEnd == std::string::npos ? std::string::npos : ctEnd - ct);
 			type.erase(0, type.find_first_not_of(' '));
 		}
 		std::string data = body.substr(dataStart, dataEnd - dataStart);

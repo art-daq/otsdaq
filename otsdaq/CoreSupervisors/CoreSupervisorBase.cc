@@ -103,9 +103,7 @@ void CoreSupervisorBase::destroy(void)
 //==============================================================================
 /// wrapper for inheritance call
 void CoreSupervisorBase::defaultPageWrapper(xgi::Input* in, xgi::Output* out)
-{
-	return defaultPage(in, out);
-}
+{ return defaultPage(in, out); }
 
 //==============================================================================
 /// getStandAloneDefaultPageParameters
@@ -772,33 +770,23 @@ xoap::MessageReference CoreSupervisorBase::stateMachineErrorMessageRequest(
 
 //==============================================================================
 void CoreSupervisorBase::stateInitial(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateInitial" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateInitial" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::stateHalted(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateHalted" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateHalted" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::stateRunning(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateRunning" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateRunning" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::stateConfigured(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateConfigured" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateConfigured" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::statePaused(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::statePaused" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::statePaused" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::inError(toolbox::fsm::FiniteStateMachine& /*fsm*/)
@@ -1061,7 +1049,7 @@ void CoreSupervisorBase::configureInit(bool attemptSkipIfGroupUnchanged /* = fal
 				__COUTV__(StringMacros::mapToString(overrideTables));
 			}
 		}  //end handle common override list
-	}      // end Assemble Subsystem Common Table List ----------------
+	}  // end Assemble Subsystem Common Table List ----------------
 
 	// Table plugins resolve ${OTS.artdaq.*} system variables (e.g. the trigger menu
 	// tag chosen in the Trigger Menu Editor) during activation, so refresh them from

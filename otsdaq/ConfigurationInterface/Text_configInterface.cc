@@ -264,9 +264,7 @@ std::string TextConfigurationInterface::tablePath(const std::string& tableName) 
 }
 std::string TextConfigurationInterface::tableFile(const std::string& tableName,
                                                   TableVersion       version) const
-{
-	return tablePath(tableName) + "/v" + version.toString() + ".json";
-}
+{ return tablePath(tableName) + "/v" + version.toString() + ".json"; }
 std::string TextConfigurationInterface::groupPath(const std::string& groupName) const
 {
 	checkName(groupName, "group");
@@ -274,9 +272,7 @@ std::string TextConfigurationInterface::groupPath(const std::string& groupName) 
 }
 std::string TextConfigurationInterface::groupFile(const std::string& groupName,
                                                   TableGroupKey      key) const
-{
-	return groupPath(groupName) + "/k" + key.toString() + ".txt";
-}
+{ return groupPath(groupName) + "/k" + key.toString() + ".txt"; }
 
 //==============================================================================
 /// read table version from file
@@ -354,9 +350,7 @@ catch(...)
 
 //==============================================================================
 std::set<std::string /*name*/> TextConfigurationInterface::getAllTableNames() const
-{
-	return listSubdirectories(rootPath_ + "/" + TABLES_DIR);
-}  // end getAllTableNames()
+{ return listSubdirectories(rootPath_ + "/" + TABLES_DIR); }  // end getAllTableNames()
 
 //==============================================================================
 /// returns <GroupName>_v<key> for every group key; filterString is a name prefix

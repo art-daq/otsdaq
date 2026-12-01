@@ -342,7 +342,7 @@ std::vector<IterateTable::Command> IterateTable::getPlanCommands(
 						        .getValue<std::string>());
 
 					}  // end parameter loop
-				}      // end dimension loop
+				}  // end dimension loop
 
 				// Macro argument string is done
 				__COUTV__(argStr);

@@ -58,9 +58,7 @@ bool ots::TRACEController::getIsTriggered() { return false; }
 void ots::TRACEController::setTriggerEnable(size_t /*entriesAfterTrigger*/) {}
 void ots::TRACEController::resetTraceBuffer() {}
 void ots::TRACEController::enableTrace(bool enable /* = true */)
-{
-	ots::log::setThreshold(enable ? TLVL_DEBUG : TLVL_WARNING);
-}
+{ ots::log::setThreshold(enable ? TLVL_DEBUG : TLVL_WARNING); }
 
 #else  // TRACE
 
@@ -99,15 +97,11 @@ bool ots::TRACEController::getIsTriggered()
 
 //==============================================================================
 void ots::TRACEController::setTriggerEnable(size_t entriesAfterTrigger)
-{
-	TRACE_CNTL("trig", entriesAfterTrigger + 1);
-}  // end setTriggerEnable()
+{ TRACE_CNTL("trig", entriesAfterTrigger + 1); }  // end setTriggerEnable()
 
 //==============================================================================
 void ots::TRACEController::resetTraceBuffer()
-{
-	TRACE_CNTL("reset");
-}  // end resetTraceBuffer()
+{ TRACE_CNTL("reset"); }  // end resetTraceBuffer()
 
 //==============================================================================
 void ots::TRACEController::enableTrace(bool enable /* = true */)

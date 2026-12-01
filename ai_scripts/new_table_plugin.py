@@ -23,6 +23,7 @@ RecordInsertionTime.
 The generated code compiles against the otsdaq headers (checked with a syntax-only compile) but has not been
 linked or run: the build is the user's (mb). See ai_skills/table-plugins.md.
 """
+
 import os
 import re
 import sys
@@ -273,8 +274,7 @@ def main():
         with open(path, "w") as outputFile:
             outputFile.write(text.replace("@NAME@", name).replace("@INCDIR@", inc))
     print("Wrote %s/%s.h and %s/%s_table.cc from %s" % (out, name, out, name, info))
-    print(
-        """
+    print("""
 Next steps (the build is the user's: mz_uc for a new file, then mb):
  1. Copy both files into the repository's table plugin directory (include path %s) and add to its CMakeLists.txt:
         cet_build_plugin(%s otsdaq::table)       # after: include(otsdaq::table)
@@ -284,9 +284,7 @@ Next steps (the build is the user's: mz_uc for a new file, then mb):
  2. After the build, restart ots. Check the library exists: ls $OTSDAQ_LIB | grep %s_table
     (a missing or unloadable plugin is NOT an error: ots silently uses the generic table and init() never runs).
  3. Check that init() ran: its __COUT__ line in the Gateway log at Configure, or the effect you made it have.
-    ai_skills/table-plugins.md."""
-        % (inc, name, name, name, name, name, name)
-    )
+    ai_skills/table-plugins.md.""" % (inc, name, name, name, name, name, name))
     return 0
 
 

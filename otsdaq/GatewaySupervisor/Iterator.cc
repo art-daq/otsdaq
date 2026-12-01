@@ -765,8 +765,8 @@ try
 			//		__COUT__ << "end loop.." << theIteratorStruct.running_ << " " <<
 			//				theIteratorStruct.activePlan_ << " cmd=" <<
 			//				theIteratorStruct.commandIndex_ << __E__;
-		}                               /* code */
-	}                                   //end try/catch
+		} /* code */
+	}  //end try/catch
 	catch(const std::runtime_error& e)  //insert info about the state of the iterator
 	{
 		if(theIteratorStruct.activePlan_ != "")
@@ -1323,9 +1323,9 @@ void Iterator::startCommandSetupIncludedSubsystems(IteratorWorkLoopStruct* itera
 
 	for(auto& remoteGatewayApp : supervisor->remoteGatewayApps_)
 	{
-		const bool listed = requestedSubsystems.find(remoteGatewayApp.appInfo.name) !=
-		                    requestedSubsystems.end();
-		bool include = remoteGatewayApp.fsm_included;
+		const bool listed  = requestedSubsystems.find(remoteGatewayApp.appInfo.name) !=
+		                     requestedSubsystems.end();
+		bool       include = remoteGatewayApp.fsm_included;
 		if(mode == "Set")
 			include = listed;
 		else if(listed)
@@ -4430,8 +4430,8 @@ IteratorPluginContext Iterator::makePluginContext(IteratorWorkLoopStruct* iterat
 	context.supervisor           = theSupervisor_;
 	context.configurationManager = iteratorStruct ? iteratorStruct->cfgMgr_ : nullptr;
 	context.stopRequested        = [this, iteratorStruct]() {
-        std::lock_guard<std::mutex> lock(accessMutex_);
-        return commandHalt_ || (iteratorStruct && iteratorStruct->doHaltAction_);
+		std::lock_guard<std::mutex> lock(accessMutex_);
+		return commandHalt_ || (iteratorStruct && iteratorStruct->doHaltAction_);
 	};
 	context.setError = [this](const std::string& message) {
 		std::lock_guard<std::mutex> lock(accessMutex_);
@@ -4585,9 +4585,9 @@ bool Iterator::runPluginPlan(IteratorWorkLoopStruct* iteratorStruct)
 		catch(...)
 		{
 			std::lock_guard<std::mutex> lock(accessMutex_);
-			errorMessage_ = "Unknown failure in Iterator plugin '" +
-			                plugin->getPluginName() +
-			                "'; inspect the logs before restarting.";
+			errorMessage_        = "Unknown failure in Iterator plugin '" +
+			                       plugin->getPluginName() +
+			                       "'; inspect the logs before restarting.";
 			activePlanIsRunning_ = false;
 		}
 	}

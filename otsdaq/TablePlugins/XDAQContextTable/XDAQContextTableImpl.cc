@@ -730,8 +730,8 @@ std::string XDAQContextTable::getContextOfApplication(
 
 			if(app.first == appUID)
 				return context.first;  // return context UID
-		}                              // end app search loop
-	}                                  // end context search loop
+		}  // end app search loop
+	}  // end context search loop
 
 	__SS__ << "Application '" << appUID << "' search found no parent context!" << __E__;
 	// ss << StringMacros::stackTrace() << __E__;
@@ -771,8 +771,8 @@ std::string XDAQContextTable::getContextOfGateway(
 			if(className == XDAQContextTable::GATEWAY_SUPERVISOR_CLASS ||
 			   className == XDAQContextTable::DEPRECATED_SUPERVISOR_CLASS)
 				return context.first;  // return context UID
-		}                              // end app search loop
-	}                                  // end context search loop
+		}  // end app search loop
+	}  // end context search loop
 
 	__SS__ << "Gateway Application search found no parent context!" << __E__;
 	__SS_THROW__;

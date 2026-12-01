@@ -227,9 +227,7 @@ GatewaySupervisor::~GatewaySupervisor(void)
 //==============================================================================
 ///For Wizard Supervisor to call
 void GatewaySupervisor::indicateOtsAlive(const CorePropertySupervisorBase* properties)
-{
-	CorePropertySupervisorBase::indicateOtsAlive(properties);
-}  //end indicateOtsAlive()
+{ CorePropertySupervisorBase::indicateOtsAlive(properties); }  //end indicateOtsAlive()
 
 //==============================================================================
 void GatewaySupervisor::init(void)
@@ -374,9 +372,9 @@ void GatewaySupervisor::startBackgroundWorkLoops(void)
 			enableStateChanges = CorePropertySupervisorBase::getSupervisorTableNode()
 			                         .getNode("EnableStateChangesOverUDP")
 			                         .getValue<bool>();
-			enableLoginVerify = CorePropertySupervisorBase::getSupervisorTableNode()
-			                        .getNode("EnableAckForStateChangesOverUDP")
-			                        .getValue<bool>();
+			enableLoginVerify  = CorePropertySupervisorBase::getSupervisorTableNode()
+			                         .getNode("EnableAckForStateChangesOverUDP")
+			                         .getValue<bool>();
 		}
 		catch(...)
 		{
@@ -997,10 +995,10 @@ try
 			std::vector<SupervisorInfo::SubappInfo> subapps;
 			int                                     progressInteger;
 
-			int64_t availableLogSpaceKB = 0, availableDataSpaceKB = 0,
-			        availableVarSpaceKB = 0;
-			auto               appInfo  = it.second;
-			const std::string& appName  = appInfo.getName();
+			int64_t            availableLogSpaceKB = 0, availableDataSpaceKB = 0,
+			                   availableVarSpaceKB = 0;
+			auto               appInfo             = it.second;
+			const std::string& appName             = appInfo.getName();
 
 			bool isDisconnected =
 			    appLastStatusGood.find(appName) != appLastStatusGood.end() &&
@@ -1671,7 +1669,7 @@ try
 								remoteApps.erase(remoteApps.begin() + r);
 								--r;
 							}  //end removal of stale remote app with blank status
-						}      //end clean up stale remoteGatewayApps with blank status
+						}  //end clean up stale remoteGatewayApps with blank status
 						remoteAppsExist = remoteApps.size();
 
 						if(remoteAppsExist &&
@@ -2266,8 +2264,8 @@ try
 										}
 								}
 							}  //end remote app icon request handling
-						}      //end remote app icon request loop
-					}          //end remote desktop icon gathering
+						}  //end remote app icon request loop
+					}  //end remote desktop icon gathering
 
 					//for each remote gateway, copy info to Gateway supervisor remote gateway structure
 					if(gettingRemoteStatus)
@@ -2844,7 +2842,7 @@ try
 						__COUT_WARN__ << "Failed to send getStatus SOAP Message - will "
 						                 "suppress repeat errors: "
 						              << e.what() << __E__;
-					}     // else quiet repeat error messages
+					}  // else quiet repeat error messages
 					else  //check if should throw state machine error
 					{
 						bool shouldTriggerError = false;
@@ -2918,7 +2916,7 @@ try
 							}
 							catch(...)
 							{
-							}       //ignore any errors
+							}  //ignore any errors
 							break;  //only send one Error, then restart status loop
 						}
 					}
@@ -2972,7 +2970,7 @@ try
 						              << appName << "' [LID=" << appInfo.getId()
 						              << "] in Context '" << appInfo.getContextName()
 						              << "' [URL=" << appInfo.getURL() << "]." << __E__;
-					}     // else quiet repeat error messages
+					}  // else quiet repeat error messages
 					else  //check if should throw state machine error
 					{
 						bool shouldTriggerError2 = false;
@@ -3024,7 +3022,7 @@ try
 							}
 							catch(...)
 							{
-							}       //ignore any errors
+							}  //ignore any errors
 							break;  //only send one Error, then restart status loop
 						}
 					}
@@ -3172,7 +3170,7 @@ try
 			const time_t minLookbackSecs[4] = {300, 300, 300, 60};  //5,5,5,1 min
 			const int    windowSecs[4]      = {3600, 1800, 900, 450};
 			const int    silenceSecs[4]     = {
-                30 * 60, 15 * 60, 15 * 30, 15 * 15};  //30, 15, 7.5, 3.75 minutes
+			    30 * 60, 15 * 60, 15 * 30, 15 * 15};  //30, 15, 7.5, 3.75 minutes
 			const char* const windowLabels[4] = {
 			    "last hour", "last half-hour", "last quarter-hour", "last few minutes"};
 
@@ -3194,10 +3192,10 @@ try
 			                             info.getVarUsageRateLastQuarterHourKBps(),
 			                             info.getVarUsageRateNowKBps()};
 			const time_t logSpans[4]  = {
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[0]),
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[1]),
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[2]),
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[3])};
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[0]),
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[1]),
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[2]),
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[3])};
 			const time_t dataSpans[4] = {
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[0]),
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[1]),
@@ -3214,8 +3212,8 @@ try
 			                               const std::string& diskPath,
 			                               int64_t            availableSpaceKB,
 			                               int64_t            availableSpaceKB_MIN,
-			                               const float(&rates)[4],
-			                               const time_t(&spans)[4],
+			                               const float (&rates)[4],
+			                               const time_t (&spans)[4],
 			                               std::map<std::string, time_t>& alertMap,
 			                               std::map<std::string, time_t>& firstTripMap) {
 				const std::string& ctx = appInfo.getContextName();
@@ -3300,7 +3298,7 @@ try
 				firstTripDataObserved_map.erase(appInfo.getContextName());
 
 			//same for /var: skip when it is the same physical disk as log or data
-			auto sameRates = [](const float(&a)[4], const float(&b)[4]) {
+			auto sameRates = [](const float (&a)[4], const float (&b)[4]) {
 				return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
 			};
 			bool varIsSameAsLogOrData = (availableVarSpaceKB == availableLogSpaceKB &&
@@ -3884,7 +3882,7 @@ try
 				__COUTVS__(TLVL_RemoteStatusParams, value);
 				remoteGatewayApp.appInfo.id = atoi(value.c_str());
 
-			}     //end found Remote Gateway status
+			}  //end found Remote Gateway status
 			else  //found remote subapp
 			{
 				//get remote subapp class name
@@ -5841,7 +5839,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					}
 					sock.acknowledge(std::to_string(maxIteration), false /* verbose */);
 					continue;
-				}                             //end GetMinEventGenStartIteration
+				}  //end GetMinEventGenStartIteration
 				else if(!enableStateChanges)  //else it is an FSM Command!
 				{
 					__COUT_WARN__ << "Skipping potential FSM Command because "
@@ -6143,8 +6141,7 @@ void GatewaySupervisor::Default(xgi::Input* /*in*/, xgi::Output* out)
 	*out << "<!DOCTYPE HTML><html lang='en'><head><title>ots</title>"
 	     << GatewaySupervisor::getIconHeaderString() <<
 	    // end show ots icon
-	    "</head>"
-	     << "<frameset col='100%' row='100%'>"
+	    "</head>" << "<frameset col='100%' row='100%'>"
 	     << "<frame src='/WebPath/html/Desktop.html?urn="
 	     << this->getApplicationDescriptor()->getLocalId()
 	     << "&securityType=" << securityType_ << "'></frameset></html>";
@@ -7279,7 +7276,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 			if(time(0) == askStartTime)  //ask again about once per second
 				sleep(1);
 		}  //end ask loop
-	}      //end supervisor loop
+	}  //end supervisor loop
 
 	__COUT__ << "Done sending 'get ready' for transition '" << transitionName
 	         << "': " << readyCount << " supervisor(s) ready, " << notRunningCount
@@ -7545,7 +7542,7 @@ void GatewaySupervisor::statePaused(toolbox::fsm::FiniteStateMachine& /*fsm*/)
 			}
 			__SS_THROW__;
 		}  // End update pause time into run info db
-	}      // end update Run Info handling
+	}  // end update Run Info handling
 }  // end statePaused()
 
 //==============================================================================
@@ -7625,7 +7622,7 @@ void GatewaySupervisor::stateRunning(toolbox::fsm::FiniteStateMachine& /*fsm*/)
 			}
 			__SS_THROW__;
 		}  // End update pause time into run info db
-	}      // end update Run Info handling
+	}  // end update Run Info handling
 }  // end stateRunning()
 
 //==============================================================================
@@ -7837,7 +7834,7 @@ void GatewaySupervisor::inError(toolbox::fsm::FiniteStateMachine& /*fsm*/)
 			}
 			__SS_THROW__;
 		}  // End write run info into db
-	}      // end update Run Info handling
+	}  // end update Run Info handling
 
 }  // end inError()
 
@@ -8032,7 +8029,7 @@ try
 				__COUTV__(StringMacros::mapToString(overrideTables));
 			}
 		}  //end handle common override list
-	}      // end Assemble Subsystem Common Table List ----------------
+	}  // end Assemble Subsystem Common Table List ----------------
 
 	{  //do configuration dump handling
 		try
@@ -8354,7 +8351,7 @@ try
 				    configDumpCachingError_ = "Unknown config dump error";
 			    }
 		    });  // end config dump caching thread lambda
-	}            //end configuration dump handling
+	}  //end configuration dump handling
 
 	RunControlStateMachine::theProgressBar_.step();
 
@@ -8514,7 +8511,7 @@ try
 		//write local configuration dump file
 		std::string fullfilename = activeStateMachineSystemDumpOnConfigureFilename_ +
 		                           "_" + std::to_string(time(0)) + ".dump";
-		FILE* fp = fopen(fullfilename.c_str(), "w");
+		FILE*       fp           = fopen(fullfilename.c_str(), "w");
 		if(!fp)
 		{
 			__SS__ << "Configuration dump failed to file: " << fullfilename << __E__;
@@ -9355,10 +9352,10 @@ try
 
 	std::ostringstream dur_ss;
 	{
-		int dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-		              std::chrono::steady_clock::now() - activeStateMachineRunStartTime)
-		              .count() +
-		          activeStateMachineRunDuration_ms;
+		int dur   = std::chrono::duration_cast<std::chrono::milliseconds>(
+		                std::chrono::steady_clock::now() - activeStateMachineRunStartTime)
+		                .count() +
+		            activeStateMachineRunDuration_ms;
 		int dur_s = dur / 1000;
 		dur       = dur % 1000;
 		int dur_m = dur_s / 60;
@@ -9702,7 +9699,7 @@ try
 					if(parsedUrl.size() == 3)
 					{
 						Socket            gatewayRemoteSocket(parsedUrl[1],
-                                                   atoi(parsedUrl[2].c_str()));
+						                                      atoi(parsedUrl[2].c_str()));
 						TransceiverSocket tmpSocket(ipAddressForStateChangesOverUDP_);
 						tmpSocket.initialize();
 						std::string response =
@@ -9940,7 +9937,7 @@ try
 		std::string fullfilename = activeStateMachineSystemDumpOnRunFilename_ + "_" +
 		                           std::to_string(time(0)) + "_run" +
 		                           activeStateMachineRunNumber_ + ".dump";
-		FILE* fp = fopen(fullfilename.c_str(), "w");
+		FILE*       fp           = fopen(fullfilename.c_str(), "w");
 		if(!fp)
 		{
 			__SS__ << "Configuration dump failed to file: " << fullfilename << __E__;
@@ -10721,7 +10718,7 @@ try
 
 				if(command == RunControlStateMachine::ERROR_TRANSITION_NAME)
 					return true;  // do not throw exception and exit loop if informing all
-					              // apps about error
+				                  // apps about error
 				// else throw exception and go into Error
 				XCEPT_RAISE(toolbox::fsm::exception::Exception, ss.str());
 			}
@@ -11690,7 +11687,7 @@ void GatewaySupervisor::signalAndWaitForBroadcastThreads(unsigned int numberOfTh
 			}
 			usleep(100 * 1000 /*100ms*/);
 		}  //end handling of remaining threads
-	}      //end wait while loop
+	}  //end wait while loop
 }  // end signalAndWaitForBroadcastThreads()
 
 //==============================================================================
@@ -13944,7 +13941,7 @@ try
 					    tmpCfgMgr.getActiveTableGroups()
 					        [ConfigurationManager::GROUP_TYPE_NAME_CONTEXT];
 				}  //end lock scope
-			}      //end load of active context icons
+			}  //end load of active context icons
 			//at this point icons is correctly populated
 
 			std::string iconString = "";
@@ -14137,7 +14134,7 @@ try
 							else
 								iconString += remoteGatewayApp.iconString;
 							break;  //done with cache retrieval
-						}           //end loop retrieval
+						}  //end loop retrieval
 
 						if(!found)
 						{
@@ -14685,8 +14682,8 @@ try
 						        remoteGatewayApp.appInfo.url, {':'});
 						if(parsedUrl.size() == 3)
 						{
-							Socket            gatewayRemoteSocket(parsedUrl[1],
-                                                       atoi(parsedUrl[2].c_str()));
+							Socket gatewayRemoteSocket(parsedUrl[1],
+							                           atoi(parsedUrl[2].c_str()));
 							TransceiverSocket tmpSocket(ipAddressForStateChangesOverUDP_);
 							tmpSocket.initialize();
 
@@ -15019,7 +15016,7 @@ try
 				}
 
 				Socket      gatewayRemoteSocket(parsedFields[1],
-                                           atoi(parsedFields[2].c_str()));
+				                                atoi(parsedFields[2].c_str()));
 				std::string requestString =
 				    "GetRemoteGatewayStatus," + ipAddressForStateChangesOverUDP_ + "," +
 				    std::to_string(portForReverseLoginOverUDP_) + "," + targetSubsystem;
@@ -15194,7 +15191,7 @@ try
 						                  << setAliasesCommand << __E__;
 
 						Socket            remoteGatewaySocket(urlFields[1],
-                                                   atoi(urlFields[2].c_str()));
+						                                      atoi(urlFields[2].c_str()));
 						TransceiverSocket requestSocket(ipAddressForStateChangesOverUDP_);
 						requestSocket.initialize();
 						// the remote side saves and activates a Backbone group, which can
@@ -17316,8 +17313,8 @@ std::string GatewaySupervisor::getSubsystemLaunchRunType()
 	if(!subsystemLaunchRunTypeLoaded_)
 	{
 		subsystemLaunchRunTypeLoaded_ = true;
-		std::string filepath          = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
-		                       SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
+		std::string   filepath        = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
+		                                SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
 		std::ifstream runTypeFile(filepath.c_str());
 		if(runTypeFile.is_open())
 		{
@@ -17406,8 +17403,8 @@ void GatewaySupervisor::setSubsystemLaunchRunType(const std::string& runType)
 	subsystemLaunchRunType_       = runType;
 	subsystemLaunchRunTypeLoaded_ = true;
 
-	std::string filepath = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
-	                       SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
+	std::string   filepath = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
+	                         SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
 	std::ofstream runTypeFile(filepath.c_str());
 	if(!runTypeFile.is_open())
 	{
@@ -17704,7 +17701,7 @@ void GatewaySupervisor::handleGetApplicationIdRequest(
 
 		xmlOut.addTextElementToData("context",
 		                            appInfo.getContextName());  // get context
-	}                                                           //end app search loop
+	}  //end app search loop
 
 	if(!found)
 	{

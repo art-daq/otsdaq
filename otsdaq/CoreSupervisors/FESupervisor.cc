@@ -364,7 +364,7 @@ try
 		SOAPUtilities::addParameters(replyMessage, txParameters);
 
 		return replyMessage;
-	}                                                  // end type feMacro
+	}  // end type feMacro
 	else if(type == "feMacroMultiDimensionalStart" ||  // from iterator
 	        type == "macroMultiDimensionalStart")      // from iterator
 	{
