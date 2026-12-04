@@ -1,6 +1,7 @@
 #include "otsdaq/ConfigurationInterface/ConfigurationManagerRW.h"
 
 #include <dirent.h>
+#include <sys/stat.h>  // mkdir
 #include <chrono>
 
 using namespace ots;
@@ -64,7 +65,9 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 				{
 					if(strlen(line) < 1)
 						continue;
-					line[strlen(line) - 1] = '\0';  // remove endline
+					if(line[strlen(line) - 1] == '\n')
+						line[strlen(line) - 1] =
+						    '\0';  // remove endline (the last line may have none)
 					if(strcmp(line, ("ContextGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
@@ -81,7 +84,9 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 				{
 					if(strlen(line) < 1)
 						continue;
-					line[strlen(line) - 1] = '\0';  // remove endline
+					if(line[strlen(line) - 1] == '\n')
+						line[strlen(line) - 1] =
+						    '\0';  // remove endline (the last line may have none)
 					if(strcmp(line, ("BackboneGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
@@ -98,7 +103,9 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 				{
 					if(strlen(line) < 1)
 						continue;
-					line[strlen(line) - 1] = '\0';  // remove endline
+					if(line[strlen(line) - 1] == '\n')
+						line[strlen(line) - 1] =
+						    '\0';  // remove endline (the last line may have none)
 					if(strcmp(line, ("IterateGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
@@ -115,7 +122,9 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 				{
 					if(strlen(line) < 1)
 						continue;
-					line[strlen(line) - 1] = '\0';  // remove endline
+					if(line[strlen(line) - 1] == '\n')
+						line[strlen(line) - 1] =
+						    '\0';  // remove endline (the last line may have none)
 					if(strcmp(line,
 					          ("ContextGroup/" +
 					           ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE)
@@ -270,6 +279,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 						                   0,
 						                   true);  // dont fill
 					}
+#ifndef OTS_MAXLITE  // cet::exception exists only with cetlib
 					catch(cet::exception const&)
 					{
 						if(table)
@@ -280,6 +290,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 						             << entry->d_name << "\n";
 						continue;
 					}
+#endif
 					catch(std::runtime_error& e)
 					{
 						if(table)
@@ -610,7 +621,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 							groupInfo.second.latestKeyMemberMap_ = {};
 						}
 					}  // end group info loop
-				else   //multi-threading
+				else  //multi-threading
 				{
 					int threadsLaunched  = 0;
 					int foundThreadIndex = 0;
@@ -780,6 +791,7 @@ try
 		                           0,
 		                           true);  // dont fill
 	}
+#ifndef OTS_MAXLITE  // cet::exception exists only with cetlib
 	catch(cet::exception const&)
 	{
 		if(tableInfo->tablePtr_)
@@ -790,6 +802,7 @@ try
 		*(threadDone) = true;
 		return;
 	}
+#endif
 	catch(std::runtime_error& e)
 	{
 		if(tableInfo->tablePtr_)
@@ -1408,13 +1421,13 @@ time_t ConfigurationManagerRW::getVersionCreationTime(const std::string& tableNa
 	std::string localAccumulatedErrors;
 	const auto  loadStartTime = std::chrono::steady_clock::now();
 	time_t      creationTime  = getVersionedTableByName(tableName,
-                                                  version,
-                                                  true /* looseColumnMatching */,
-                                                  &localAccumulatedErrors,
-                                                  false /* getRawData */,
-                                                  false /* touchLastAccessTime */)
-	                          ->getView(version)
-	                          .getCreationTime();
+	                                                    version,
+	                                                    true /* looseColumnMatching */,
+	                                                    &localAccumulatedErrors,
+	                                                    false /* getRawData */,
+	                                                    false /* touchLastAccessTime */)
+	                                ->getView(version)
+	                                .getCreationTime();
 
 	double loadSec =
 	    std::chrono::duration<double>(std::chrono::steady_clock::now() - loadStartTime)
@@ -1982,7 +1995,7 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 			// check member size for exact match
 			if(groupMemberMap.size() != compareToMemberMap.size())
 				continue;  // different size, so not same (groupMemberMap is a subset of
-				           // memberPairs)
+			               // memberPairs)
 
 			__GEN_COUT__ << "Found exact match with key: " << key << __E__;
 			// else found an exact match!
@@ -2102,7 +2115,7 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 
 		// if here, then no match found
 		return TableGroupKey();  // return invalid key
-	}                            //end multi-thread handling
+	}  //end multi-thread handling
 }  // end findTableGroup()
 
 //==============================================================================
@@ -3197,7 +3210,7 @@ void GroupEditStruct::saveChanges(const std::string& groupNameToSave,
 			    localNewBackboneKey,
 			    accumulatedWarnings ? accumulatedWarnings : nullptr);
 
-	}     //end non-backbone save type handling
+	}  //end non-backbone save type handling
 	else  //is backbone save type
 	{
 		// acquire all active groups and ignore errors, so that activateTableGroup does not
@@ -3428,7 +3441,7 @@ void ConfigurationManagerRW::testXDAQContext()
 			std::string  documentNameToLoad = "MessageFacilityTable";
 			TableVersion documentVersionToLoad(7);
 			TableBase    localDocLoader(
-                documentNameToLoad);  //can not use special table when filling
+			    documentNameToLoad);  //can not use special table when filling
 
 			__GEN_COUT__ << "Testing table save of non-existing " << documentNameToLoad
 			             << __E__;

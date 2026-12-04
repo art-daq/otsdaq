@@ -1,4 +1,5 @@
 #include "otsdaq/NetworkUtilities/TCPListenServer.h"
+#include "otsdaq/Macros/CoutMacros.h"  // TLOG
 #include "otsdaq/NetworkUtilities/TCPReceiverSocket.h"
 
 #include <poll.h>

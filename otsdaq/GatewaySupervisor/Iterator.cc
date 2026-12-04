@@ -6,8 +6,9 @@
 #include "otsdaq/MessageFacility/MessageFacility.h"
 #include "otsdaq/WebUsersUtilities/WebUsers.h"
 
-#include <ctime>    //for strftime in plan log filename
-#include <fstream>  //for plan log
+#include <cinttypes>  // PRIu64/SCNu64: uint64_t is not long on 32-bit ARM
+#include <ctime>      //for strftime in plan log filename
+#include <fstream>    //for plan log
 #include <iostream>
 #include <thread>  //for std::thread
 
@@ -764,8 +765,8 @@ try
 			//		__COUT__ << "end loop.." << theIteratorStruct.running_ << " " <<
 			//				theIteratorStruct.activePlan_ << " cmd=" <<
 			//				theIteratorStruct.commandIndex_ << __E__;
-		}                               /* code */
-	}                                   //end try/catch
+		} /* code */
+	}  //end try/catch
 	catch(const std::runtime_error& e)  //insert info about the state of the iterator
 	{
 		if(theIteratorStruct.activePlan_ != "")
@@ -1322,9 +1323,9 @@ void Iterator::startCommandSetupIncludedSubsystems(IteratorWorkLoopStruct* itera
 
 	for(auto& remoteGatewayApp : supervisor->remoteGatewayApps_)
 	{
-		const bool listed = requestedSubsystems.find(remoteGatewayApp.appInfo.name) !=
-		                    requestedSubsystems.end();
-		bool include = remoteGatewayApp.fsm_included;
+		const bool listed  = requestedSubsystems.find(remoteGatewayApp.appInfo.name) !=
+		                     requestedSubsystems.end();
+		bool       include = remoteGatewayApp.fsm_included;
 		if(mode == "Set")
 			include = listed;
 		else if(listed)
@@ -2147,7 +2148,7 @@ void Iterator::startCommandModifyActive(IteratorWorkLoopStruct* iteratorStruct)
 		long int stepSize;
 
 		StringMacros::getNumber(startValueStr, startValue);
-		StringMacros::getNumber(startValueStr, stepSize);
+		StringMacros::getNumber(stepSizeStr, stepSize);
 
 		__COUT__ << "startValue " << startValue << std::endl;
 		__COUT__ << "stepSize " << stepSize << std::endl;
@@ -2976,7 +2977,7 @@ void Iterator::playGeneratedIterationPlan(HttpXmlDocument&   xmldoc,
 	parameters[5] = StringMacros::decodeURIComponent(parameters[5]);
 
 	uint64_t durationSeconds;
-	sscanf(parameters[2].c_str(), "%lu", &durationSeconds);
+	sscanf(parameters[2].c_str(), "%" SCNu64, &durationSeconds);
 	unsigned int numberOfRuns;
 	sscanf(parameters[3].c_str(), "%u", &numberOfRuns);
 	unsigned int keepConfiguration;
@@ -4429,8 +4430,8 @@ IteratorPluginContext Iterator::makePluginContext(IteratorWorkLoopStruct* iterat
 	context.supervisor           = theSupervisor_;
 	context.configurationManager = iteratorStruct ? iteratorStruct->cfgMgr_ : nullptr;
 	context.stopRequested        = [this, iteratorStruct]() {
-        std::lock_guard<std::mutex> lock(accessMutex_);
-        return commandHalt_ || (iteratorStruct && iteratorStruct->doHaltAction_);
+		std::lock_guard<std::mutex> lock(accessMutex_);
+		return commandHalt_ || (iteratorStruct && iteratorStruct->doHaltAction_);
 	};
 	context.setError = [this](const std::string& message) {
 		std::lock_guard<std::mutex> lock(accessMutex_);
@@ -4584,9 +4585,9 @@ bool Iterator::runPluginPlan(IteratorWorkLoopStruct* iteratorStruct)
 		catch(...)
 		{
 			std::lock_guard<std::mutex> lock(accessMutex_);
-			errorMessage_ = "Unknown failure in Iterator plugin '" +
-			                plugin->getPluginName() +
-			                "'; inspect the logs before restarting.";
+			errorMessage_        = "Unknown failure in Iterator plugin '" +
+			                       plugin->getPluginName() +
+			                       "'; inspect the logs before restarting.";
 			activePlanIsRunning_ = false;
 		}
 	}

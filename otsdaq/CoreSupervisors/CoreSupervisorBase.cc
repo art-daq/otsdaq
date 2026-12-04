@@ -11,6 +11,13 @@ using namespace ots;
 const std::string CoreSupervisorBase::WORK_LOOP_DONE    = "Done";
 const std::string CoreSupervisorBase::WORK_LOOP_WORKING = "Working";
 
+const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_COMMAND =
+    "SystemTransitionNotice";
+const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_GET_READY  = "GetReady";
+const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_STAND_DOWN = "StandDown";
+const std::string CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_ARE_YOU_READY =
+    "AreYouReady";
+
 //==============================================================================
 CoreSupervisorBase::CoreSupervisorBase(xdaq::ApplicationStub* stub)
     : xdaq::Application(stub)
@@ -55,6 +62,10 @@ CoreSupervisorBase::CoreSupervisorBase(xdaq::ApplicationStub* stub)
 	           "ApplicationStatusRequest",
 	           XDAQ_NS_URI);
 	xoap::bind(this,
+	           &CoreSupervisorBase::systemTransitionNotice,
+	           CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_COMMAND,
+	           XDAQ_NS_URI);
+	xoap::bind(this,
 	           &CoreSupervisorBase::TRACESupervisorRequest,
 	           "TRACESupervisorRequest",
 	           XDAQ_NS_URI);
@@ -92,9 +103,7 @@ void CoreSupervisorBase::destroy(void)
 //==============================================================================
 /// wrapper for inheritance call
 void CoreSupervisorBase::defaultPageWrapper(xgi::Input* in, xgi::Output* out)
-{
-	return defaultPage(in, out);
-}
+{ return defaultPage(in, out); }
 
 //==============================================================================
 /// getStandAloneDefaultPageParameters
@@ -535,6 +544,99 @@ xoap::MessageReference CoreSupervisorBase::applicationStatusRequest(
 }  // end applicationStatusRequest()
 
 //==============================================================================
+/// systemTransitionNotice
+///	Handles the Gateway Supervisor's notice sent around every transition:
+///		Notice = GetReady  : "get ready for <Transition> - are you ready?"
+///		Notice = StandDown : "stand down - <Transition> <Result>" (completed or failed)
+///	and the question asked after a launch and after Startup, until every supervisor answers:
+///		Notice = AreYouReady : "are you ready?" (only answered, nothing is stored)
+///	The reply has Ready ("1" or "0") and Reason (why not ready).
+xoap::MessageReference CoreSupervisorBase::systemTransitionNotice(
+    xoap::MessageReference message)
+{
+	SOAPParameters parameters;
+	parameters.addParameter("Notice");
+	parameters.addParameter("Transition");
+	parameters.addParameter("Result");
+	SOAPUtilities::receive(message, parameters);
+
+	const std::string notice         = parameters.getValue("Notice");
+	const std::string transitionName = parameters.getValue("Transition");
+	const std::string result         = parameters.getValue("Result");
+
+	bool        isReady = true;
+	std::string notReadyReason;
+
+	if(notice == CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_GET_READY)
+	{
+		try
+		{
+			isReady = isReadyForSystemTransition(transitionName, notReadyReason);
+		}
+		catch(const std::exception& e)
+		{
+			isReady        = false;
+			notReadyReason = e.what();
+		}
+		catch(...)
+		{
+			isReady        = false;
+			notReadyReason = "Unknown exception while checking if ready.";
+		}
+
+		if(isReady)
+		{
+			{
+				std::lock_guard<std::mutex> lock(systemTransitionMutex_);
+				systemTransitionName_ = transitionName;
+			}
+			systemTransitionInProgress_ = true;
+			__SUP_COUT__ << "Get ready for system transition '" << transitionName
+			             << "' - ready." << __E__;
+		}
+		else
+			__SUP_COUT_WARN__ << "Get ready for system transition '" << transitionName
+			                  << "' - NOT ready: " << notReadyReason << __E__;
+	}
+	else if(notice == CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_STAND_DOWN)
+	{
+		systemTransitionInProgress_ = false;
+		{
+			std::lock_guard<std::mutex> lock(systemTransitionMutex_);
+			systemTransitionName_ = "";
+		}
+		__SUP_COUT__ << "Stand down - system transition '" << transitionName << "' "
+		             << result << "." << __E__;
+	}
+	else if(notice == CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_ARE_YOU_READY)
+	{
+		//the Gateway asks this after a launch and after Startup, until every supervisor answers;
+		//	answering is the point (this supervisor is constructed and takes requests),
+		//	so nothing is stored and no transition is marked as in progress
+		__SUP_COUT__ << "Answering the Gateway's 'are you ready?' - ready." << __E__;
+	}
+	else
+	{
+		isReady        = false;
+		notReadyReason = "Unrecognized system transition notice '" + notice + ".'";
+		__SUP_COUT_WARN__ << notReadyReason << __E__;
+	}
+
+	SOAPParameters retParameters;
+	retParameters.addParameter("Ready", isReady ? "1" : "0");
+	retParameters.addParameter("Reason", notReadyReason);
+	return SOAPUtilities::makeSOAPMessageReference(
+	    CoreSupervisorBase::SYSTEM_TRANSITION_NOTICE_COMMAND + "Reply", retParameters);
+}  // end systemTransitionNotice()
+
+//==============================================================================
+std::string CoreSupervisorBase::getSystemTransitionName(void) const
+{
+	std::lock_guard<std::mutex> lock(systemTransitionMutex_);
+	return systemTransitionName_;
+}  // end getSystemTransitionName()
+
+//==============================================================================
 xoap::MessageReference
 CoreSupervisorBase::minReadyForEventGenerationStartIterationRequest(
     xoap::MessageReference /*message*/)
@@ -668,33 +770,23 @@ xoap::MessageReference CoreSupervisorBase::stateMachineErrorMessageRequest(
 
 //==============================================================================
 void CoreSupervisorBase::stateInitial(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateInitial" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateInitial" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::stateHalted(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateHalted" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateHalted" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::stateRunning(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateRunning" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateRunning" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::stateConfigured(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::stateConfigured" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::stateConfigured" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::statePaused(toolbox::fsm::FiniteStateMachine& /*fsm*/)
-{
-	__SUP_COUT__ << "CoreSupervisorBase::statePaused" << __E__;
-}
+{ __SUP_COUT__ << "CoreSupervisorBase::statePaused" << __E__; }
 
 //==============================================================================
 void CoreSupervisorBase::inError(toolbox::fsm::FiniteStateMachine& /*fsm*/)
@@ -957,7 +1049,7 @@ void CoreSupervisorBase::configureInit(bool attemptSkipIfGroupUnchanged /* = fal
 				__COUTV__(StringMacros::mapToString(overrideTables));
 			}
 		}  //end handle common override list
-	}      // end Assemble Subsystem Common Table List ----------------
+	}  // end Assemble Subsystem Common Table List ----------------
 
 	// Table plugins resolve ${OTS.artdaq.*} system variables (e.g. the trigger menu
 	// tag chosen in the Trigger Menu Editor) during activation, so refresh them from

@@ -28,14 +28,19 @@
 #include <toolbox/task/WorkLoopFactory.h>
 #include <xdaq/NamespaceURI.h>
 #include <xoap/Method.h>
+#include <cinttypes>  // PRIu64/SCNu64: uint64_t is not long on 32-bit ARM
 #include <sstream>
 
+#include <dirent.h>    // for opendir, readdir (find most recent FSM last alias file)
 #include <sys/stat.h>  // for mkdir
-#include <cctype>      // for std::isspace
-#include <chrono>      // std::chrono::seconds
-#include <cstdio>      // for snprintf
+#include <algorithm>
+#include <cctype>  // for std::isspace
+#include <chrono>  // std::chrono::seconds
+#include <cstdio>  // for snprintf
 #include <fstream>
-#include <thread>  // std::this_thread::sleep_for
+#include <functional>
+#include <iomanip>  // std::setw etc.
+#include <thread>   // std::this_thread::sleep_for
 
 using namespace ots;
 
@@ -45,6 +50,10 @@ using namespace ots;
 #define LOG_ENTRY_PATH std::string(__ENV__("SERVICE_DATA_PATH")) + "/FSM_LastLogEntry/"
 #define LOG_ENTRY_FILE_NAME "LastLogEntry.txt"
 #define FSM_LAST_GROUP_ALIAS_FILE_START std::string("FSMLastGroupAlias-")
+// Written at startup so the ots script can print how to reach the Gateway UDP listener:
+// "<ip> <port> <fsmCommandsEnabled 0|1>" once the socket is bound, or "disabled".
+#define GATEWAY_UDP_REMOTE_CONTROL_FILE \
+	std::string(__ENV__("SERVICE_DATA_PATH")) + "/GatewayUDPRemoteControl.dat"
 #define FSM_USERS_PREFERENCES_FILETYPE "pref"
 
 #define REMOTE_SUBSYSTEM_SETTINGS_FILE_NAME "RemoteSubsystems.txt"
@@ -75,6 +84,7 @@ using namespace ots;
 
 #define REMOTE_BACKBONE_ERR			"A valid active Backbone configuration group must be specified at the subsystem User Data Path, and it must be retrievable (i.e. same configuration database URI) from the primary Gateway."
 
+const std::string GatewaySupervisor::APPS_STARTING_UP_STATUS = "Starting Up"; //same text as the Startup transition name
 const std::string GatewaySupervisor::COMMAND_PARAM_LOG_ENTRY_PREAMBLE = "LogEntry:";
 const std::string GatewaySupervisor::COMMAND_PARAM_SUBSYSTEM_COMMON_PREAMBLE = "SubsystemCommonTableList:";
 const std::string GatewaySupervisor::COMMAND_PARAM_SUBSYSTEM_COMMON_OVERRIDE_PREAMBLE = "SubsystemCommonOverrideTableList:";
@@ -191,6 +201,9 @@ GatewaySupervisor::GatewaySupervisor(xdaq::ApplicationStub* s)
 /// entry is made when ots is killed
 GatewaySupervisor::~GatewaySupervisor(void)
 {
+	stopWaitForAllAppsToAnswer();  // the thread uses this object
+	stopBackgroundWorkLoops();     // the threads use this object
+
 	//join before deleting the configuration manager that the thread reads,
 	//	and before the unique_ptr member is destroyed
 	joinConfigDumpCachingThread();
@@ -214,9 +227,7 @@ GatewaySupervisor::~GatewaySupervisor(void)
 //==============================================================================
 ///For Wizard Supervisor to call
 void GatewaySupervisor::indicateOtsAlive(const CorePropertySupervisorBase* properties)
-{
-	CorePropertySupervisorBase::indicateOtsAlive(properties);
-}  //end indicateOtsAlive()
+{ CorePropertySupervisorBase::indicateOtsAlive(properties); }  //end indicateOtsAlive()
 
 //==============================================================================
 void GatewaySupervisor::init(void)
@@ -226,97 +237,11 @@ void GatewaySupervisor::init(void)
 	//Initialize the variable used by the RunInfo plugin
 	conditionID_ = (unsigned int)-1;
 
-	// setting up thread for UDP thread to drive state machine
-	{
-		bool enableStateChanges = false;
-		bool enableLoginVerify  = false;
-		try
-		{
-			enableStateChanges = CorePropertySupervisorBase::getSupervisorTableNode()
-			                         .getNode("EnableStateChangesOverUDP")
-			                         .getValue<bool>();
-			enableLoginVerify = CorePropertySupervisorBase::getSupervisorTableNode()
-			                        .getNode("EnableAckForStateChangesOverUDP")
-			                        .getValue<bool>();
-		}
-		catch(...)
-		{
-			;
-		}  // ignore errors
+	startBackgroundWorkLoops();
 
-		if(enableStateChanges || enableLoginVerify)
-		{
-			if(enableStateChanges)
-				__COUT_INFO__ << "Enabling state changes over UDP..." << __E__;
-			else if(enableLoginVerify)
-			{
-				__COUT_INFO__ << "Enabling this Gateway as source of primary login "
-				                 "verification over UDP..."
-				              << __E__;
-
-				std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
-				loadRemoteGatewaySettings(remoteGatewayApps_);
-			}
-
-			// start state changer UDP listener thread
-			std::thread(
-			    [](GatewaySupervisor* s) { GatewaySupervisor::StateChangerWorkLoop(s); },
-			    this)
-			    .detach();
-		}
-		else
-			__COUT__ << "State changes over UDP are disabled." << __E__;
-	}  // end setting up thread for UDP drive of state machine
-
-	// setting up checking of App Status
-	{
-		bool checkAppStatus = false;
-		try
-		{
-			checkAppStatus = CorePropertySupervisorBase::getSupervisorTableNode()
-			                     .getNode("EnableApplicationStatusMonitoring")
-			                     .getValue<bool>();
-		}
-		catch(...)
-		{
-			;
-		}  // ignore errors
-
-		if(checkAppStatus)
-		{
-			__COUT__ << "Enabling App Status checking..." << __E__;
-
-			//make one thread for rapid status checking
-			// and one for disconnected status checking (with long timeouts)
-			std::thread(
-			    [](GatewaySupervisor* s) { GatewaySupervisor::AppStatusWorkLoop(s); },
-			    this)
-			    .detach();
-
-			std::thread(
-			    [](GatewaySupervisor* s) {
-				    GatewaySupervisor::AppStatusWorkLoop(s, true /* doDisconnected */);
-			    },
-			    this)
-			    .detach();
-		}
-		else
-		{
-			__COUT__ << "App Status checking is disabled." << __E__;
-
-			// set all app status to "Not Monitored" so that FSM changes ignore missing app status
-			for(const auto& it : allSupervisorInfo_.getAllSupervisorInfo())
-			{
-				auto appInfo = it.second;
-				allSupervisorInfo_.setSupervisorStatus(
-				    appInfo,
-				    SupervisorInfo::APP_STATUS_NOT_MONITORED,
-				    0 /* progressInteger */,
-				    "" /* detail */);
-			}
-		}
-
-	}  // end checking of Application Status
+	//after a launch the state machine is at Initial right away, but the other contexts are
+	//	still coming up: show "Starting Up" until every app has answered "are you ready?"
+	startWaitForAllAppsToAnswer();
 
 	// setup port translation
 	{
@@ -425,13 +350,388 @@ void GatewaySupervisor::init(void)
 }  // end init()
 
 //==============================================================================
+/// startBackgroundWorkLoops
+///	Starts the UDP state changer thread and the two app status threads according to
+///	the GatewaySupervisorTable record of the active Context group (as currently loaded
+///	in theConfigurationManager_). Called at construction and at the Startup transition,
+///	after stopBackgroundWorkLoops(), so Context changes to these features (enable flags,
+///	UDP IP/port, ack/login verification, remote gateway settings) are picked up without
+///	restarting the Gateway process.
+void GatewaySupervisor::startBackgroundWorkLoops(void)
+{
+	const unsigned int generation = backgroundWorkLoopGeneration_;
+	__COUT__ << "Starting background work loops (generation " << generation << ")..."
+	         << __E__;
+
+	// setting up thread for UDP thread to drive state machine
+	{
+		bool enableStateChanges = false;
+		bool enableLoginVerify  = false;
+		try
+		{
+			enableStateChanges = CorePropertySupervisorBase::getSupervisorTableNode()
+			                         .getNode("EnableStateChangesOverUDP")
+			                         .getValue<bool>();
+			enableLoginVerify  = CorePropertySupervisorBase::getSupervisorTableNode()
+			                         .getNode("EnableAckForStateChangesOverUDP")
+			                         .getValue<bool>();
+		}
+		catch(...)
+		{
+			;
+		}  // ignore errors
+
+		if(enableStateChanges || enableLoginVerify)
+		{
+			if(enableStateChanges)
+				__COUT_INFO__ << "Enabling state changes over UDP..." << __E__;
+			else if(enableLoginVerify)
+			{
+				__COUT_INFO__ << "Enabling this Gateway as source of primary login "
+				                 "verification over UDP..."
+				              << __E__;
+
+				std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
+				loadRemoteGatewaySettings(remoteGatewayApps_);
+			}
+
+			// start state changer UDP listener thread
+			stateChangerThread_ = std::thread(
+			    [](GatewaySupervisor* s, unsigned int g) {
+				    GatewaySupervisor::StateChangerWorkLoop(s, g);
+			    },
+			    this,
+			    generation);
+		}
+		else
+		{
+			__COUT__ << "State changes over UDP are disabled." << __E__;
+			std::ofstream udpFile(GATEWAY_UDP_REMOTE_CONTROL_FILE);
+			udpFile << "disabled" << std::endl;
+		}
+	}  // end setting up thread for UDP drive of state machine
+
+	// setting up checking of App Status
+	{
+		bool checkAppStatus = false;
+		try
+		{
+			checkAppStatus = CorePropertySupervisorBase::getSupervisorTableNode()
+			                     .getNode("EnableApplicationStatusMonitoring")
+			                     .getValue<bool>();
+		}
+		catch(...)
+		{
+			;
+		}  // ignore errors
+
+		if(checkAppStatus)
+		{
+			__COUT__ << "Enabling App Status checking..." << __E__;
+
+			//make one thread for rapid status checking
+			// and one for disconnected status checking (with long timeouts)
+			appStatusThread_ = std::thread(
+			    [](GatewaySupervisor* s, unsigned int g) {
+				    GatewaySupervisor::AppStatusWorkLoop(s, g);
+			    },
+			    this,
+			    generation);
+
+			appStatusDisconnectedThread_ = std::thread(
+			    [](GatewaySupervisor* s, unsigned int g) {
+				    GatewaySupervisor::AppStatusWorkLoop(s, g, true /* doDisconnected */);
+			    },
+			    this,
+			    generation);
+		}
+		else
+		{
+			__COUT__ << "App Status checking is disabled." << __E__;
+
+			// set all app status to "Not Monitored" so that FSM changes ignore missing app status
+			for(const auto& it : allSupervisorInfo_.getAllSupervisorInfo())
+			{
+				auto appInfo = it.second;
+				allSupervisorInfo_.setSupervisorStatus(
+				    appInfo,
+				    SupervisorInfo::APP_STATUS_NOT_MONITORED,
+				    0 /* progressInteger */,
+				    "" /* detail */);
+			}
+		}
+
+	}  // end checking of Application Status
+}  // end startBackgroundWorkLoops()
+
+//==============================================================================
+/// stopBackgroundWorkLoops
+///	Tells the UDP state changer and app status threads to exit (they check the generation
+///	at every loop pass: the UDP loop at least every 2 s, the status loops every pass of
+///	~0.5 s or longer when status requests are slow) and joins them, so the UDP port is
+///	released before a new listener binds it.
+void GatewaySupervisor::stopBackgroundWorkLoops(void)
+{
+	++backgroundWorkLoopGeneration_;
+	__COUT__ << "Stopping background work loops (now generation "
+	         << backgroundWorkLoopGeneration_ << ")..." << __E__;
+	for(std::thread* th :
+	    {&stateChangerThread_, &appStatusThread_, &appStatusDisconnectedThread_})
+	{
+		if(!th->joinable())
+			continue;
+		if(th->get_id() == std::this_thread::get_id())
+			th->detach();  // cannot join self; it exits at its next loop pass
+		else
+			th->join();
+	}
+	__COUT__ << "Background work loops stopped." << __E__;
+}  // end stopBackgroundWorkLoops()
+
+//==============================================================================
+/// startWaitForAllAppsToAnswer
+///	Called at construction (full launch) and at the Startup transition, the two moments
+///	when the other contexts are (re)launched. Starts a thread that asks every app
+///	"are you ready?" and asks again every 2 seconds, with no time limit, until all have
+///	answered (see AppsAnswerWaitWorkLoop()).
+///
+///	The state machine itself is at Initial during the wait; only what is shown changes:
+///	while waiting, the Gateway status and the state machine status requests give
+///	"Starting Up" (see isHoldingBackInitialStatus()), and commands other than
+///	Halt/Abort/Shutdown are refused with the names of the apps that have not answered.
+///	Cancelling the transition from the state machine page ends the wait by hand.
+void GatewaySupervisor::startWaitForAllAppsToAnswer(void)
+{
+	stopWaitForAllAppsToAnswer();  //one wait at a time
+
+	std::lock_guard<std::mutex> lock(appsAnswerWaitControlMutex_);
+	{
+		std::lock_guard<std::mutex> reportLock(appsAnswerWaitReportMutex_);
+		appsNotYetAnsweringReport_ = "Asking all apps 'are you ready?'...";
+	}
+	appsAnsweredPercent_          = 0;
+	waitingForAppsToAnswer_       = true;
+	const unsigned int generation = appsAnswerWaitGeneration_;
+	__COUT__ << "Starting the wait for all apps to answer 'are you ready?' (generation "
+	         << generation << ")..." << __E__;
+	appsAnswerWaitThread_ = std::thread(
+	    [](GatewaySupervisor* supervisor, unsigned int waitGeneration) {
+		    GatewaySupervisor::AppsAnswerWaitWorkLoop(supervisor, waitGeneration);
+	    },
+	    this,
+	    generation);
+}  // end startWaitForAllAppsToAnswer()
+
+//==============================================================================
+/// stopWaitForAllAppsToAnswer
+///	Ends the wait (the thread checks the generation before every question, so the join
+///	takes at most one reply timeout of 2 s). After this the shown status is the state again.
+///	Must be called before the list of apps is rebuilt, because the thread reads it.
+void GatewaySupervisor::stopWaitForAllAppsToAnswer(void)
+{
+	std::lock_guard<std::mutex> lock(appsAnswerWaitControlMutex_);
+	++appsAnswerWaitGeneration_;
+	if(appsAnswerWaitThread_.joinable())
+		appsAnswerWaitThread_.join();
+	waitingForAppsToAnswer_ = false;
+}  // end stopWaitForAllAppsToAnswer()
+
+//==============================================================================
+/// isHoldingBackInitialStatus
+///	Returns true while the state is Initial (and no transition is running) but not every
+///	app has answered "are you ready?" yet - then "Starting Up" is to be shown, not Initial.
+///	Optionally gives the percentage of apps that have answered (0 to 99) and the text
+///	naming the apps that have not.
+bool GatewaySupervisor::isHoldingBackInitialStatus(
+    std::string* appsAnsweredPercent /* = nullptr */,
+    std::string* appsAnswerWaitReport /* = nullptr */)
+{
+	if(!waitingForAppsToAnswer_ || theStateMachine_.isInTransition() ||
+	   theStateMachine_.getCurrentStateName() !=
+	       RunControlStateMachine::INITIAL_STATE_NAME)
+		return false;
+
+	if(appsAnsweredPercent)
+		*appsAnsweredPercent = std::to_string(appsAnsweredPercent_.load());
+	if(appsAnswerWaitReport)
+	{
+		std::lock_guard<std::mutex> reportLock(appsAnswerWaitReportMutex_);
+		*appsAnswerWaitReport = appsNotYetAnsweringReport_;
+	}
+	return true;
+}  // end isHoldingBackInitialStatus()
+
+//==============================================================================
+/// AppsAnswerWaitWorkLoop
+///	child thread
+///	Asks every app (except the Gateway) "are you ready?" with the SystemTransitionNotice
+///	'AreYouReady' (handled by CoreSupervisorBase::systemTransitionNotice, which only
+///	answers). An app that gives no answer (its process is not up yet, or it is still in
+///	its constructor) is asked again in the next pass, 2 seconds later. There is no time
+///	limit: the thread ends when all apps have answered, or at stopWaitForAllAppsToAnswer().
+void GatewaySupervisor::AppsAnswerWaitWorkLoop(GatewaySupervisor* theSupervisor,
+                                               const unsigned int generation)
+try
+{
+	auto stopped = [theSupervisor, generation]() {
+		return theSupervisor->appsAnswerWaitGeneration_ != generation;
+	};
+	auto sleepUnlessStopped = [&stopped](unsigned int seconds) {
+		for(unsigned int i = 0; i < seconds * 4 && !stopped(); ++i)
+			usleep(250000);
+	};
+
+	const unsigned int                 replyTimeoutSeconds  = 2;
+	const unsigned int                 askAgainWaitSeconds  = 2;
+	const time_t                       warningPeriodSeconds = 60;
+	const time_t                       waitStartTime        = time(0);
+	time_t                             lastWarningTime      = waitStartTime;
+	std::set<unsigned int /*app LID*/> answeredAppIds;
+
+	sleepUnlessStopped(askAgainWaitSeconds);  //the launch has just been commanded
+
+	while(!stopped())
+	{
+		unsigned int appCount = 0;
+		std::string  notAnsweringAppNames;
+
+		for(const auto& supervisorInfoPair :
+		    theSupervisor->allSupervisorInfo_.getAllSupervisorInfo())
+		{
+			const SupervisorInfo& supervisorInfo = supervisorInfoPair.second;
+			if(supervisorInfo.isGatewaySupervisor())
+				continue;  //skip self
+
+			++appCount;
+			if(answeredAppIds.find(supervisorInfo.getId()) != answeredAppIds.end())
+				continue;  //answered in an earlier pass
+
+			if(stopped())
+				return;
+
+			std::string readyAnswer;
+			try
+			{
+				SOAPParameters noticeParameters;
+				noticeParameters.addParameter("Notice", "AreYouReady");
+				noticeParameters.addParameter(
+				    "Transition", RunControlStateMachine::STARTUP_TRANSITION_NAME);
+				noticeParameters.addParameter("Result", "");
+
+				xoap::MessageReference reply = theSupervisor->sendWithSOAPReply(
+				    supervisorInfo.getDescriptor(),
+				    SOAPUtilities::makeSOAPMessageReference(
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
+				        noticeParameters),
+				    replyTimeoutSeconds);
+
+				SOAPParameters replyParameters;
+				replyParameters.addParameter("Ready");
+				replyParameters.addParameter("Reason");
+				SOAPUtilities::receive(reply, replyParameters);
+				readyAnswer = replyParameters.getValue("Ready");
+			}
+			catch(...)
+			{
+				readyAnswer = "";  //no answer
+			}
+
+			if(readyAnswer == "1" || readyAnswer == "0")  //any answer shows the app is up
+			{
+				answeredAppIds.insert(supervisorInfo.getId());
+				__COUT__ << "Supervisor '" << supervisorInfo.getName() << "' (LID "
+				         << supervisorInfo.getId() << " in context '"
+				         << supervisorInfo.getContextName()
+				         << "') answered 'are you ready?' after "
+				         << time(0) - waitStartTime << " seconds." << __E__;
+				continue;
+			}
+
+			if(notAnsweringAppNames.size())
+				notAnsweringAppNames += ", ";
+			notAnsweringAppNames += supervisorInfo.getName() + " (LID " +
+			                        std::to_string(supervisorInfo.getId()) + ")";
+		}  //end supervisor loop
+
+		if(stopped())
+			return;
+
+		if(answeredAppIds.size() >= appCount)
+		{
+			__COUT_INFO__ << "All " << appCount
+			              << " app(s) answered 'are you ready?' after "
+			              << time(0) - waitStartTime
+			              << " seconds - the system is started up." << __E__;
+			{
+				std::lock_guard<std::mutex> reportLock(
+				    theSupervisor->appsAnswerWaitReportMutex_);
+				theSupervisor->appsNotYetAnsweringReport_ = "";
+			}
+			theSupervisor->appsAnsweredPercent_    = 100;
+			theSupervisor->waitingForAppsToAnswer_ = false;
+			return;
+		}
+
+		//here, at least one app has not answered yet
+		const unsigned int notAnsweringCount = appCount - answeredAppIds.size();
+		const std::string  waitReport =
+		    "Waiting for " + std::to_string(notAnsweringCount) + " of " +
+		    std::to_string(appCount) + " apps to answer 'are you ready?' (" +
+		    std::to_string(time(0) - waitStartTime) +
+		    " seconds so far): " + notAnsweringAppNames;
+		{
+			std::lock_guard<std::mutex> reportLock(
+			    theSupervisor->appsAnswerWaitReportMutex_);
+			theSupervisor->appsNotYetAnsweringReport_ = waitReport;
+		}
+		const unsigned int answeredPercent = answeredAppIds.size() * 100 / appCount;
+		theSupervisor->appsAnsweredPercent_ =
+		    answeredPercent > 99 ? 99 : answeredPercent;  //100 is for done
+
+		if(time(0) - lastWarningTime >= warningPeriodSeconds)
+		{
+			lastWarningTime = time(0);
+			__COUT_WARN__ << waitReport << ". The Gateway keeps asking every "
+			              << askAgainWaitSeconds << " seconds and shows '"
+			              << GatewaySupervisor::APPS_STARTING_UP_STATUS
+			              << "' until all apps have answered. Check the logs of the apps "
+			                 "named here; Shutdown is accepted while waiting."
+			              << __E__;
+		}
+		else
+			__COUT__ << waitReport << __E__;
+
+		sleepUnlessStopped(askAgainWaitSeconds);
+	}  //end ask loop
+}  // end AppsAnswerWaitWorkLoop()
+catch(...)
+{
+	//never leave the status held back because of an unexpected error
+	__COUT_ERR__ << "Unexpected exception while waiting for all apps to answer 'are you "
+	                "ready?' - the wait is ended."
+	             << __E__;
+	theSupervisor->waitingForAppsToAnswer_ = false;
+}  // end AppsAnswerWaitWorkLoop() catch
+
+//==============================================================================
 /// AppStatusWorkLoop
 ///	child thread
 void GatewaySupervisor::AppStatusWorkLoop(GatewaySupervisor* theSupervisor,
+                                          const unsigned int generation,
                                           const bool         doDisconnected /* = false */)
 try
 {
-	sleep(5);  // wait for apps to get started
+	// stopBackgroundWorkLoops() changes the generation: exit at the next check
+	auto stopped = [theSupervisor, generation]() {
+		return theSupervisor->backgroundWorkLoopGeneration_ != generation;
+	};
+	auto sleepUnlessStopped = [&stopped](unsigned int seconds) {
+		for(unsigned int i = 0; i < seconds * 4 && !stopped(); ++i)
+			usleep(250000);
+	};
+
+	sleepUnlessStopped(5);  // wait for apps to get started
 
 	bool   firstError = true;
 	size_t loopCount  = -1;  //first time through loop will be 0
@@ -533,10 +833,11 @@ try
 	const std::string otsdaq_var_dir  = CorePropertySupervisorBase::OTSDAQ_VAR_DIR;
 
 	if(doDisconnected)
-		sleep(5);  // stagger the two loops a bit
+		sleepUnlessStopped(5);  // stagger the two loops a bit
 	__COUTV__(doDisconnected);
 
-	std::chrono::_V2::system_clock::time_point lastStatus =
+	std::chrono::high_resolution_clock::time_point
+	    lastStatus =  // not _V2:: (libstdc++-internal name)
 	    std::chrono::high_resolution_clock::now();
 	time_t lastSlowStatusWarnTime =
 	    time(0);  // suppress during startup while remote gateways are coming up
@@ -549,6 +850,12 @@ try
 
 	while(1)
 	{
+		if(stopped())
+		{
+			__COUT__ << "App status work loop (doDisconnected = " << doDisconnected
+			         << ", generation " << generation << ") exiting." << __E__;
+			return;
+		}
 		bool oneStatusReqHasFailed = false;
 
 		++loopCount;
@@ -688,10 +995,10 @@ try
 			std::vector<SupervisorInfo::SubappInfo> subapps;
 			int                                     progressInteger;
 
-			int64_t availableLogSpaceKB = 0, availableDataSpaceKB = 0,
-			        availableVarSpaceKB = 0;
-			auto               appInfo  = it.second;
-			const std::string& appName  = appInfo.getName();
+			int64_t            availableLogSpaceKB = 0, availableDataSpaceKB = 0,
+			                   availableVarSpaceKB = 0;
+			auto               appInfo             = it.second;
+			const std::string& appName             = appInfo.getName();
 
 			bool isDisconnected =
 			    appLastStatusGood.find(appName) != appLastStatusGood.end() &&
@@ -775,6 +1082,11 @@ try
 								progress =
 								    theSupervisor->theProgressBar_.readPercentageString();
 							}
+							else if(theSupervisor->isHoldingBackInitialStatus(&progress))
+							{
+								//state is Initial, but not all apps have answered "are you ready?" yet
+								status = GatewaySupervisor::APPS_STARTING_UP_STATUS;
+							}
 							else
 							{
 								status =
@@ -815,6 +1127,14 @@ try
 							                     StringMacros::getTimeDurationString(
 							                         theSupervisor->theStateMachine_
 							                             .getTimeInState()))));
+							{
+								//while "Starting Up" is shown in place of Initial, name the apps that have not answered
+								std::string appsAnswerWaitReport;
+								if(theSupervisor->isHoldingBackInitialStatus(
+								       nullptr /*appsAnsweredPercent*/,
+								       &appsAnswerWaitReport))
+									detail = appsAnswerWaitReport;
+							}
 							// make sure broadcast message status is not being updated
 							std::lock_guard<std::mutex> lock(
 							    theSupervisor->broadcastCommandStatusUpdateMutex_);
@@ -1005,8 +1325,11 @@ try
 							try
 							{
 								// Restoring active backbone/context group, note: not using Gateway instance's member CorePropertySupervisorBase::theConfigurationManager_
+								//	Do not throw on group load errors: the icons only need the Context group, and a problem
+								//	in another active group (e.g. an Iterate group missing a newly added member table) must not
+								//	block the remote gateway list. If the Context itself failed to load, the icon table get below throws.
 								cfgMgr.restoreActiveTableGroups(
-								    true /*throwErrors*/,
+								    false /*throwErrors*/,
 								    "" /*pathToActiveGroupsFile*/,
 								    ConfigurationManager::LoadGroupType::
 								        ONLY_BACKBONE_OR_CONTEXT_TYPES /*onlyLoadIfBackboneOrContext*/
@@ -1346,7 +1669,7 @@ try
 								remoteApps.erase(remoteApps.begin() + r);
 								--r;
 							}  //end removal of stale remote app with blank status
-						}      //end clean up stale remoteGatewayApps with blank status
+						}  //end clean up stale remoteGatewayApps with blank status
 						remoteAppsExist = remoteApps.size();
 
 						if(remoteAppsExist &&
@@ -1941,8 +2264,8 @@ try
 										}
 								}
 							}  //end remote app icon request handling
-						}      //end remote app icon request loop
-					}          //end remote desktop icon gathering
+						}  //end remote app icon request loop
+					}  //end remote desktop icon gathering
 
 					//for each remote gateway, copy info to Gateway supervisor remote gateway structure
 					if(gettingRemoteStatus)
@@ -2519,7 +2842,7 @@ try
 						__COUT_WARN__ << "Failed to send getStatus SOAP Message - will "
 						                 "suppress repeat errors: "
 						              << e.what() << __E__;
-					}     // else quiet repeat error messages
+					}  // else quiet repeat error messages
 					else  //check if should throw state machine error
 					{
 						bool shouldTriggerError = false;
@@ -2529,7 +2852,16 @@ try
 
 							std::string currentState =
 							    theSupervisor->theStateMachine_.getCurrentStateName();
-							if(currentState !=
+							// Shutdown/Startup stop and start the non-gateway contexts on
+							// purpose: their apps going silent then is not a crash
+							bool contextsCyclingByFSM =
+							    theSupervisor->theStateMachine_.isInTransition() &&
+							    (theSupervisor->stateMachineLastCommandInput_ ==
+							         RunControlStateMachine::SHUTDOWN_TRANSITION_NAME ||
+							     theSupervisor->stateMachineLastCommandInput_ ==
+							         RunControlStateMachine::STARTUP_TRANSITION_NAME);
+							if(!contextsCyclingByFSM &&
+							   currentState !=
 							       RunControlStateMachine::FAILED_STATE_NAME &&
 							   (currentState !=
 							        RunControlStateMachine::HALTED_STATE_NAME ||
@@ -2584,7 +2916,7 @@ try
 							}
 							catch(...)
 							{
-							}       //ignore any errors
+							}  //ignore any errors
 							break;  //only send one Error, then restart status loop
 						}
 					}
@@ -2638,7 +2970,7 @@ try
 						              << appName << "' [LID=" << appInfo.getId()
 						              << "] in Context '" << appInfo.getContextName()
 						              << "' [URL=" << appInfo.getURL() << "]." << __E__;
-					}     // else quiet repeat error messages
+					}  // else quiet repeat error messages
 					else  //check if should throw state machine error
 					{
 						bool shouldTriggerError2 = false;
@@ -2648,10 +2980,19 @@ try
 
 							std::string currentState =
 							    theSupervisor->theStateMachine_.getCurrentStateName();
-							if(currentState !=
+							bool contextsCyclingByFSM =  // see the SOAP-error case above
+							    theSupervisor->theStateMachine_.isInTransition() &&
+							    (theSupervisor->stateMachineLastCommandInput_ ==
+							         RunControlStateMachine::SHUTDOWN_TRANSITION_NAME ||
+							     theSupervisor->stateMachineLastCommandInput_ ==
+							         RunControlStateMachine::STARTUP_TRANSITION_NAME);
+							if(!contextsCyclingByFSM &&
+							   currentState !=
 							       RunControlStateMachine::FAILED_STATE_NAME &&
 							   currentState !=
 							       RunControlStateMachine::HALTED_STATE_NAME &&
+							   currentState !=
+							       RunControlStateMachine::SHUTDOWN_STATE_NAME &&
 							   currentState != RunControlStateMachine::INITIAL_STATE_NAME)
 							{
 								__SS__
@@ -2681,7 +3022,7 @@ try
 							}
 							catch(...)
 							{
-							}       //ignore any errors
+							}  //ignore any errors
 							break;  //only send one Error, then restart status loop
 						}
 					}
@@ -2829,7 +3170,7 @@ try
 			const time_t minLookbackSecs[4] = {300, 300, 300, 60};  //5,5,5,1 min
 			const int    windowSecs[4]      = {3600, 1800, 900, 450};
 			const int    silenceSecs[4]     = {
-                30 * 60, 15 * 60, 15 * 30, 15 * 15};  //30, 15, 7.5, 3.75 minutes
+			    30 * 60, 15 * 60, 15 * 30, 15 * 15};  //30, 15, 7.5, 3.75 minutes
 			const char* const windowLabels[4] = {
 			    "last hour", "last half-hour", "last quarter-hour", "last few minutes"};
 
@@ -2851,10 +3192,10 @@ try
 			                             info.getVarUsageRateLastQuarterHourKBps(),
 			                             info.getVarUsageRateNowKBps()};
 			const time_t logSpans[4]  = {
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[0]),
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[1]),
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[2]),
-                info.getLogSpaceSampleAgeSeconds(slotForWindow[3])};
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[0]),
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[1]),
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[2]),
+			    info.getLogSpaceSampleAgeSeconds(slotForWindow[3])};
 			const time_t dataSpans[4] = {
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[0]),
 			    info.getDataSpaceSampleAgeSeconds(slotForWindow[1]),
@@ -2871,8 +3212,8 @@ try
 			                               const std::string& diskPath,
 			                               int64_t            availableSpaceKB,
 			                               int64_t            availableSpaceKB_MIN,
-			                               const float(&rates)[4],
-			                               const time_t(&spans)[4],
+			                               const float (&rates)[4],
+			                               const time_t (&spans)[4],
 			                               std::map<std::string, time_t>& alertMap,
 			                               std::map<std::string, time_t>& firstTripMap) {
 				const std::string& ctx = appInfo.getContextName();
@@ -2957,7 +3298,7 @@ try
 				firstTripDataObserved_map.erase(appInfo.getContextName());
 
 			//same for /var: skip when it is the same physical disk as log or data
-			auto sameRates = [](const float(&a)[4], const float(&b)[4]) {
+			auto sameRates = [](const float (&a)[4], const float (&b)[4]) {
 				return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
 			};
 			bool varIsSameAsLogOrData = (availableVarSpaceKB == availableLogSpaceKB &&
@@ -3541,7 +3882,7 @@ try
 				__COUTVS__(TLVL_RemoteStatusParams, value);
 				remoteGatewayApp.appInfo.id = atoi(value.c_str());
 
-			}     //end found Remote Gateway status
+			}  //end found Remote Gateway status
 			else  //found remote subapp
 			{
 				//get remote subapp class name
@@ -3787,7 +4128,8 @@ void GatewaySupervisor::applyContextCommonTables(
 //==============================================================================
 /// StateChangerWorkLoop
 ///	child thread
-void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
+void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
+                                             const unsigned int generation)
 {
 	ConfigurationTree configLinkNode =
 	    theSupervisor->CorePropertySupervisorBase::getSupervisorTableNode();
@@ -3825,6 +4167,12 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 		return;
 	}
 
+	{
+		std::ofstream udpFile(GATEWAY_UDP_REMOTE_CONTROL_FILE);
+		udpFile << ipAddressForStateChangesOverUDP << " " << portForStateChangesOverUDP
+		        << " " << (enableStateChanges ? 1 : 0) << std::endl;
+	}
+
 	std::map<unsigned int /* lid */, SupervisorInfo>
 	    localAllSupervisorInfo;  //only use in this workloop thread, stable copy of app status
 	std::size_t              commaPosition;
@@ -3846,6 +4194,14 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 
 	while(1)
 	{
+		if(theSupervisor->backgroundWorkLoopGeneration_ != generation)
+		{
+			__COUT__ << "UDP State Changer (generation " << generation
+			         << ") exiting; releasing " << ipAddressForStateChangesOverUDP << ":"
+			         << portForStateChangesOverUDP << __E__;
+			return;  // the socket closes as it goes out of scope
+		}
+
 		// workloop procedure
 		//	if SOAPUtilities::receive a UDP command
 		//		execute command
@@ -3907,6 +4263,13 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 					    << "loginVerify"
 					    << "\n"
 					    << "GetRemoteDesktopIcons"
+					    << "\n"
+					    << "Iterator,<command>[,<parameter>] - command: iteratePlay "
+					       "(parameter: plan name), iteratePlayGenerated (parameter: "
+					       "<fsm>;<alias>;<seconds per run>;<runs>;<keepConfiguration "
+					       "0|1>;<log "
+					       "entry>, ';' for ','), iteratePause, iterateHalt, "
+					       "getIterationPlanStatus; replies with the Iterator's XML"
 					    << "\n"
 					    << "GetAliasGlobalFields,<configAlias>"
 					    << "\n"
@@ -4742,6 +5105,68 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 					sock.acknowledge(response, false /* verbose */);
 					continue;
 				}
+				if(buffer.find("Iterator,") == 0)
+				{
+					// The Iterator commands of the browser's Iterate window, over UDP:
+					// Iterator,<command>[,<parameter>]. A generated plan's CSV parameters
+					// are sent with ';' (commas separate the UDP fields).
+					std::string rest = buffer.substr(std::string("Iterator,").size());
+					while(rest.size() && (rest.back() == '\n' || rest.back() == '\r'))
+						rest.pop_back();
+					size_t      comma = rest.find(',');
+					std::string iterCommand =
+					    comma == std::string::npos ? rest : rest.substr(0, comma);
+					std::string iterParameter =
+					    comma == std::string::npos ? "" : rest.substr(comma + 1);
+					if(iterCommand == "iteratePlayGenerated")
+						std::replace(
+						    iterParameter.begin(), iterParameter.end(), ';', ',');
+
+					HttpXmlDocument xmlOut;
+					try
+					{
+						if(iterCommand != "iteratePlay" &&
+						   iterCommand != "iteratePlayGenerated" &&
+						   iterCommand != "iteratePause" &&
+						   iterCommand != "iterateHalt" &&
+						   iterCommand != "getIterationPlanStatus")
+						{
+							__SS__
+							    << "Unknown Iterator command '" << iterCommand
+							    << "' (iteratePlay, iteratePlayGenerated, iteratePause, "
+							       "iterateHalt, getIterationPlanStatus)."
+							    << __E__;
+							__SS_THROW__;
+						}
+						// same rule as the browser path: the Iterator may not take over a
+						// state machine another window is driving (the UDP state changer
+						// itself counts as a remote controller, like the Iterator)
+						const std::string& owner =
+						    theSupervisor->activeStateMachineWindowName_;
+						if(iterCommand != "getIterationPlanStatus" && owner != "" &&
+						   owner != "iterator" && owner != "statechanger")
+						{
+							__SS__ << "The state machine is being driven from window '"
+							       << owner << "'; the Iterator can not take control."
+							       << __E__;
+							__SS_THROW__;
+						}
+						__COUT__ << "Remote Iterator command '" << iterCommand
+						         << "' parameter '" << iterParameter << "'" << __E__;
+						theSupervisor->theIterator_.handleCommandRequest(
+						    xmlOut, iterCommand, iterParameter);
+					}
+					catch(const std::runtime_error& e)
+					{
+						xmlOut.addTextElementToData("Error", e.what());
+					}
+					std::stringstream out;
+					xmlOut.outputXmlDocument((std::ostringstream*)&out,
+					                         false /*dispStdOut*/,
+					                         false /*allowWhiteSpace*/);
+					sock.acknowledge(out.str(), false /* verbose */);
+					continue;
+				}
 				if(buffer.find("ResetConsoleCounts") == 0)
 				{
 					__COUT__ << "Remote request to reset Console Counts..." << __E__;
@@ -5414,7 +5839,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor)
 					}
 					sock.acknowledge(std::to_string(maxIteration), false /* verbose */);
 					continue;
-				}                             //end GetMinEventGenStartIteration
+				}  //end GetMinEventGenStartIteration
 				else if(!enableStateChanges)  //else it is an FSM Command!
 				{
 					__COUT_WARN__ << "Skipping potential FSM Command because "
@@ -5716,8 +6141,7 @@ void GatewaySupervisor::Default(xgi::Input* /*in*/, xgi::Output* out)
 	*out << "<!DOCTYPE HTML><html lang='en'><head><title>ots</title>"
 	     << GatewaySupervisor::getIconHeaderString() <<
 	    // end show ots icon
-	    "</head>"
-	     << "<frameset col='100%' row='100%'>"
+	    "</head>" << "<frameset col='100%' row='100%'>"
 	     << "<frame src='/WebPath/html/Desktop.html?urn="
 	     << this->getApplicationDescriptor()->getLocalId()
 	     << "&securityType=" << securityType_ << "'></frameset></html>";
@@ -6124,6 +6548,35 @@ try
 	}
 
 	/////////////////
+	// After a launch or a Startup, until every app has answered "are you ready?" only the
+	//	commands that stop the system are accepted (the apps that have not answered could not
+	//	take part in the transition).
+	if(waitingForAppsToAnswer_ &&
+	   command != RunControlStateMachine::HALT_TRANSITION_NAME &&
+	   command != RunControlStateMachine::ABORT_TRANSITION_NAME &&
+	   command != RunControlStateMachine::SHUTDOWN_TRANSITION_NAME &&
+	   command !=
+	       RunControlStateMachine::
+	           STARTUP_TRANSITION_NAME &&  //relaunches the apps and starts the wait again
+	   command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
+	   command != RunControlStateMachine::FAIL_TRANSITION_NAME)
+	{
+		std::string appsAnswerWaitReport;
+		{
+			std::lock_guard<std::mutex> reportLock(appsAnswerWaitReportMutex_);
+			appsAnswerWaitReport = appsNotYetAnsweringReport_;
+		}
+		__SS__ << "Error - Can not accept '" << command
+		       << "' yet because the system is still starting up. "
+		       << appsAnswerWaitReport << ". '" << command
+		       << "' is accepted once all apps have answered (the Gateway asks every 2 "
+		          "seconds). Halt, Abort and Shutdown are accepted while waiting, and "
+		          "cancelling the transition from the state machine page ends the wait."
+		       << __E__;
+		__SS_THROW__;
+	}
+
+	/////////////////
 	// Validate FSM name (do here because remote commands bypass stateMachineXgiHandler)
 	//	if fsm name != active fsm name
 	//		only allow, if current state is halted, init, or configured
@@ -6168,6 +6621,20 @@ try
 		}
 	}
 	//FSM name validated
+
+	/////////////////
+	// Tell every supervisor "get ready for <transition> - are you ready?"
+	//	(done before the log entry and run number handling, so that a refusal has no side effects)
+	//	Not done for Error/Fail, or when a transition is already in progress
+	//	(then the supervisors were already told).
+	getReadyNoticeAwaitingLaunch_ = false;
+	if(command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
+	   command != RunControlStateMachine::FAIL_TRANSITION_NAME &&
+	   !theStateMachine_.isInTransition())
+	{
+		sendGetReadyForTransition(command);  //throws if a supervisor stays not ready
+		getReadyNoticeAwaitingLaunch_ = true;
+	}
 
 	stateMachineTransitionUsername_ =
 	    username;  // set the username for this transition attempt (used for logging and logbook entry)
@@ -6442,20 +6909,9 @@ try
 		__COUT__ << "Configure --> Name: ConfigurationAlias Value: " << configurationAlias
 		         << __E__;
 
-		// save last used config alias
-		std::string fn = ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/" +
-		                 FSM_LAST_GROUP_ALIAS_FILE_START + fsmName + "." +
-		                 FSM_USERS_PREFERENCES_FILETYPE;
-
-		__COUT__ << "Save FSM preferences: " << fn << __E__;
-		FILE* fp = fopen(fn.c_str(), "w");
-		if(!fp)
-		{
-			__SS__ << ("Could not open file: " + fn) << __E__;
-			__SS_THROW__;
-		}
-		fprintf(fp, "FSM_last_configuration_alias %s", configurationAlias.c_str());
-		fclose(fp);
+		// save last used config alias (this is also the system-wide selected config alias
+		//	shown to all users for this run type)
+		setSelectedConfigAlias(fsmName, configurationAlias);
 
 		activeStateMachineName_       = fsmName;
 		activeStateMachineWindowName_ = fsmWindowName;
@@ -6617,7 +7073,19 @@ try
 	xoap::MessageReference message =
 	    SOAPUtilities::makeSOAPMessageReference(command, parameters);
 	// Maybe we return an acknowledgment that the message has been received and processed
-	xoap::MessageReference reply = stateMachineXoapHandler(message);
+	//	Note: once launched, stateMachineThread() sends the "stand down" notice
+	const bool getReadyNoticeWasSent = getReadyNoticeAwaitingLaunch_;
+	getReadyNoticeAwaitingLaunch_    = false;
+	try
+	{
+		stateMachineXoapHandler(message);
+	}
+	catch(...)
+	{
+		if(getReadyNoticeWasSent)
+			sendStandDownForTransition(command, false /*transitionCompleted*/);
+		throw;
+	}
 	// stateMachineWorkLoopManager_.removeProcessedRequests();
 	// stateMachineWorkLoopManager_.processRequest(message);
 
@@ -6649,6 +7117,12 @@ catch(...)
 
 	__COUT_ERR__ << "\n" << ss.str();
 
+	if(getReadyNoticeAwaitingLaunch_)  //supervisors were told to get ready, but the transition was never launched
+	{
+		getReadyNoticeAwaitingLaunch_ = false;
+		sendStandDownForTransition(command, false /*transitionCompleted*/);
+	}
+
 	if(xmldoc)
 		xmldoc->addTextElementToData("state_transition_attempted",
 		                             "0");  // indicate to GUI transition NOT attempted
@@ -6662,6 +7136,247 @@ catch(...)
 
 	return ss.str();
 }  // end attemptStateMachineTransition() error handling
+
+//==============================================================================
+/// sendGetReadyForTransition
+///	Before a transition, tell every supervisor "get ready for <transition> - are you ready?"
+///
+///	If a supervisor answers not ready, or gives no answer (silence is treated as "not yet",
+///	e.g., it is busy with a request like a running macro), ask again about once per second
+///	(up to 8 seconds total), then tell the supervisors to stand down and throw an exception
+///	for the user.
+///
+///	Halt, Abort and Shutdown are never refused (the system must always be able to stop):
+///	after the same wait, the transition goes ahead for all supervisors, and when the others
+///	are done the exception is thrown, so the Gateway state machine goes to Failed
+///	(see throwIfSupervisorsWereNotReadyForTransition()).
+void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionName)
+{
+	const bool transitionIsNeverRefused =
+	    transitionName == RunControlStateMachine::HALT_TRANSITION_NAME ||
+	    transitionName == RunControlStateMachine::ABORT_TRANSITION_NAME ||
+	    transitionName == RunControlStateMachine::SHUTDOWN_TRANSITION_NAME;
+	//Startup (re)launches the non-gateway contexts, and after a Shutdown their processes are gone,
+	//	so at Startup a supervisor that gives no answer is not running and must not block the transition.
+	//	A supervisor that answers "not ready" (e.g., Startup from Initial during a running macro) still does.
+	const bool noAnswerMeansNotRunning =
+	    transitionName == RunControlStateMachine::STARTUP_TRANSITION_NAME;
+	unsigned int notRunningCount              = 0;
+	supervisorsNotReadyForTransitionReport_   = "";
+	const unsigned int replyTimeoutSeconds    = 2;
+	const time_t       maxNotReadyWaitSeconds = 8;
+	const time_t       getReadyStartTime      = time(0);
+	unsigned int       readyCount             = 0;
+
+	__COUT__ << "Sending 'get ready' for transition '" << transitionName
+	         << "' to all supervisors..." << __E__;
+
+	for(const auto& supervisorInfoPair : allSupervisorInfo_.getAllSupervisorInfo())
+	{
+		const SupervisorInfo& supervisorInfo = supervisorInfoPair.second;
+		if(supervisorInfo.isGatewaySupervisor())
+			continue;  //skip self
+
+		while(true)  //ask until ready or out of time
+		{
+			const time_t askStartTime = time(0);
+			std::string  readyAnswer, notReadyReason;
+			try
+			{
+				SOAPParameters noticeParameters;
+				noticeParameters.addParameter("Notice", "GetReady");
+				noticeParameters.addParameter("Transition", transitionName);
+				noticeParameters.addParameter("Result", "");
+
+				xoap::MessageReference reply = SOAPMessenger::sendWithSOAPReply(
+				    supervisorInfo.getDescriptor(),
+				    SOAPUtilities::makeSOAPMessageReference(
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
+				        noticeParameters),
+				    replyTimeoutSeconds);
+
+				SOAPParameters replyParameters;
+				replyParameters.addParameter("Ready");
+				replyParameters.addParameter("Reason");
+				SOAPUtilities::receive(reply, replyParameters);
+				readyAnswer    = replyParameters.getValue("Ready");
+				notReadyReason = replyParameters.getValue("Reason");
+			}
+			catch(...)
+			{
+				readyAnswer = "";  //no answer
+			}
+
+			if(readyAnswer == "1")
+			{
+				++readyCount;
+				break;
+			}
+
+			//here, supervisor reported not ready, or gave no answer (treated as "not yet")
+			const bool gaveNoAnswer = readyAnswer != "0";
+
+			if(gaveNoAnswer && noAnswerMeansNotRunning)
+			{
+				__COUT__ << "Supervisor '" << supervisorInfo.getName() << "' (LID "
+				         << supervisorInfo.getId()
+				         << ") did not answer 'get ready' for transition '"
+				         << transitionName
+				         << "' - taking it as not running (e.g., after a Shutdown); "
+				            "the transition launches it."
+				         << __E__;
+				++notRunningCount;
+				break;  //on to the next supervisor
+			}
+
+			const time_t notReadyWaitSeconds = time(0) - getReadyStartTime;
+
+			if(notReadyWaitSeconds >= maxNotReadyWaitSeconds)
+			{
+				if(!transitionIsNeverRefused)
+					sendStandDownForTransition(transitionName,
+					                           false /*transitionCompleted*/);
+
+				__SS__ << "Transition '" << transitionName << "' "
+				       << (transitionIsNeverRefused
+				               ? "was done for the other supervisors without waiting "
+				                 "longer for '"
+				               : "could not start due to '")
+				       << supervisorInfo.getName() << "' (LID " << supervisorInfo.getId()
+				       << " in context '" << supervisorInfo.getContextName() << "') ";
+				if(gaveNoAnswer)
+					ss << "not answering whether it is ready (it may be busy with a "
+					      "request, for example a running macro, or its process may be "
+					      "gone). Check '"
+					   << supervisorInfo.getName()
+					   << "' logs to understand why it did not answer.";
+				else
+					ss << "reporting that it is not ready. Check '"
+					   << supervisorInfo.getName()
+					   << "' logs to understand why it is not ready.";
+				if(notReadyReason != "")
+					ss << " Here is the reason it gave: " << notReadyReason;
+				ss << __E__;
+				if(!transitionIsNeverRefused)
+					__SS_THROW__;
+
+				//here, the transition goes ahead; keep the text for the user for when the transition is done
+				__COUT_ERR__ << ss.str();
+				supervisorsNotReadyForTransitionReport_ += ss.str() + "\n";
+				break;  //on to the next supervisor (each one after this is asked once, since the wait time is used up)
+			}
+
+			__COUT__ << "Supervisor '" << supervisorInfo.getName() << "' "
+			         << (gaveNoAnswer ? "did not answer 'get ready'" : "is not ready")
+			         << " for transition '" << transitionName << "' (waited "
+			         << notReadyWaitSeconds << " of " << maxNotReadyWaitSeconds
+			         << " seconds). Reason: " << notReadyReason << __E__;
+
+			if(time(0) == askStartTime)  //ask again about once per second
+				sleep(1);
+		}  //end ask loop
+	}  //end supervisor loop
+
+	__COUT__ << "Done sending 'get ready' for transition '" << transitionName
+	         << "': " << readyCount << " supervisor(s) ready, " << notRunningCount
+	         << " not running." << __E__;
+}  // end sendGetReadyForTransition()
+
+//==============================================================================
+/// throwIfSupervisorsWereNotReadyForTransition
+///	Called by the Gateway's Halt/Abort/Shutdown transition after the broadcast to the
+///	supervisors is done. If the transition went ahead although some supervisors were
+///	not ready, throw now, so that the Gateway state machine goes to Failed with this error.
+void GatewaySupervisor::throwIfSupervisorsWereNotReadyForTransition(void)
+{
+	if(supervisorsNotReadyForTransitionReport_ == "")
+		return;
+
+	__SS__ << supervisorsNotReadyForTransitionReport_ << __E__;
+	supervisorsNotReadyForTransitionReport_ = "";
+	__SS_THROW__;
+}  // end throwIfSupervisorsWereNotReadyForTransition()
+
+//==============================================================================
+/// reportSupervisorsNotReadyForTransition
+///	Fallback, called when a transition is done: if the text was not already thrown by
+///	throwIfSupervisorsWereNotReadyForTransition() (e.g., the broadcast failed first with
+///	another error), give it to the users as a system message. Never throws.
+void GatewaySupervisor::reportSupervisorsNotReadyForTransition(void)
+{
+	try
+	{
+		if(supervisorsNotReadyForTransitionReport_ == "")
+			return;
+
+		const std::string report                = supervisorsNotReadyForTransitionReport_;
+		supervisorsNotReadyForTransitionReport_ = "";
+
+		__COUT_ERR__ << report << __E__;
+		GatewaySupervisor::addSystemMessage("*" /*toUserCSV*/, report);
+	}
+	catch(...)
+	{
+		__COUT_ERR__ << "Unexpected exception reporting supervisors that were not ready."
+		             << __E__;
+	}
+}  // end reportSupervisorsNotReadyForTransition()
+
+//==============================================================================
+/// sendStandDownForTransition
+///	After a transition (or a failed attempt), tell every supervisor
+///	"stand down - <transition> completed/failed." Never throws.
+void GatewaySupervisor::sendStandDownForTransition(const std::string& transitionName,
+                                                   bool               transitionCompleted)
+{
+	const unsigned int replyTimeoutSeconds = 2;
+	const std::string  transitionResult    = transitionCompleted ? "completed" : "failed";
+	unsigned int       noAnswerCount       = 0;
+
+	try
+	{
+		for(const auto& supervisorInfoPair : allSupervisorInfo_.getAllSupervisorInfo())
+		{
+			const SupervisorInfo& supervisorInfo = supervisorInfoPair.second;
+			if(supervisorInfo.isGatewaySupervisor())
+				continue;  //skip self
+
+			try
+			{
+				SOAPParameters noticeParameters;
+				noticeParameters.addParameter("Notice", "StandDown");
+				noticeParameters.addParameter("Transition", transitionName);
+				noticeParameters.addParameter("Result", transitionResult);
+
+				SOAPMessenger::sendWithSOAPReply(
+				    supervisorInfo.getDescriptor(),
+				    SOAPUtilities::makeSOAPMessageReference(
+				        "SystemTransitionNotice" /*handled by CoreSupervisorBase::systemTransitionNotice*/
+				        ,
+				        noticeParameters),
+				    replyTimeoutSeconds);
+			}
+			catch(...)
+			{
+				++noAnswerCount;
+				__COUT_WARN__ << "Supervisor '" << supervisorInfo.getName() << "' (LID "
+				              << supervisorInfo.getId()
+				              << ") did not answer 'stand down' for transition '"
+				              << transitionName << ".'" << __E__;
+			}
+		}
+	}
+	catch(...)
+	{
+		__COUT_ERR__ << "Unexpected exception sending 'stand down' for transition '"
+		             << transitionName << ".'" << __E__;
+	}
+
+	__COUT__ << "Sent 'stand down' - transition '" << transitionName << "' "
+	         << transitionResult << " - to all supervisors (" << noAnswerCount
+	         << " gave no answer)." << __E__;
+}  // end sendStandDownForTransition()
 
 //==============================================================================
 xoap::MessageReference GatewaySupervisor::stateMachineXoapHandler(
@@ -6683,13 +7398,14 @@ xoap::MessageReference GatewaySupervisor::stateMachineXoapHandler(
 /// state  machine.
 bool GatewaySupervisor::stateMachineThread(toolbox::task::WorkLoop* workLoop)
 {
-	bool holdingSemaphore = false;
+	bool        holdingSemaphore = false;
+	std::string command;
 	try
 	{
 		stateMachineSemaphore_.take();
 		holdingSemaphore = true;
 
-		std::string command =
+		command =
 		    SOAPUtilities::translate(stateMachineWorkLoopManager_.getMessage(workLoop))
 		        .getCommand();
 
@@ -6711,6 +7427,14 @@ bool GatewaySupervisor::stateMachineThread(toolbox::task::WorkLoop* workLoop)
 			       << "!' An error response '" << reply << "' was received." << __E__;
 			__COUT_ERR__ << ss.str();
 		}
+
+		// Tell every supervisor "stand down - <transition> completed/failed"
+		//	(no 'get ready' is sent for Error/Fail, so no 'stand down' either)
+		if(command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
+		   command != RunControlStateMachine::FAIL_TRANSITION_NAME)
+			sendStandDownForTransition(command,
+			                           reply == command + "Done" /*transitionCompleted*/);
+		reportSupervisorsNotReadyForTransition();
 	}
 	catch(...)
 	{
@@ -6720,6 +7444,11 @@ bool GatewaySupervisor::stateMachineThread(toolbox::task::WorkLoop* workLoop)
 		if(holdingSemaphore)
 			stateMachineSemaphore_.give();
 		stateMachineWorkLoopManager_.report(workLoop, "Fault", 100, true);
+
+		if(command != "" && command != RunControlStateMachine::ERROR_TRANSITION_NAME &&
+		   command != RunControlStateMachine::FAIL_TRANSITION_NAME)
+			sendStandDownForTransition(command, false /*transitionCompleted*/);
+		reportSupervisorsNotReadyForTransition();
 	}
 	return false;  // execute once and automatically remove the workloop so in
 	               // WorkLoopManager the try workLoop->remove(job_) could be commented
@@ -6813,7 +7542,7 @@ void GatewaySupervisor::statePaused(toolbox::fsm::FiniteStateMachine& /*fsm*/)
 			}
 			__SS_THROW__;
 		}  // End update pause time into run info db
-	}      // end update Run Info handling
+	}  // end update Run Info handling
 }  // end statePaused()
 
 //==============================================================================
@@ -6893,7 +7622,7 @@ void GatewaySupervisor::stateRunning(toolbox::fsm::FiniteStateMachine& /*fsm*/)
 			}
 			__SS_THROW__;
 		}  // End update pause time into run info db
-	}      // end update Run Info handling
+	}  // end update Run Info handling
 }  // end stateRunning()
 
 //==============================================================================
@@ -7105,7 +7834,7 @@ void GatewaySupervisor::inError(toolbox::fsm::FiniteStateMachine& /*fsm*/)
 			}
 			__SS_THROW__;
 		}  // End write run info into db
-	}      // end update Run Info handling
+	}  // end update Run Info handling
 
 }  // end inError()
 
@@ -7300,7 +8029,7 @@ try
 				__COUTV__(StringMacros::mapToString(overrideTables));
 			}
 		}  //end handle common override list
-	}      // end Assemble Subsystem Common Table List ----------------
+	}  // end Assemble Subsystem Common Table List ----------------
 
 	{  //do configuration dump handling
 		try
@@ -7622,7 +8351,7 @@ try
 				    configDumpCachingError_ = "Unknown config dump error";
 			    }
 		    });  // end config dump caching thread lambda
-	}            //end configuration dump handling
+	}  //end configuration dump handling
 
 	RunControlStateMachine::theProgressBar_.step();
 
@@ -7782,7 +8511,7 @@ try
 		//write local configuration dump file
 		std::string fullfilename = activeStateMachineSystemDumpOnConfigureFilename_ +
 		                           "_" + std::to_string(time(0)) + ".dump";
-		FILE* fp = fopen(fullfilename.c_str(), "w");
+		FILE*       fp           = fopen(fullfilename.c_str(), "w");
 		if(!fp)
 		{
 			__SS__ << "Configuration dump failed to file: " << fullfilename << __E__;
@@ -7907,6 +8636,23 @@ try
 		ConfigurationManager::saveGroupNameAndKey(
 		    std::make_pair(configurationAlias, TableGroupKey()),
 		    ConfigurationManager::CONFIGURED_OR_STARTED_CONFIG_ALIASES_FILE,
+		    true /* appendMode */,
+		    stateMachineTransitionUsername_);
+
+		// save run type (i.e., state machine name) with the last configured records
+		ConfigurationManager::saveGroupNameAndKey(
+		    std::make_pair(activeStateMachineName_, TableGroupKey()),
+		    ConfigurationManager::LAST_CONFIGURED_RUN_TYPE_FILE,
+		    false /* appendMode */,
+		    stateMachineTransitionUsername_);
+		ConfigurationManager::saveGroupNameAndKey(
+		    std::make_pair(activeStateMachineName_, TableGroupKey()),
+		    ConfigurationManager::CONFIGURED_RUN_TYPES_FILE,
+		    true /* appendMode */,
+		    stateMachineTransitionUsername_);
+		ConfigurationManager::saveGroupNameAndKey(
+		    std::make_pair(activeStateMachineName_, TableGroupKey()),
+		    ConfigurationManager::CONFIGURED_OR_STARTED_RUN_TYPES_FILE,
 		    true /* appendMode */,
 		    stateMachineTransitionUsername_);
 
@@ -8134,6 +8880,9 @@ try
 
 	broadcastMessage(theStateMachine_.getCurrentMessage());
 
+	//the others are halted; now fail if a supervisor was not ready for this transition
+	throwIfSupervisorsWereNotReadyForTransition();
+
 	if(doLogIntermediate)
 		makeSystemLogEntry("System halted.");
 
@@ -8248,9 +8997,23 @@ try
 		makeSystemLogEntry("System shutting down.");
 	RunControlStateMachine::theProgressBar_.step();
 
-	// kill all non-gateway contexts
+	// the apps are about to be killed: no more waiting for them to answer "are you ready?"
+	stopWaitForAllAppsToAnswer();
+
+	// kill all non-gateway contexts (use live hostnames, not the active Context table,
+	// so Shutdown still works after Contexts are added or removed since launch)
+	// Shutdown is often used to recover when something has dropped out, so a node that
+	// ignores the command (e.g., its ots launch script is gone) is only a warning
+	std::vector<std::string> shutdownIgnoredHostnames;
 	GatewaySupervisor::launchStartOTSCommand(
-	    "OTS_APP_SHUTDOWN", CorePropertySupervisorBase::theConfigurationManager_);
+	    "OTS_APP_SHUTDOWN", getLiveContextHostnames(), &shutdownIgnoredHostnames);
+	for(const auto& shutdownIgnoredHostname : shutdownIgnoredHostnames)
+		__COUT_WARN__
+		    << "The command 'OTS_APP_SHUTDOWN' looks to have been ignored by "
+		    << shutdownIgnoredHostname
+		    << ". Is the ots launch script still running on that node? Shutdown is "
+		       "continuing without it; any xdaq processes still running on "
+		    << shutdownIgnoredHostname << " were not killed by this Shutdown." << __E__;
 	RunControlStateMachine::theProgressBar_.step();
 
 	// important to give time for StartOTS script to recognize command (before user does
@@ -8262,6 +9025,10 @@ try
 	}
 
 	broadcastMessage(theStateMachine_.getCurrentMessage());
+
+	// Shutdown does not fail for a supervisor that was not ready or did not answer (it may
+	// be what dropped out); that is given to the users as a system message when done
+	// (see reportSupervisorsNotReadyForTransition())
 
 	if(doLogIntermediate)
 		makeSystemLogEntry("System shutdown complete.");
@@ -8339,18 +9106,99 @@ try
 		makeSystemLogEntry("System starting up.");
 	RunControlStateMachine::theProgressBar_.step();
 
-	// start all non-gateway contexts
-	GatewaySupervisor::launchStartOTSCommand(
-	    "OTS_APP_STARTUP", CorePropertySupervisorBase::theConfigurationManager_);
+	// Re-align the Gateway with the active Context group without a process restart:
+	//	stop the UDP state changer and app status threads, re-initialize the
+	//	configuration manager (done by launchStartOTSCommand, which also rewrites the
+	//	XDAQ context XML), then restart the threads from the reloaded GatewaySupervisorTable
+	//	and reload request permissions (supervisor properties) as part of the transition.
+	//
+	// Startup is the constructor moment for the list of apps: while the threads are
+	//	stopped, the list of apps (allSupervisorInfo_) is rebuilt from the active Context,
+	//	so contexts and apps added or removed since launch take hold here. That list and
+	//	the app set for transitions then stay fixed until the next Startup.
+	std::vector<std::string> hostnamesNewToContext;
+	stopWaitForAllAppsToAnswer();  // its thread reads the list of apps
+	stopBackgroundWorkLoops();
+	try
+	{
+		// hosts with a launch script running, as of the previous list of apps
+		const std::vector<std::string> previousHostnames = getLiveContextHostnames();
+
+		// start all non-gateway contexts
+		std::vector<std::string> ignoredHostnames;
+		GatewaySupervisor::launchStartOTSCommand(
+		    "OTS_APP_STARTUP",
+		    CorePropertySupervisorBase::theConfigurationManager_,
+		    &ignoredHostnames);
+
+		for(const auto& ignoredHostname : ignoredHostnames)
+		{
+			if(std::find(previousHostnames.begin(),
+			             previousHostnames.end(),
+			             ignoredHostname) != previousHostnames.end())
+			{
+				__SS__ << "The command 'OTS_APP_STARTUP' looks to have been ignored by "
+				       << ignoredHostname
+				       << ". Is the ots launch script still running on that node?"
+				       << " Try 'ots -a' on " << ignoredHostname
+				       << " to restart the action handler without restarting xdaq "
+				          "processes."
+				       << __E__;
+				__SS_THROW__;
+			}
+
+			// a host that is new to the active Context has no launch script yet
+			hostnamesNewToContext.push_back(ignoredHostname);
+			__COUT_WARN__
+			    << "Host '" << ignoredHostname
+			    << "' is new to the active Context and has no ots launch script "
+			       "running yet. The launch script on the Gateway host starts it by ssh "
+			       "(unless remote launch was disabled, e.g. 'ots -s'; then start ots "
+			       "on that host by hand)."
+			    << __E__;
+		}
+
+		{
+			// no request or state machine command may use the list of apps during the rebuild
+			std::lock_guard<std::mutex> lock(stateMachineAccessMutex_);
+			localAllSupervisorInfo_.clear();
+			allSupervisorInfo_.rebuildFromActiveContext(getApplicationContext());
+		}
+	}
+	catch(...)
+	{
+		startBackgroundWorkLoops();  // never leave the Gateway without its UDP/status loops
+		throw;
+	}
+	startBackgroundWorkLoops();
+	CorePropertySupervisorBase::reloadSupervisorProperties();
+
+	__COUT_INFO__
+	    << "List of apps rebuilt, Gateway UDP/app-status work loops restarted, and "
+	       "request permissions reloaded from the active Context group."
+	    << __E__;
 	RunControlStateMachine::theProgressBar_.step();
 
 	// important to give time for StartOTS script to recognize command and for apps to
 	// instantiate things (before user does Initialize)
-	for(int i = 0; i < 10; ++i)
+	//	(a host new to the Context needs longer: ssh, environment setup, then launch)
+	//	Only a short fixed wait is done here (for the launch scripts to take the command and
+	//	clear leftover processes). The wait for the apps themselves has no fixed length:
+	//	every app is asked "are you ready?" every 2 seconds until all have answered, and
+	//	until then "Starting Up" is shown in place of Initial (also after this transition
+	//	is done) and Initialize/Configure are refused.
+	const int startupWaitSeconds = 5;
+	for(int i = 0; i < startupWaitSeconds; ++i)
 	{
 		sleep(1);
 		RunControlStateMachine::theProgressBar_.step();
 	}
+	if(!hostnamesNewToContext.empty())
+		__COUT__ << hostnamesNewToContext.size()
+		         << " host(s) new to the Context are started by ssh and take longer to "
+		            "answer."
+		         << __E__;
+	startWaitForAllAppsToAnswer();
 
 	broadcastMessage(theStateMachine_.getCurrentMessage());
 
@@ -8504,10 +9352,10 @@ try
 
 	std::ostringstream dur_ss;
 	{
-		int dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-		              std::chrono::steady_clock::now() - activeStateMachineRunStartTime)
-		              .count() +
-		          activeStateMachineRunDuration_ms;
+		int dur   = std::chrono::duration_cast<std::chrono::milliseconds>(
+		                std::chrono::steady_clock::now() - activeStateMachineRunStartTime)
+		                .count() +
+		            activeStateMachineRunDuration_ms;
 		int dur_s = dur / 1000;
 		dur       = dur % 1000;
 		int dur_m = dur_s / 60;
@@ -8851,7 +9699,7 @@ try
 					if(parsedUrl.size() == 3)
 					{
 						Socket            gatewayRemoteSocket(parsedUrl[1],
-                                                   atoi(parsedUrl[2].c_str()));
+						                                      atoi(parsedUrl[2].c_str()));
 						TransceiverSocket tmpSocket(ipAddressForStateChangesOverUDP_);
 						tmpSocket.initialize();
 						std::string response =
@@ -9089,7 +9937,7 @@ try
 		std::string fullfilename = activeStateMachineSystemDumpOnRunFilename_ + "_" +
 		                           std::to_string(time(0)) + "_run" +
 		                           activeStateMachineRunNumber_ + ".dump";
-		FILE* fp = fopen(fullfilename.c_str(), "w");
+		FILE*       fp           = fopen(fullfilename.c_str(), "w");
 		if(!fp)
 		{
 			__SS__ << "Configuration dump failed to file: " << fullfilename << __E__;
@@ -9148,6 +9996,23 @@ try
 		ConfigurationManager::saveGroupNameAndKey(
 		    std::make_pair(activeStateMachineConfigurationAlias_, TableGroupKey()),
 		    ConfigurationManager::CONFIGURED_OR_STARTED_CONFIG_ALIASES_FILE,
+		    true /* appendMode */,
+		    stateMachineTransitionUsername_);
+
+		// save run type (i.e., state machine name) with the last started records
+		ConfigurationManager::saveGroupNameAndKey(
+		    std::make_pair(activeStateMachineName_, TableGroupKey()),
+		    ConfigurationManager::LAST_STARTED_RUN_TYPE_FILE,
+		    false /* appendMode */,
+		    stateMachineTransitionUsername_);
+		ConfigurationManager::saveGroupNameAndKey(
+		    std::make_pair(activeStateMachineName_, TableGroupKey()),
+		    ConfigurationManager::STARTED_RUN_TYPES_FILE,
+		    true /* appendMode */,
+		    stateMachineTransitionUsername_);
+		ConfigurationManager::saveGroupNameAndKey(
+		    std::make_pair(activeStateMachineName_, TableGroupKey()),
+		    ConfigurationManager::CONFIGURED_OR_STARTED_RUN_TYPES_FILE,
 		    true /* appendMode */,
 		    stateMachineTransitionUsername_);
 
@@ -9853,7 +10718,7 @@ try
 
 				if(command == RunControlStateMachine::ERROR_TRANSITION_NAME)
 					return true;  // do not throw exception and exit loop if informing all
-					              // apps about error
+				                  // apps about error
 				// else throw exception and go into Error
 				XCEPT_RAISE(toolbox::fsm::exception::Exception, ss.str());
 			}
@@ -10822,7 +11687,7 @@ void GatewaySupervisor::signalAndWaitForBroadcastThreads(unsigned int numberOfTh
 			}
 			usleep(100 * 1000 /*100ms*/);
 		}  //end handling of remaining threads
-	}      //end wait while loop
+	}  //end wait while loop
 }  // end signalAndWaitForBroadcastThreads()
 
 //==============================================================================
@@ -11615,7 +12480,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 				    theWebUsers_.getActiveSessionCountForUser(uid) -
 				    1;  // subtract 1 to remove just started session from count
 				char asStr[20];
-				sprintf(asStr, "%lu", asCnt);
+				sprintf(asStr, "%" PRIu64, asCnt);
 				xmldoc.addTextElementToData("user_active_session_count", asStr);
 			}
 
@@ -11688,7 +12553,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 				    theWebUsers_.getActiveSessionCountForUser(uid) -
 				    1;  // subtract 1 to remove just started session from count
 				char asStr[20];
-				sprintf(asStr, "%lu", asCnt);
+				sprintf(asStr, "%" PRIu64, asCnt);
 				xmldoc.addTextElementToData("user_active_session_count", asStr);
 			}
 
@@ -11908,7 +12773,7 @@ void GatewaySupervisor::forceSupervisorPropertyValues()
 	CorePropertySupervisorBase::addSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.RequireUserLockRequestTypes,
 	    "gatewayLaunchOTS | gatewayLaunchWiz | gatewayLaunchOTSInstance"
-	    " | commandRemoteSubsystem");
+	    " | commandRemoteSubsystem | setSubsystemLaunchRunType | setSelectedConfigAlias");
 
 	CorePropertySupervisorBase::addSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.CheckUserLockRequestTypes,
@@ -11967,7 +12832,9 @@ try
 	// getStateMachine
 	// getStateMachineLastLogEntry
 	// stateMachinePreferences
-	// subsystemLaunchRunType		-- system-wide Subsystem Launch run type (FSM name), shared by all users
+	// subsystemLaunchRunType		-- system-wide run type (FSM name) of the Subsystem Launch and State Machine pages, shared by all users
+	// setSubsystemLaunchRunType	-- change the system-wide run type (user with the lock only)
+	// setSelectedConfigAlias		-- change the system-wide selected config alias of a run type (user with the lock only)
 	// getStateMachineNames
 	// getCurrentState
 	// cancelStateMachineTransition
@@ -12056,7 +12923,8 @@ try
 		else if(requestType == "accountSettings")
 		{
 			std::string type = CgiDataUtilities::postData(
-			    cgiIn, "type");  // updateAccount, createAccount, deleteAccount
+			    cgiIn,
+			    "type");  // updateAccount, createAccount, deleteAccount, resetPassword
 			int type_int = -1;
 
 			if(type == "updateAccount")
@@ -12065,6 +12933,8 @@ try
 				type_int = theWebUsers_.MOD_TYPE_ADD;
 			else if(type == "deleteAccount")
 				type_int = theWebUsers_.MOD_TYPE_DELETE;
+			else if(type == "resetPassword")
+				type_int = theWebUsers_.MOD_TYPE_RESET_PASSWORD;
 
 			std::string username    = CgiDataUtilities::postData(cgiIn, "username");
 			std::string displayname = CgiDataUtilities::postData(cgiIn, "displayname");
@@ -12120,16 +12990,45 @@ try
 		}
 		else if(requestType == "subsystemLaunchRunType")
 		{
-			//system-wide run type (FSM name) for the Subsystem Launch page, shared by all users
-			std::string set = CgiDataUtilities::getData(cgiIn, "set");
-			if(set == "1")
-			{
-				std::string runType = CgiDataUtilities::getData(cgiIn, "runType");
-				__SUP_COUTV__(runType);
-				setSubsystemLaunchRunType(runType);
-			}
+			//system-wide run type (FSM name) selected in the Subsystem Launch and State Machine
+			//	pages, shared by all users (changed only with setSubsystemLaunchRunType)
 			xmlOut.addTextElementToData("subsystemLaunchRunType",
 			                            getSubsystemLaunchRunType());
+		}
+		else if(requestType == "setSubsystemLaunchRunType")
+		{
+			//only the user with the lock may change the shared run type
+			//	(enforced by RequireUserLockRequestTypes)
+			std::string runType = CgiDataUtilities::getData(cgiIn, "runType");
+			__SUP_COUT__ << "User '" << userInfo.username_
+			             << "' is setting the system-wide run type to '" << runType << "'"
+			             << __E__;
+			setSubsystemLaunchRunType(runType);
+			xmlOut.addTextElementToData("subsystemLaunchRunType",
+			                            getSubsystemLaunchRunType());
+		}
+		else if(requestType == "setSelectedConfigAlias")
+		{
+			//only the user with the lock may change the shared selected config alias
+			//	(enforced by RequireUserLockRequestTypes)
+			std::string fsmName     = CgiDataUtilities::getData(cgiIn, "fsmName");
+			std::string configAlias = StringMacros::decodeURIComponent(
+			    CgiDataUtilities::getData(cgiIn, "configAlias"));
+			__SUP_COUT__
+			    << "User '" << userInfo.username_
+			    << "' is setting the system-wide selected config alias for run type '"
+			    << fsmName << "' to '" << configAlias << "'" << __E__;
+			if(fsmName == "" || configAlias == "")
+			{
+				__SUP_SS__ << "A run type and a config alias are required to set the "
+				              "selected config alias; received run type '"
+				           << fsmName << "' and config alias '" << configAlias << "'"
+				           << __E__;
+				__SUP_SS_THROW__;
+			}
+			setSelectedConfigAlias(fsmName, configAlias);
+			xmlOut.addTextElementToData("selectedConfigAlias",
+			                            getSelectedConfigAlias(fsmName));
 		}
 		else if(requestType == "getAliasList")
 		{
@@ -12318,21 +13217,12 @@ try
 					}
 				}
 
-				// return last group alias by user
-				std::string fn = ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/" +
-				                 FSM_LAST_GROUP_ALIAS_FILE_START + fsmName + "." +
-				                 FSM_USERS_PREFERENCES_FILETYPE;
-				__COUT__ << "Load preferences: " << fn << __E__;
-				FILE* fp = fopen(fn.c_str(), "r");
-				if(fp)
-				{
-					char tmpLastAlias[500];
-					fscanf(fp, "%*s %s", tmpLastAlias);
-					__COUT__ << "tmpLastAlias: " << tmpLastAlias << __E__;
-
-					xmlOut.addTextElementToData("UserLastConfigAlias", tmpLastAlias);
-					fclose(fp);
-				}
+				// return the system-wide selected config alias for this run type
+				//	(the last selected by the user with the lock or the last used at Configure)
+				std::string selectedConfigAlias = getSelectedConfigAlias(fsmName);
+				if(selectedConfigAlias != "")
+					xmlOut.addTextElementToData("UserLastConfigAlias",
+					                            selectedConfigAlias);
 				else if(aliasMap.size())  //if not set, return first
 					xmlOut.addTextElementToData("UserLastConfigAlias",
 					                            aliasMap.begin()->first);
@@ -12964,10 +13854,28 @@ try
 		{
 			std::string fsmName = CgiDataUtilities::getData(cgiIn, "fsmName");
 			addStateMachineStatusToXML(xmlOut, fsmName);
+
+			//system-wide run type, so every open State Machine page follows a change by the user with the lock
+			xmlOut.addTextElementToData("subsystemLaunchRunType",
+			                            getSubsystemLaunchRunType());
+			//system-wide selected config alias for this run type, followed the same way
+			if(fsmName != "")
+				xmlOut.addTextElementToData("selectedConfigAlias",
+				                            getSelectedConfigAlias(fsmName));
 		}
 		else if(requestType == "cancelStateMachineTransition")
 		{
-			if(!theStateMachine_.isInTransition())
+			std::string appsAnswerWaitReport;
+			if(isHoldingBackInitialStatus(nullptr /*appsAnsweredPercent*/,
+			                              &appsAnswerWaitReport))
+			{
+				//the "transition" the user sees is the wait for all apps to answer "are you ready?"
+				stopWaitForAllAppsToAnswer();
+				__COUT_WARN__ << "The wait for all apps to answer 'are you ready?' was "
+				                 "cancelled by user! At that moment: "
+				              << appsAnswerWaitReport << __E__;
+			}
+			else if(!theStateMachine_.isInTransition())
 			{
 				__COUT__ << "Cancel requested but not in transition - ignoring." << __E__;
 			}
@@ -13033,7 +13941,7 @@ try
 					    tmpCfgMgr.getActiveTableGroups()
 					        [ConfigurationManager::GROUP_TYPE_NAME_CONTEXT];
 				}  //end lock scope
-			}      //end load of active context icons
+			}  //end load of active context icons
 			//at this point icons is correctly populated
 
 			std::string iconString = "";
@@ -13226,7 +14134,7 @@ try
 							else
 								iconString += remoteGatewayApp.iconString;
 							break;  //done with cache retrieval
-						}           //end loop retrieval
+						}  //end loop retrieval
 
 						if(!found)
 						{
@@ -13456,6 +14364,10 @@ try
 			//system-wide Subsystem Launch run type, so every open page follows a change by any user
 			xmlOut.addTextElementToData("subsystemLaunchRunType",
 			                            getSubsystemLaunchRunType());
+			//system-wide selected config alias for this run type, followed the same way
+			if(fsmName != "")
+				xmlOut.addTextElementToData("selectedConfigAlias",
+				                            getSelectedConfigAlias(fsmName));
 
 			{  //get system status
 
@@ -13770,8 +14682,8 @@ try
 						        remoteGatewayApp.appInfo.url, {':'});
 						if(parsedUrl.size() == 3)
 						{
-							Socket            gatewayRemoteSocket(parsedUrl[1],
-                                                       atoi(parsedUrl[2].c_str()));
+							Socket gatewayRemoteSocket(parsedUrl[1],
+							                           atoi(parsedUrl[2].c_str()));
 							TransceiverSocket tmpSocket(ipAddressForStateChangesOverUDP_);
 							tmpSocket.initialize();
 
@@ -14104,7 +15016,7 @@ try
 				}
 
 				Socket      gatewayRemoteSocket(parsedFields[1],
-                                           atoi(parsedFields[2].c_str()));
+				                                atoi(parsedFields[2].c_str()));
 				std::string requestString =
 				    "GetRemoteGatewayStatus," + ipAddressForStateChangesOverUDP_ + "," +
 				    std::to_string(portForReverseLoginOverUDP_) + "," + targetSubsystem;
@@ -14279,7 +15191,7 @@ try
 						                  << setAliasesCommand << __E__;
 
 						Socket            remoteGatewaySocket(urlFields[1],
-                                                   atoi(urlFields[2].c_str()));
+						                                      atoi(urlFields[2].c_str()));
 						TransceiverSocket requestSocket(ipAddressForStateChangesOverUDP_);
 						requestSocket.initialize();
 						// the remote side saves and activates a Backbone group, which can
@@ -14536,7 +15448,16 @@ void GatewaySupervisor::addStateMachineStatusToXML(HttpXmlDocument&   xmlOut,
 	        'E'))  //assume it is Failed or Error and send to state machine
 		xmlOut.addTextElementToData("current_error", gatewayStatus);
 
-	if(theStateMachine_.isInTransition())
+	//The state is Initial right after a launch or a Startup, but until every app has answered
+	//	"are you ready?" the pages are told "in transition: Starting Up" (with the fraction of
+	//	apps that answered as progress), so that Initial is not shown too early.
+	std::string appsAnsweredPercent, appsAnswerWaitReport;
+	const bool  holdingBackInitialStatus =
+	    isHoldingBackInitialStatus(&appsAnsweredPercent, &appsAnswerWaitReport);
+
+	if(holdingBackInitialStatus)
+		xmlOut.addTextElementToData("active_fsmStatus", appsAnswerWaitReport);
+	else if(theStateMachine_.isInTransition())
 	{  // create lock scope to read stable value
 		std::lock_guard<std::mutex> lock(broadcastCommandStatusUpdateMutex_);
 		xmlOut.addTextElementToData("active_fsmStatus", broadcastCommandStatus_);
@@ -14544,9 +15465,16 @@ void GatewaySupervisor::addStateMachineStatusToXML(HttpXmlDocument&   xmlOut,
 	else
 		xmlOut.addTextElementToData("active_fsmStatus", gatewayStatus);
 
-	xmlOut.addTextElementToData("in_transition",
-	                            theStateMachine_.isInTransition() ? "1" : "0");
-	if(theStateMachine_.isInTransition())
+	xmlOut.addTextElementToData(
+	    "in_transition",
+	    (holdingBackInitialStatus || theStateMachine_.isInTransition()) ? "1" : "0");
+	if(holdingBackInitialStatus)
+	{
+		xmlOut.addTextElementToData("transition_progress", appsAnsweredPercent);
+		xmlOut.addTextElementToData("current_transition",
+		                            GatewaySupervisor::APPS_STARTING_UP_STATUS);
+	}
+	else if(theStateMachine_.isInTransition())
 	{
 		xmlOut.addTextElementToData(
 		    "transition_progress",
@@ -14979,21 +15907,11 @@ void GatewaySupervisor::addFilteredConfigAliasesToXML(HttpXmlDocument&   xmlOut,
 		}
 	}
 
-	// return last group alias by user
-	std::string fn = ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/" +
-	                 FSM_LAST_GROUP_ALIAS_FILE_START + fsmName + "." +
-	                 FSM_USERS_PREFERENCES_FILETYPE;
-	__COUT__ << "Load preferences: " << fn << __E__;
-	FILE* fp = fopen(fn.c_str(), "r");
-	if(fp)
-	{
-		char tmpLastAlias[500];
-		fscanf(fp, "%*s %s", tmpLastAlias);
-		__COUT__ << "tmpLastAlias: " << tmpLastAlias << __E__;
-
-		xmlOut.addTextElementToData("UserLastConfigAlias", tmpLastAlias);
-		fclose(fp);
-	}
+	// return the system-wide selected config alias for this run type
+	//	(the last selected by the user with the lock or the last used at Configure)
+	std::string selectedConfigAlias = getSelectedConfigAlias(fsmName);
+	if(selectedConfigAlias != "")
+		xmlOut.addTextElementToData("UserLastConfigAlias", selectedConfigAlias);
 	else if(aliasMap.size())  //if not set, return first
 		xmlOut.addTextElementToData("UserLastConfigAlias", aliasMap.begin()->first);
 
@@ -15238,8 +16156,16 @@ void GatewaySupervisor::launchStartOneServerCommand(const std::string&    comman
 ///	tree (e.g. mid-transition). For commands that only act on the processes
 ///	already running (LOG_ROLLOVER), use the hostname-list overload with
 ///	getLiveContextHostnames() instead.
-void GatewaySupervisor::launchStartOTSCommand(const std::string&    command,
-                                              ConfigurationManager* cfgMgr)
+///
+///	The launch script reads the context layout from its own copy of the XDAQ run xml
+///	(ots.xml). That copy is renewed here, before any script is commanded, so the scripts
+///	on all hosts launch the active Context and none reads the copy while it is written.
+///
+///	If ignoredHostnames is given, hosts that did not consume the command are returned
+///	there instead of throwing (e.g. a host that is new to the Context has no script yet).
+void GatewaySupervisor::launchStartOTSCommand(const std::string&        command,
+                                              ConfigurationManager*     cfgMgr,
+                                              std::vector<std::string>* ignoredHostnames)
 {
 	__COUT__ << "launch ots script Command = " << command << __E__;
 	__COUT__ << "Extracting target context hostnames... " << __E__;
@@ -15275,7 +16201,33 @@ void GatewaySupervisor::launchStartOTSCommand(const std::string&    command,
 		__SS_THROW__;
 	}
 
-	launchStartOTSCommand(command, hostnames);
+	// renew the launch script's copy of the XDAQ run xml
+	//	(cfgMgr->init() above just rewrote the run xml from the active Context)
+	{
+		const std::string runXmlFilename =
+		    std::string(__ENV__("XDAQ_CONFIGURATION_DATA_PATH")) + "/" +
+		    std::string(__ENV__("XDAQ_CONFIGURATION_XML")) + ".xml";
+		const std::string launchScriptXmlFilename =
+		    std::string(__ENV__("XDAQ_CONFIGURATION_DATA_PATH")) +
+		    "/ots.xml";  // must match XDAQ_OTS_XML in the ots launch script
+
+		std::ifstream runXmlFile(runXmlFilename, std::ios::binary);
+		std::ofstream launchScriptXmlFile(launchScriptXmlFilename,
+		                                  std::ios::binary | std::ios::trunc);
+		if(runXmlFile.fail() || launchScriptXmlFile.fail())
+		{
+			__SS__ << "Launch of command '" << command << "' interrupted! "
+			       << "Could not copy '" << runXmlFilename << "' to '"
+			       << launchScriptXmlFilename << "' for the ots launch script." << __E__;
+			__SS_THROW__;
+		}
+		launchScriptXmlFile << runXmlFile.rdbuf();
+		launchScriptXmlFile.close();
+		__COUT__ << "Copied '" << runXmlFilename << "' to '" << launchScriptXmlFilename
+		         << "' for the ots launch script." << __E__;
+	}
+
+	launchStartOTSCommand(command, hostnames, ignoredHostnames);
 }  // end launchStartOTSCommand(cfgMgr)
 
 //==============================================================================
@@ -15283,8 +16235,11 @@ void GatewaySupervisor::launchStartOTSCommand(const std::string&    command,
 ///	Write the command to the ots launch script's action file on each named host,
 ///	then verify each script consumed it. Does not touch the ConfigurationManager.
 ///	throws exception if command fails to start
+///	(unless ignoredHostnames is given, then the hosts that ignored the command are
+///	returned there and their command file is cleared)
 void GatewaySupervisor::launchStartOTSCommand(const std::string&              command,
-                                              const std::vector<std::string>& hostnames)
+                                              const std::vector<std::string>& hostnames,
+                                              std::vector<std::string>* ignoredHostnames)
 {
 	if(hostnames.empty())
 	{
@@ -15330,6 +16285,19 @@ void GatewaySupervisor::launchStartOTSCommand(const std::string&              co
 
 			if(strncmp(line, command.c_str(), 90) == 0)
 			{
+				if(ignoredHostnames)
+				{
+					// let the caller decide; do not leave the command for a script started later
+					ignoredHostnames->push_back(hostname);
+					FILE* clearFilePointer = fopen(fn.c_str(), "w");
+					if(clearFilePointer)
+					{
+						fprintf(clearFilePointer, "0");
+						fclose(clearFilePointer);
+					}
+					continue;
+				}
+
 				__SS__
 				    << "The command '" << command << "' looks to have been ignored by "
 				    << hostname
@@ -16345,13 +17313,83 @@ std::string GatewaySupervisor::getSubsystemLaunchRunType()
 	if(!subsystemLaunchRunTypeLoaded_)
 	{
 		subsystemLaunchRunTypeLoaded_ = true;
-		std::string filepath          = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
-		                       SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
+		std::string   filepath        = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
+		                                SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
 		std::ifstream runTypeFile(filepath.c_str());
 		if(runTypeFile.is_open())
 		{
 			std::getline(runTypeFile, subsystemLaunchRunType_);
 			runTypeFile.close();
+		}
+
+		if(subsystemLaunchRunType_ == "")
+		{
+			//no run type saved yet, so initialize to the last run type used at Configure:
+			//	the run type of the most recently written FSM last config alias file
+			//	(FSMLastGroupAlias-<run type>.pref is written at every accepted Configure)
+			const std::string lastAliasFileEnd =
+			    std::string(".") + FSM_USERS_PREFERENCES_FILETYPE;
+			time_t mostRecentModifiedTime = 0;
+			DIR*   lastAliasDirectory =
+			    opendir(ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH.c_str());
+			if(lastAliasDirectory)
+			{
+				struct dirent* directoryEntry;
+				while((directoryEntry = readdir(lastAliasDirectory)))
+				{
+					std::string entryName = directoryEntry->d_name;
+					if(entryName.size() <= FSM_LAST_GROUP_ALIAS_FILE_START.size() +
+					                           lastAliasFileEnd.size() ||
+					   entryName.find(FSM_LAST_GROUP_ALIAS_FILE_START) != 0 ||
+					   entryName.rfind(lastAliasFileEnd) !=
+					       entryName.size() - lastAliasFileEnd.size())
+						continue;  //not an FSM last config alias file
+
+					struct stat entryStatus;
+					if(stat((ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/" +
+					         entryName)
+					            .c_str(),
+					        &entryStatus) != 0)
+						continue;
+
+					if(subsystemLaunchRunType_ == "" ||
+					   entryStatus.st_mtime > mostRecentModifiedTime)
+					{
+						mostRecentModifiedTime  = entryStatus.st_mtime;
+						subsystemLaunchRunType_ = entryName.substr(
+						    FSM_LAST_GROUP_ALIAS_FILE_START.size(),
+						    entryName.size() - FSM_LAST_GROUP_ALIAS_FILE_START.size() -
+						        lastAliasFileEnd.size());
+					}
+				}  //end directory entry loop
+				closedir(lastAliasDirectory);
+			}
+
+			if(subsystemLaunchRunType_ != "")
+			{
+				__SUP_COUT_INFO__
+				    << "No Subsystem Launch run type was saved, so "
+				       "initializing to the last run type used at Configure: '"
+				    << subsystemLaunchRunType_ << "'" << __E__;
+				//save so the value no longer depends on the last config alias files
+				std::ofstream initialRunTypeFile(filepath.c_str());
+				if(initialRunTypeFile.is_open())
+				{
+					initialRunTypeFile << subsystemLaunchRunType_ << __E__;
+					initialRunTypeFile.close();
+				}
+				else
+					__SUP_COUT_WARN__
+					    << "Could not save initial Subsystem Launch run type "
+					       "to file: "
+					    << filepath << __E__;
+			}
+			else
+				__SUP_COUT__
+				    << "No Subsystem Launch run type was saved and no last "
+				       "Configure record was found; web pages will show the first "
+				       "run type in the list."
+				    << __E__;
 		}
 		__SUP_COUTV__(subsystemLaunchRunType_);
 	}
@@ -16365,8 +17403,8 @@ void GatewaySupervisor::setSubsystemLaunchRunType(const std::string& runType)
 	subsystemLaunchRunType_       = runType;
 	subsystemLaunchRunTypeLoaded_ = true;
 
-	std::string filepath = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
-	                       SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
+	std::string   filepath = std::string(__ENV__("SERVICE_DATA_PATH")) + "/" +
+	                         SUBSYSTEM_LAUNCH_RUN_TYPE_FILE_NAME;
 	std::ofstream runTypeFile(filepath.c_str());
 	if(!runTypeFile.is_open())
 	{
@@ -16377,6 +17415,61 @@ void GatewaySupervisor::setSubsystemLaunchRunType(const std::string& runType)
 	runTypeFile.close();
 	__SUP_COUT__ << "Subsystem Launch run type set to '" << runType << "'" << __E__;
 }  // end setSubsystemLaunchRunType()
+
+//==============================================================================
+/// getSelectedConfigAlias
+///		Returns the system-wide selected config alias for the run type (FSM name), shared by all users.
+///		Loaded from the FSM last config alias file on first access, so the initial value is
+///		the last config alias selected or used at Configure for that run type.
+///		Returns empty string if there is no record yet.
+std::string GatewaySupervisor::getSelectedConfigAlias(const std::string& fsmName)
+{
+	std::lock_guard<std::mutex> lock(selectedConfigAliasMutex_);
+	auto selectedConfigAliasIt = selectedConfigAliases_.find(fsmName);
+	if(selectedConfigAliasIt != selectedConfigAliases_.end())
+		return selectedConfigAliasIt->second;
+
+	std::string filepath = ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/" +
+	                       FSM_LAST_GROUP_ALIAS_FILE_START + fsmName + "." +
+	                       FSM_USERS_PREFERENCES_FILETYPE;
+	__SUP_COUT__ << "Load selected config alias: " << filepath << __E__;
+	std::string   fieldName, selectedConfigAlias;
+	std::ifstream selectedConfigAliasFile(filepath.c_str());
+	if(selectedConfigAliasFile.is_open())
+	{
+		selectedConfigAliasFile >> fieldName >> selectedConfigAlias;
+		selectedConfigAliasFile.close();
+	}
+	__SUP_COUTV__(selectedConfigAlias);
+
+	selectedConfigAliases_[fsmName] = selectedConfigAlias;
+	return selectedConfigAlias;
+}  // end getSelectedConfigAlias()
+
+//==============================================================================
+/// setSelectedConfigAlias
+///		Sets the system-wide selected config alias for the run type (FSM name), and saves it
+///		to the FSM last config alias file so it survives Gateway restarts.
+void GatewaySupervisor::setSelectedConfigAlias(const std::string& fsmName,
+                                               const std::string& configAlias)
+{
+	std::lock_guard<std::mutex> lock(selectedConfigAliasMutex_);
+
+	std::string filepath = ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/" +
+	                       FSM_LAST_GROUP_ALIAS_FILE_START + fsmName + "." +
+	                       FSM_USERS_PREFERENCES_FILETYPE;
+	__SUP_COUT__ << "Save selected config alias: " << filepath << __E__;
+	std::ofstream selectedConfigAliasFile(filepath.c_str());
+	if(!selectedConfigAliasFile.is_open())
+	{
+		__SUP_SS__ << "Could not open file: " << filepath << __E__;
+		__SUP_SS_THROW__;
+	}
+	selectedConfigAliasFile << "FSM_last_configuration_alias " << configAlias;
+	selectedConfigAliasFile.close();
+
+	selectedConfigAliases_[fsmName] = configAlias;
+}  // end setSelectedConfigAlias()
 
 //==============================================================================
 /// translateURLForRequestOrigin
@@ -16608,7 +17701,7 @@ void GatewaySupervisor::handleGetApplicationIdRequest(
 
 		xmlOut.addTextElementToData("context",
 		                            appInfo.getContextName());  // get context
-	}                                                           //end app search loop
+	}  //end app search loop
 
 	if(!found)
 	{

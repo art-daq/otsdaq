@@ -9,6 +9,8 @@
 #endif
 
 #define TRACE_NAME "FEVInterface"
+#include <cinttypes>  // PRIu64: uint64_t is not long on 32-bit ARM
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <thread>  //for std::thread
@@ -28,9 +30,7 @@ struct FEMacroProgressForwarder
 	FEMacroProgressForwarder(const FEVInterface*                      source_,
 	                         const std::function<void(unsigned int)>& callback_)
 	    : source(source_), callback(callback_), previous(active)
-	{
-		active = this;
-	}
+	{ active = this; }
 	~FEMacroProgressForwarder() { active = previous; }
 };
 thread_local FEMacroProgressForwarder* FEMacroProgressForwarder::active = nullptr;
@@ -308,9 +308,7 @@ FESlowControlsChannel* FEVInterface::getNextSlowControlsChannel(void)
 //==============================================================================
 /// virtual in case channels are handled in multiple maps, for example
 unsigned int FEVInterface::getSlowControlsChannelCount(void)
-{
-	return mapOfSlowControlsChannels_.size();
-}  // end getSlowControlsChannelCount()
+{ return mapOfSlowControlsChannels_.size(); }  // end getSlowControlsChannelCount()
 
 //==============================================================================
 bool FEVInterface::slowControlsRunning(void)
@@ -548,7 +546,7 @@ try
 						//can NOT break; from while loop... must take iterator back to starting point channel iterator
 					}
 				}  //end while loop searching for buffered slow controls value
-			}      //end buffered value check
+			}  //end buffered value check
 
 			//get and handle sample if not already handled using buffered value
 			if(!usingBufferedValue)
@@ -586,7 +584,7 @@ try
 			if(txBuffer.size())
 				__FE_COUT__ << "txBuffer sz=" << txBuffer.size() << __E__;
 
-				// Use artdaq Metric Manager if available,
+			// Use artdaq Metric Manager if available,
 #ifndef OTS_LITE
 			if(channel->monitoringEnabled && metricMan && metricMan->Running() &&
 			   universalAddressSize_ <= 8)
@@ -1126,7 +1124,8 @@ void FEVInterface::runSequenceOfCommands(const std::string& treeLinkName)
 					writeHistory[writeAddress] |= writeValue;  // add incoming bits
 
 					sprintf(msg,
-					        "\t Writing %s: \t %ld(0x%lX) \t %ld(0x%lX)",
+					        "\t Writing %s: \t %" PRIu64 "(0x%" PRIX64 ") \t %" PRIu64
+					        "(0x%" PRIX64 ")",
 					        child.first.c_str(),
 					        writeAddress,
 					        writeAddress,
@@ -1442,7 +1441,7 @@ void FEVInterface::receiveFromFrontEnd(const std::string& requester,
 
 		--timeoutInSeconds;
 		sleep(1);  // wait a sec
-	}              // end timeout loop
+	}  // end timeout loop
 
 	// should never get here
 }  // end receiveFromFrontEnd()
@@ -1564,7 +1563,7 @@ FEVInterface::macroStruct_t::macroStruct_t(const std::string& macroString)
 				         (c >= 'A' && c <= 'F')))
 					    return true;  // is variable name!
 			    return false;         // else is a valid hex string, so not variable name
-		    };                        // end local lambda localIsVariable()
+		    };  // end local lambda localIsVariable()
 
 		if(commandPieces[1][0] == 'r' && commandPieces.size() == 4)  // read type
 		{
@@ -1711,7 +1710,17 @@ FEVInterface::macroStruct_t::macroStruct_t(const std::string& macroString)
 			delayOps_.back().delayIsVar_ = localIsVariable(commandPieces[2]);
 
 			if(!delayOps_.back().delayIsVar_)
-				StringMacros::getNumber("0x" + commandPieces[2], delayOps_.back().delay_);
+			{
+				// Macro Maker writes the delay as decimal milliseconds (and exporting the macro to an FE
+				// macro emits it as decimal), so a field of digits only is decimal. A field with hex letters
+				// (a-f) can only have been written by hand: keep reading that as hex.
+				bool isDecimal = true;
+				for(const char c : commandPieces[2])
+					if(c < '0' || c > '9')
+						isDecimal = false;
+				StringMacros::getNumber((isDecimal ? "" : "0x") + commandPieces[2],
+				                        delayOps_.back().delay_);
+			}
 			else
 			{
 				delayOps_.back().delayVarName_ = commandPieces[2];
@@ -1822,7 +1831,7 @@ void FEVInterface::runMacro(
 
 			usleep(delayOp.delay_ /*ms*/ * 1000);
 
-		}     // end delay op
+		}  // end delay op
 		else  // invalid type
 		{
 			__FE_SS__ << "Invalid command type '" << op.first << "!'" << __E__;

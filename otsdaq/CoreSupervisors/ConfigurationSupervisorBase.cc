@@ -49,9 +49,9 @@ void ConfigurationSupervisorBase::getConfigurationStatusXML(
 						break;
 					}
 				}  // end alias match search loop
-			}      // end active group loop
-		}          // end handling of matching group alias to active groups
-		           // else ignore missing active group alias table or active backbone
+			}  // end active group loop
+		}  // end handling of matching group alias to active groups
+		// else ignore missing active group alias table or active backbone
 	}
 	catch(...)
 	{
@@ -1433,7 +1433,7 @@ try
 		         << __E__;
 
 		throw;  // re-throw
-	}           // end catch
+	}  // end catch
 
 	__COUT__ << "Edits complete for new desktop icon, now making persistent tables."
 	         << __E__;
