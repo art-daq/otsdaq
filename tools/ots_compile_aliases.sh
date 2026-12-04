@@ -79,7 +79,9 @@ mb() {
 		# Only run install if build succeeded
 		echo "install at $Base/build"
 		pushd $Base/build;
-		ninja install | sed s/$escaped_srcs//g | \
+		# install with the ninja that CMake configured the build with: another ninja on the PATH (e.g. /usr/bin/ninja 1.10)
+		#	does not accept the build log of the Spack ninja (1.13) and recompiles everything
+		cmake --build . --target install | sed s/$escaped_srcs//g | \
 			   grep -v "Up-to-date:" | \
 			   grep -v "\/\.\/README\.md" | \
 			   grep -v "\/\.\/LICENSE" | \
@@ -145,7 +147,7 @@ ml() {
 	else
 		# Only run install if build succeeded
 		pushd $Base/build;
-		ninja install | sed s/$escaped_srcs//g | \
+		cmake --build . --target install | sed s/$escaped_srcs//g | \
 			   grep -v "Up-to-date:" | \
 			   grep -v "\/\.\/README\.md" | \
 			   grep -v "\/\.\/LICENSE" | \
@@ -206,7 +208,7 @@ mz() {
 	else
 		# Only run install if build succeeded
 		pushd $Base/build;
-		ninja install | sed s/$escaped_srcs//g | \
+		cmake --build . --target install | sed s/$escaped_srcs//g | \
 			   grep -v "Up-to-date:" | \
 			   grep -v "\/\.\/README\.md" | \
 			   grep -v "\/\.\/LICENSE" | \
@@ -256,6 +258,14 @@ mz_uc() {
 	spack env activate tdaq-develop && \
 	mz
 	local mzUcStatus=$?
+
+	# Spack 1.1: the refresh can give the packages new hashes (e.g. after adding a package to srcs/), and 'ninja install'
+	#	does not register the new installs with Spack, so the environment view would lose them (e.g. ots and WebGUI);
+	#	'spack mpd install' registers them (as the quick-start install does after its build)
+	if [ $mzUcStatus -eq 0 ] && ots_spack_is_1_1 && ! echo "$build_output" | grep -q "ninja: build stopped: subcommand failed."; then
+		spack mpd install
+		mzUcStatus=$?
+	fi
 	cd "$startDirectory"
 	return $mzUcStatus
 } #end mz_uc

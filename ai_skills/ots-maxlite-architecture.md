@@ -5,24 +5,26 @@ FPGA SoC embedded deployments: the whole of ots (Gateway, Configuration GUI, Mac
 Supervisors, web desktop) without TRACE, messagefacility, cetlib, fhiclcpp, Boost,
 artdaq-database, ZeroMQ, CURL or Python.
 
-Branch: `feature/ots-maxlite` in otsdaq, otsdaq-utilities, otsdaq-components, otsdaq-demo
-(otsdaq-<project>: `develop`). As of 2026-11-12 the branch exists only in the developer's
-local clones (not on GitHub), so installs use `--repo-base <local dir with the repos>`.
+Branch: `develop`. Maxlite was developed on `feature/ots-maxlite` and is merged into `develop` of
+otsdaq (PR #479), otsdaq-utilities (#402), otsdaq-components (#21) and otsdaq-demo (#33), so the
+installer works from GitHub with no options (checked with git on 2026-12-02; the status below is
+from the 2026-11-12 to 2026-11-15 runs, before the merge). Use `--branch <name>` and
+`--repo-base <local dir with the repos>` only to try work that is not in `develop` yet.
 
-Status 2026-11-12, all on x86_64 (first_demo tutorial): install and compile, Wiz mode, normal
+Status 2026-11-12 (verified then, on the feature branch), all on x86_64 (first_demo tutorial): install and compile, Wiz mode, normal
 mode, ConfigGUI/MacroMaker/Gateway UDP remote controls, configuration edits saved to the text
 store, Configure/Start, emulator data to the Visualizer (`getWaveformData` live samples), web
 Console receiving. State machine: Configure/Start/Pause/Resume/Stop/Halt/Shutdown/Startup, and Startup
 applying a Gateway UDP port change (see `gateway-udp-fsm.md`). Two contexts in two processes (a project FE,
 `fe-in-own-context.md`); the Iterator (generated plan over Gateway UDP). ARM: cross-compiled for aarch64 and 32-bit ARM (armhf), see "Cross compiling
-for ARM". Not yet: running on an ARM board.
+for ARM". No run on an ARM board is recorded in this skill (add it when one is done).
 
 ## Install
 
 ```
 mkdir ots-maxlite && cd ots-maxlite
 cp <otsdaq-demo>/tools/ots-quick-maxlite-start.sh . && chmod 755 ots-quick-maxlite-start.sh
-./ots-quick-maxlite-start.sh --branch feature/ots-maxlite --repo-base <dir with the repos, or omit for GitHub>
+./ots-quick-maxlite-start.sh              # or: wget the script from otsdaq-demo develop (tools/), as the lite tutorial does
 source setup_ots.sh
 ```
 
@@ -42,7 +44,7 @@ source setup_ots.sh
 
 ```bash
 mkdir <area> && cd <area> && cp <dev-srcs>/otsdaq-demo/tools/ots-quick-maxlite-start.sh .
-./ots-quick-maxlite-start.sh --branch feature/ots-maxlite --repo-base <dev-srcs>        # 2 minutes
+./ots-quick-maxlite-start.sh --repo-base <dev-srcs>        # 2 minutes; builds the branch checked out in <dev-srcs> (default branch: develop)
 ```
 The installer now does by itself what used to be three manual steps:
 - **Text store**: the default tutorial is the branch `first_demo_waveform_maxlite` of `art-daq/otsdaq_demo_data` (option
@@ -79,7 +81,7 @@ cd ots-maxlite
 #   export OTS_MAIN_PORT=5015
 #   export OTS_CONFIG_UDP_IP=127.0.0.1;     export OTS_CONFIG_UDP_PORT=5010
 #   export OTS_MACROMAKER_UDP_IP=127.0.0.1; export OTS_MACROMAKER_UDP_PORT=5011
-# fill the text store from the tutorial database (from any ots lite install of this branch):
+# fill the text store from the tutorial database (from any ots lite install):
 ( cd <lite area> && source setup_ots.sh && otsdaq_convert_config_db \
     filesystemdb://$PWD/../ots-maxlite/databases/filesystemdb/test_db \
     textdb://$PWD/../ots-maxlite/databases/textdb/test_db --verify )
@@ -184,7 +186,7 @@ Changes made for all builds (lite and full too): Boost regex/filesystem/tokenize
 ConsoleSupervisor.h); unused Boost includes removed; standard includes that used to arrive
 through TRACE added (`<cstdint>`, `<sys/stat.h>`, `<unistd.h>`).
 
-Lite check, 2026-11-12: a clean ots lite install from `feature/ots-maxlite` (lite installer,
+Lite check, 2026-11-12 (on the feature branch before the merge): a clean ots lite install (lite installer,
 `--repo-base` dev-srcs) builds all repos without errors.
 
 ## Web Console
@@ -286,7 +288,7 @@ an ots lite (or full) installation. Verified 2026-11-12 on the tutorial database
 versions and 20 group keys, round trip text -> artdaq-database -> text byte-identical.
 
 The maxlite installer takes the text store ready-made from the tutorial branch `first_demo_waveform_maxlite`. For another
-tutorial branch (artdaq-database format only) the text store is empty: convert it once from any lite install of this branch
+tutorial branch (artdaq-database format only) the text store is empty: convert it once from any ots lite install
 (2026-11-12: 35 table versions, 7 group keys, verified):
 
 ```
@@ -304,6 +306,6 @@ Do not use `reset_ots_tutorial.sh` in maxlite: its `get_tutorial_data.sh` accept
 - Done 2026-11-15: the tutorial database ships as a text copy (branch `first_demo_waveform_maxlite`). Open: other tutorial branches (iterator, slow_controls, ...) have no text copy.
 - Run the ARM builds on a board (copy `local/install`, `Data`, the text store and the
   `otsdaq-utilities/WebGUI` web files; a packaging script is planned), measure footprint/RAM.
-- ots lite from this branch: builds (2026-11-12); not yet run in Wiz/normal mode. Full (Spack)
-  build not compiled.
+- The 2026-11-12 check of ots lite covered the build only; the lite tutorials have since been run on lite
+  from `develop`. The full (Spack) build of the merged `develop` is not re-checked here.
 - Console burst loss at Configure (kernel `rmem_max`, see "Web Console").
