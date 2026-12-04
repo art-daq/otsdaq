@@ -116,7 +116,8 @@ do_out() {
 	else #normal printouts
 		if hash trace_cntl >/dev/null 2>&1;then
 			TRACE_TIME_FMT=%d%h%y.%T TRACE_PRINT="${part1}%T $part2 %n:$Cyan${BASH_LINENO[1]}$RstClr $part3" \
-			trace_cntl -n`basename "${BASH_SOURCE[2]}"` -L${BASH_LINENO[1]} TRACE TLVL_LOG "$(echo -e "$*")${RstClr}"
+			# the message is trace_cntl's format string: double any % so it prints as written (e.g. $(id -u) % 100)
+			trace_cntl -n`basename "${BASH_SOURCE[2]}"` -L${BASH_LINENO[1]} TRACE TLVL_LOG "$(echo -e "$*" | sed 's/%/%%/g')${RstClr}"
 		else
 			echo -e "${part1}`date +%d%h%y.%T` $part2 `basename "${BASH_SOURCE[2]}"`:$Cyan${BASH_LINENO[0]}$RstClr ${part3}${*}${RstClr}"
 		fi
