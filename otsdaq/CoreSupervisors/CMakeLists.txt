@@ -4,18 +4,20 @@
 #	message(STATUS "${_variableName}=${${_variableName}}")
 #endforeach()
 
-find_package(cppzmq REQUIRED EXPORT) # for publish/subscribe of data from FE to Supervisor
+if(NOT DEFINED ENV{OTS_MAXLITE}) # maxlite has no ZeroMQ
+	find_package(cppzmq REQUIRED EXPORT) # for publish/subscribe of data from FE to Supervisor
+	set(OTS_ZMQ_LIBRARIES cppzmq)
+endif()
 
 if(DEFINED ENV{OTS_LITE})
 	set(OTS_ARTDAQ_SUPERVISOR_LIBRARIES otsdaq::XdaqLite)
 else()
-	set(OTS_ARTDAQ_SUPERVISOR_SOURCES ARTDAQDataManagerSupervisor.cc ARTDAQFEDataManagerSupervisor.cc)
-	set(OTS_ARTDAQ_SUPERVISOR_LIBRARIES artdaq::DAQdata otsdaq::ARTDAQDataManager)
+	# Note: ARTDAQDataManagerSupervisor and ARTDAQFEDataManagerSupervisor live in the otsdaq-artdaqinterface repository
+	set(OTS_ARTDAQ_SUPERVISOR_LIBRARIES artdaq::DAQdata)
 endif()
 
 cet_make_library(LIBRARY_NAME CoreSupervisors
 		SOURCE
-		${OTS_ARTDAQ_SUPERVISOR_SOURCES}
 		ConfigurationSupervisorBase.cc
 		CorePropertySupervisorBase.cc
 		CoreSupervisorBase.cc
@@ -32,13 +34,13 @@ cet_make_library(LIBRARY_NAME CoreSupervisors
 		otsdaq::WebUsersUtilities
 		otsdaq::FiniteStateMachine
 		otsdaq::XDAQContextTable
+		otsdaq::SlowControlsTableBase
 		otsdaq::FECore
 		otsdaq::SOAPUtilities
 		otsdaq::CgiDataUtilities
-		otsdaq::ARTDAQTableBase
         XDAQ::config
         XDAQ::xgi
-		cppzmq # for publish/subscribe of data from FE to Supervisor
+		${OTS_ZMQ_LIBRARIES} # cppzmq for publish/subscribe of data from FE to Supervisor
 		)
 
 install_headers()

@@ -6,19 +6,9 @@
 
 include(otsdaq::table)
 
-add_subdirectory(ARTDAQTableBase)
+# Note: ARTDAQTableBase and the ARTDAQ table plugins live in the otsdaq-artdaqinterface repository
 add_subdirectory(SlowControlsTableBase)
 add_subdirectory(XDAQContextTable)
-
-cet_build_plugin(ARTDAQBoardReaderTable otsdaq::table LIBRARIES REG otsdaq::ARTDAQTableBase otsdaq::SlowControlsTableBase)
-
-cet_build_plugin(ARTDAQDataLoggerTable otsdaq::table LIBRARIES REG otsdaq::ARTDAQTableBase  otsdaq::SlowControlsTableBase )
-
-cet_build_plugin(ARTDAQDispatcherTable otsdaq::table  LIBRARIES REG otsdaq::ARTDAQTableBase otsdaq::SlowControlsTableBase )
-
-cet_build_plugin(ARTDAQEventBuilderTable otsdaq::table LIBRARIES REG otsdaq::ARTDAQTableBase  otsdaq::SlowControlsTableBase )
-
-cet_build_plugin(ARTDAQRoutingManagerTable otsdaq::table  LIBRARIES REG otsdaq::ARTDAQTableBase otsdaq::SlowControlsTableBase )
 
 cet_build_plugin(FESlowControlsTable otsdaq::table LIBRARIES REG otsdaq::SlowControlsTableBase )
 

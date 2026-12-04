@@ -43,7 +43,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 	std::string importPath = argv[1];
 	std::string prepend    = argc > 2 ? argv[2] : "";  //get prepend arg or empty default
 	bool        forceBackboneSave =
-        argc > 3 ? true : false;  //get force backbone save arg or false
+	    argc > 3 ? true : false;  //get force backbone save arg or false
 	int flatVersion = 0;
 
 	__COUTV__(importPath);

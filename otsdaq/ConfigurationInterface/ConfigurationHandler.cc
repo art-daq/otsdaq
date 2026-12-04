@@ -1,5 +1,6 @@
 #include "otsdaq/ConfigurationInterface/ConfigurationHandler.h"
 #include "otsdaq/ConfigurationInterface/TimeFormatter.h"
+#include "otsdaq/XmlUtilities/XercesPlatform.h"  // thread-safe Xerces Initialize/Terminate
 
 #include "otsdaq/Macros/CoutMacros.h"
 #include "otsdaq/XmlUtilities/ConvertFromXML.h"
@@ -67,7 +68,7 @@ void ConfigurationHandler::initPlatform(void)
 {
 	try
 	{
-		xercesc::XMLPlatformUtils::Initialize();  // Initialize Xerces infrastructure
+		ots::XercesPlatform::initialize();  // Initialize Xerces infrastructure
 	}
 	catch(xercesc::XMLException& e)
 	{
@@ -128,7 +129,7 @@ void ConfigurationHandler::terminatePlatform(void)
 
 	try
 	{
-		xercesc::XMLPlatformUtils::Terminate();  // Terminate after release of memory
+		ots::XercesPlatform::terminate();  // Terminate after release of memory
 	}
 	catch(xercesc::XMLException& e)
 	{
@@ -164,9 +165,7 @@ bool ConfigurationHandler::validateNode(XMLCh*             tagName,
 xercesc::DOMNode* ConfigurationHandler::getNode(XMLCh*            tagName,
                                                 xercesc::DOMNode* parent,
                                                 unsigned int      itemNumber)
-{
-	return getNode(tagName, dynamic_cast<xercesc::DOMElement*>(parent), itemNumber);
-}
+{ return getNode(tagName, dynamic_cast<xercesc::DOMElement*>(parent), itemNumber); }
 
 //==============================================================================
 xercesc::DOMNode* ConfigurationHandler::getNode(XMLCh*               tagName,
@@ -195,23 +194,17 @@ xercesc::DOMNode* ConfigurationHandler::getNode(XMLCh*               tagName,
 xercesc::DOMElement* ConfigurationHandler::getElement(XMLCh*            tagName,
                                                       xercesc::DOMNode* parent,
                                                       unsigned int      itemNumber)
-{
-	return dynamic_cast<xercesc::DOMElement*>(getNode(tagName, parent, itemNumber));
-}
+{ return dynamic_cast<xercesc::DOMElement*>(getNode(tagName, parent, itemNumber)); }
 
 //==============================================================================
 xercesc::DOMElement* ConfigurationHandler::getElement(XMLCh*               tagName,
                                                       xercesc::DOMElement* parent,
                                                       unsigned int         itemNumber)
-{
-	return dynamic_cast<xercesc::DOMElement*>(getNode(tagName, parent, itemNumber));
-}
+{ return dynamic_cast<xercesc::DOMElement*>(getNode(tagName, parent, itemNumber)); }
 
 //==============================================================================
 void ConfigurationHandler::readXML(TableBase* table, TableVersion version)
-{
-	readXML(*table, version);
-}
+{ readXML(*table, version); }
 
 //==============================================================================
 void ConfigurationHandler::readXML(TableBase& table, TableVersion version)
@@ -773,9 +766,7 @@ void ConfigurationHandler::outputXML(xercesc::DOMDocument* pmyDOMDocument,
 
 //==============================================================================
 std::string ConfigurationHandler::writeXML(const TableBase* table)
-{
-	return writeXML(*table);
-}
+{ return writeXML(*table); }
 
 //==============================================================================
 std::string ConfigurationHandler::getXMLFileName(const TableBase& table,

@@ -1,12 +1,15 @@
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
+#ifndef OTS_MAXLITE  // maxlite has no fhiclcpp: initializeFromFhicl is not available
 #include "artdaq/Application/LoadParameterSet.hh"
+#endif
 #include "otsdaq/ConfigurationInterface/ConfigurationInterface.h"  //All configurable objects are included here
 #include "otsdaq/ProgressBar/ProgressBar.h"
 #include "otsdaq/TablePlugins/XDAQContextTable/XDAQContextTable.h"
 
-#include <dirent.h>  // DIR and dirent
-#include <fstream>   // std::ofstream
-#include <sstream>   // std::istringstream
+#include <dirent.h>    // DIR and dirent
+#include <sys/stat.h>  // mkdir
+#include <fstream>     // std::ofstream
+#include <sstream>     // std::istringstream
 
 #include "otsdaq/TableCore/TableGroupKey.h"
 #include "otsdaq/TablePlugins/DesktopIconTable.h"  //for dynamic desktop icon change
@@ -68,6 +71,13 @@ const std::string 		ConfigurationManager::CONFIGURED_OR_STARTED_CONFIGS_FILE 			
 const std::string 		ConfigurationManager::CONFIGURED_OR_STARTED_CONTEXTS_FILE 			= "CFGConfiguredOrStartedContextGroups.hist";
 const std::string 		ConfigurationManager::CONFIGURED_OR_STARTED_BACKBONES_FILE 			= "CFGConfiguredOrStartedBackboneGroups.hist";
 const std::string 		ConfigurationManager::CONFIGURED_OR_STARTED_ITERATES_FILE 			= "CFGConfiguredOrStartedIterateGroups.hist";
+
+// Run Type (i.e., state machine name) records use the same file format as the group records (the group key is not used)
+const std::string 		ConfigurationManager::LAST_CONFIGURED_RUN_TYPE_FILE 				= "CFGLastConfiguredRunType.hist";
+const std::string 		ConfigurationManager::LAST_STARTED_RUN_TYPE_FILE 					= "CFGLastStartedRunType.hist";
+const std::string 		ConfigurationManager::CONFIGURED_RUN_TYPES_FILE 					= "CFGConfiguredRunTypes.hist";
+const std::string 		ConfigurationManager::STARTED_RUN_TYPES_FILE 						= "CFGStartedRunTypes.hist";
+const std::string 		ConfigurationManager::CONFIGURED_OR_STARTED_RUN_TYPES_FILE 			= "CFGConfiguredOrStartedRunTypes.hist";
 
 
 const std::string 		ConfigurationManager::READONLY_USER 						= "READONLY_USER";
@@ -136,6 +146,7 @@ const std::set<std::string> ConfigurationManager::iterateMemberNames_ 				= {
 																						"IterationCommandConfigureGroupTable",
 																						"IterationCommandExecuteFEMacroTable",
 																						"IterationCommandExecuteMacroTable",
+																						"IterationCommandIncludedSubsystemsTable",
 																						"IterationCommandMacroDimensionalLoopTable",
 																						"IterationCommandMacroDimensionalLoopParameterTable",
 																						"IterationCommandModifyGroupTable",
@@ -848,9 +859,7 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 ///	return string for group type
 const std::string& ConfigurationManager::getTypeNameOfGroup(
     const std::map<std::string /*name*/, TableVersion /*version*/>& memberMap)
-{
-	return convertGroupTypeToName(getTypeOfGroup(memberMap));
-}  // end getTypeNameOfGroup()
+{ return convertGroupTypeToName(getTypeOfGroup(memberMap)); }  // end getTypeNameOfGroup()
 
 //==============================================================================
 /// dumpMacroMakerModeFhicl
@@ -1036,7 +1045,7 @@ void ConfigurationManager::recursiveTreeToFhicl(ConfigurationTree node,
 
 		}  // end fe fields
 
-	}        // close UID content
+	}  // close UID content
 	POPTAB;  // close UID decoration
 	OUT << "} //end " << node.getValueAsString() << " record" << __E__;
 
@@ -1704,8 +1713,7 @@ void ConfigurationManager::dumpActiveConfiguration(
 		    <<
 
 		    // List all choices (must match accepted dumpType strings)
-		    "Group Keys"
-		    << ", "
+		    "Group Keys" << ", "
 		    << "Table Versions"
 		    << ", "
 		    << "Group Keys and Table Versions"
@@ -3661,9 +3669,7 @@ ConfigurationTree ConfigurationManager::getNode(const std::string& nodeString,
 //==============================================================================
 std::map<std::string, ConfigurationTree> ConfigurationManager::getNodes(
     const std::string& nodeString) const
-{
-	return getNode(nodeString).getChildrenMap();
-}
+{ return getNode(nodeString).getChildrenMap(); }
 
 //==============================================================================
 /// getFirstPathToNode
@@ -4125,7 +4131,7 @@ ConfigurationManager::getVersionAliases(void) const
 		if(retMap.find(tableName) != retMap.end() &&
 		   retMap[tableName].find(versionAlias) != retMap[tableName].end())
 			continue;  // skip repeats (Note: this also prevents overwriting of Scratch
-			           // alias)
+		               // alias)
 
 		// validate that SubsystemCommonContext aliases only reference Context group tables
 		if(versionAlias == SUBSYSTEM_COMMON_CONTEXT_VERSION_ALIAS ||
@@ -4345,21 +4351,15 @@ const std::set<std::string>& ConfigurationManager::getActiveContextMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getFixedContextMemberNames()
-{
-	return ConfigurationManager::fixedContextMemberNames_;
-}  // end getContextMemberNames()
+{ return ConfigurationManager::fixedContextMemberNames_; }  // end getContextMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getBackboneMemberNames()
-{
-	return ConfigurationManager::backboneMemberNames_;
-}  // end getBackboneMemberNames()
+{ return ConfigurationManager::backboneMemberNames_; }  // end getBackboneMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getIterateMemberNames()
-{
-	return ConfigurationManager::iterateMemberNames_;
-}  // end getIterateMemberNames()
+{ return ConfigurationManager::iterateMemberNames_; }  // end getIterateMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getConfigurationMemberNames(void)
@@ -4394,6 +4394,12 @@ const std::set<std::string>& ConfigurationManager::getConfigurationMemberNames(v
 void ConfigurationManager::initializeFromFhicl(const std::string& fhiclPath)
 {
 	__GEN_COUT__ << "Initializing from fhicl: " << fhiclPath << __E__;
+#ifdef OTS_MAXLITE
+	__GEN_SS__ << "Initializing the configuration from a fhicl file (Macro Maker mode, "
+	              "CONFIGURATION_INIT_FCL) is not available in ots maxlite (no fhiclcpp)."
+	           << __E__;
+	__GEN_SS_THROW__;
+#else
 
 	// https://cdcvs.fnal.gov/redmine/projects/fhicl-cpp/wiki
 
@@ -4612,9 +4618,10 @@ void ConfigurationManager::initializeFromFhicl(const std::string& fhiclPath)
 			__GEN_COUTV__(StringMacros::vectorToString(fes));
 		}
 	}
-
+#endif  // OTS_MAXLITE
 }  // end initializeFromFhicl()
 
+#ifndef OTS_MAXLITE
 //==============================================================================
 /// recursiveInitFromFhiclPSet
 ///		Add records and all children parameters starting at table
@@ -4876,6 +4883,7 @@ void ConfigurationManager::recursiveInitFromFhiclPSet(const std::string& tableNa
 	}
 
 }  // end recursiveInitFromFhiclPSet()
+#endif  // OTS_MAXLITE
 
 //==============================================================================
 /// Returns true if the app is the first ENABLED app in the context. If there are no enabled apps, then return true if app[0].
@@ -5667,6 +5675,8 @@ ConfigurationManager::loadGroupHistory(const std::string& groupAction,
 			fullPath += ConfigurationManager::CONFIGURED_ITERATES_FILE;
 		else if(groupType == "Config Alias")
 			fullPath += ConfigurationManager::CONFIGURED_CONFIG_ALIASES_FILE;
+		else if(groupType == "Run Type")
+			fullPath += ConfigurationManager::CONFIGURED_RUN_TYPES_FILE;
 	}
 	else if(groupAction == "Started")
 	{
@@ -5680,6 +5690,8 @@ ConfigurationManager::loadGroupHistory(const std::string& groupAction,
 			fullPath += ConfigurationManager::STARTED_ITERATES_FILE;
 		else if(groupType == "Config Alias")
 			fullPath += ConfigurationManager::STARTED_CONFIG_ALIASES_FILE;
+		else if(groupType == "Run Type")
+			fullPath += ConfigurationManager::STARTED_RUN_TYPES_FILE;
 	}
 	else if(groupAction == "Configured or Started")
 	{
@@ -5693,6 +5705,8 @@ ConfigurationManager::loadGroupHistory(const std::string& groupAction,
 			fullPath += ConfigurationManager::CONFIGURED_OR_STARTED_ITERATES_FILE;
 		else if(groupType == "Config Alias")
 			fullPath += ConfigurationManager::CONFIGURED_OR_STARTED_CONFIG_ALIASES_FILE;
+		else if(groupType == "Run Type")
+			fullPath += ConfigurationManager::CONFIGURED_OR_STARTED_RUN_TYPES_FILE;
 	}
 
 	if(fullPath == ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH + "/")

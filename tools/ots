@@ -1,5 +1,15 @@
 #!/bin/bash
 
+# macOS ships bash 3.2; this script needs bash 4+ ([[ -v ]], $BASHPID, associative arrays).
+# Rerun under Homebrew's bash (the lite installer requires it on macOS). Linux is unaffected.
+if [ "$(uname -s)" = Darwin ] && [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+	for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+		[ -x $b ] && exec $b "$0" "$@"
+	done
+	echo "ots needs bash 4 or newer; macOS has ${BASH_VERSION}. Run: brew install bash"
+	exit 1
+fi
+
 # Need this earlier to source local scripts
 SCRIPT_DIR="$(
  cd "$(dirname "$(readlink "$0" || printf %s "$0")")"
@@ -42,6 +52,13 @@ displayLogTail() {
 
 # Bash defines HOSTNAME but it's possible that it might not be a FQDN, this specifically enforces that it will be
 export HOSTNAME=${HOSTNAME:-`hostname -f`}
+
+# macOS laptops off the lab network often have a host name that does not resolve (not in DNS),
+# so neither the launch check nor a browser can reach http://<name>:<port>. Use localhost then.
+if [ "$(uname -s)" = Darwin ] && ! perl -MSocket -e 'exit(!gethostbyname($ARGV[0]))' "$HOSTNAME" 2>/dev/null; then
+	echo "ots: host name '${HOSTNAME}' does not resolve on this network; using 'localhost'."
+	export HOSTNAME=localhost
+fi
 
 if [ "x$THIS_HOST" == "x" ]; then
 	THIS_HOST="${HOSTNAME}"
@@ -93,7 +110,11 @@ setupTrace
 ctrlChandler () {
 	out "Caught Ctrl+C -- exiting all launched otsdaq processes..."
 	#try to force kill other ots scripts
-	echo "KILL_ALL" > $OTSDAQ_STARTOTS_QUIT_FILE
+	#Note: a Macro Maker mode session only owns its own host, so it must not write the
+	#	subsystem quit file (every node of the normal mode system obeys that file)
+	if [[ "$ISMACROMAKER" != "1" ]]; then
+		echo "KILL_ALL" > $OTSDAQ_STARTOTS_QUIT_FILE
+	fi
 	echo "KILL_ALL ${THIS_HOST}" > $OTSDAQ_STARTOTS_LOCAL_QUIT_FILE
 	exit 130   # standard exit code for SIGINT
 }
@@ -171,6 +192,7 @@ FIREFOX=0
 BACKUPLOGS=0
 RELAUNCHCHECK=1
 REMOTELAUNCH=1
+REMOTELAUNCH_NEW_HOSTS_ONLY=0 #set during OTS_APP_STARTUP: ssh remote start only for hosts that are new to the Context
 ISREMOTE=0
 ISACTIONONLY=0
 MACROMAKER_MODE=0
@@ -181,9 +203,11 @@ log_label=""
 
 
 
-#at least enable messages from self
-tonS 0-9 -N ots
-tonS 0-9 -N ots_remote_start
+#at least enable messages from self (TRACE shell functions; absent in ots maxlite, which has no TRACE)
+if type tonS >/dev/null 2>&1; then
+	tonS 0-9 -N ots
+	tonS 0-9 -N ots_remote_start
+fi
 
 # OTS_SETUP_TYPE must come from the environment (set by `source setup_ots.sh <type>`
 # and propagated via ssh args to remote starts). Do NOT auto-recover from
@@ -619,12 +643,18 @@ while :; do
 done
 
 
-xdaqPrefix="setsid"			 #setsid to disassociate from terminal, in case terminal group failure brings down all associations
-otsConsoleFwdPrefix="setsid" #setsid to disassociate from terminal, in case terminal group failure brings down all associations
+setsidCmd="setsid"
+if ! command -v setsid >/dev/null 2>&1; then
+	# macOS has no setsid(1). perl's POSIX::setsid then exec keeps the same PID (so $! still tracks
+	# xdaq.exe) in a new session. No spaces: it is expanded unquoted as a command prefix below.
+	setsidCmd='perl -MPOSIX -esetsid;exec(@ARGV)or(exit(127))'
+fi
+xdaqPrefix="$setsidCmd"			 #setsid to disassociate from terminal, in case terminal group failure brings down all associations
+otsConsoleFwdPrefix="$setsidCmd" #setsid to disassociate from terminal, in case terminal group failure brings down all associations
 
 if [ $VALGRIND ==  1 ]; then
 	valgrindTimestamp=$(date +%Y%m%d_%H%M%S)
-	xdaqPrefix="setsid valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --log-file=valgrind_xdaq_${valgrindTimestamp}.log"
+	xdaqPrefix="$setsidCmd valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --log-file=valgrind_xdaq_${valgrindTimestamp}.log"
 	info "Using xdaq launch prefix: ${xdaqPrefix}"
 fi
 
@@ -731,6 +761,10 @@ fi
 OTSDAQ_STARTOTS_ACTION_FILE="${USER_DATA}/ServiceData/StartOTS_action_${THIS_HOST}.cmd" #the targeted hostname action script gives commands to StartOTS scripts running on that host
 OTSDAQ_STARTOTS_QUIT_FILE="${USER_DATA}/ServiceData/StartOTS_action_quit.cmd" #the global quit gives exit commonds to the non-gateway StartOTS scripts
 OTSDAQ_STARTOTS_LOCAL_QUIT_FILE=".StartOTS_${OTS_OWNER}_${OTS_SETUP_TYPE}_action_quit.cmd" #per-(owner,setup-type) local quit: removes only other StartOTS calls of the SAME setup type from the same directory (so e.g. a DQM subsystem relaunch does not kill the main system in the same dir)
+OTSDAQ_STARTOTS_KILLED_PIDS_FILE="${USER_DATA}/ServiceData/StartOTS_killed_pids_${THIS_HOST}.txt" #process IDs killed on purpose by killproc (ots -k, relaunch, Shutdown), so the check after launch does not report them as exited
+if [ -f "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}" ] && [ $(wc -l < "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}") -gt 1000 ]; then #keep the file small
+	tail -n 200 "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}" > "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}.tmp" && mv -f "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}.tmp" "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}"
+fi
 
 if [ $ISREMOTE == 0 ]; then
 	out "ots script path     = ${SCRIPT_DIR}/ots         "
@@ -766,6 +800,11 @@ function killproc
 		out "${Red}${Rev}Killing process ID ${pid} ${type}${RstClr}"
 	fi
 
+	#record the kill, so reportContextsExitedAfterLaunch does not report this process as exited
+	if [ -n "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE:-}" ]; then
+		{ echo "${pid}" >> "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}"; } 2>/dev/null
+	fi
+
 	count=10
 	kill -9 ${pid} >/dev/null 2>&1  #gentler abort sig seems to cause core dumps
 	# kill -0 ${pid} >/dev/null 2>&1
@@ -785,24 +824,44 @@ export -f killproc
 #############################
 # Check if a launched process has already exited.
 # Returns 0 if the process exited (and prints the crash cause), 1 if still running.
+# Optional 4th argument: what to say about the exit (default "exited during launch.").
 function reportExitedProcess
 {
 	local checkPid=$1
 	local checkLog=${2:-}
 	local checkLabel=${3:-Process}
+	local checkWhat=${4:-exited during launch.}
 
 	kill -0 ${checkPid} >/dev/null 2>&1
 	if [ $? -eq 0 ]; then
 		return 1
 	fi
 
-	error "${checkLabel} process (PID ${checkPid}) exited during launch."
+	error "${checkLabel} process (PID ${checkPid}) ${checkWhat}"
 
-	if [ -n "$checkLog" ] && [ -f "$checkLog" ]; then
-		local crashLine
-		crashLine=$(grep -n -E 'terminate called|what\(\):|FATAL|Segmentation fault|Aborted' "$checkLog" | tail -1 | cut -d: -f1)
+	if [ "${QUIET:-1}" == 0 ]; then #verbose mode: the process wrote to the terminal, and an existing log file is from an earlier quiet run
+		out "Verbose mode, so there is no log file: the ${checkLabel} output printed above shows the cause."
+	elif [ -n "$checkLog" ] && [ -f "$checkLog" ]; then
+		local crashLines
+		local crashLine=
+		local firstCrashLine
+		# 'ots_lite_main: fatal' is the first line of the crash backtrace printed by ots lite (SIGSEGV, SIGABRT, SIGBUS)
+		crashLines=($(grep -n -E 'terminate called|what\(\):|FATAL|Segmentation fault|Aborted|ots_lite_main: fatal' "$checkLog" | cut -d: -f1))
+		if [ ${#crashLines[@]} -gt 0 ]; then
+			crashLine=${crashLines[$(( ${#crashLines[@]} - 1 ))]}
+			# a crash message is among the last lines a process writes (before a backtrace of up to
+			# 64 lines); an older match, e.g. a handled error long before the exit, would mislead
+			if (( crashLine + 100 < $(wc -l < "$checkLog") )); then
+				crashLine=
+			fi
+		fi
 		if [ -n "$crashLine" ]; then
-			local startLine=$(( crashLine > 1 ? crashLine - 1 : 1 ))
+			# start at the first match within 20 lines before the last one, so the exception type
+			# and message (terminate called, what():) show together with the backtrace header
+			for firstCrashLine in "${crashLines[@]}"; do
+				(( firstCrashLine >= crashLine - 20 )) && break
+			done
+			local startLine=$(( firstCrashLine > 1 ? firstCrashLine - 1 : 1 ))
 			local endLine=$(( crashLine + 4 ))
 			out "Crash context from ${checkLog} (lines ${startLine}-${endLine}):"
 			sed -n "${startLine},${endLine}p" "$checkLog" | sed 's/^/    /'
@@ -815,6 +874,53 @@ function reportExitedProcess
 	return 0
 }
 export -f reportExitedProcess
+
+#############################
+# Report the contexts of a launch that stopped running soon after it.
+# A context can pass the launch checks (alive file written, http port answering)
+# and still exit seconds later, for example on an exception thrown in a thread it
+# started at construction; the terminal would then show only the successful launch.
+# Run it in the background, like printMainURL, so the terminal comes back right away:
+#	reportContextsExitedAfterLaunch <pid> <label> <log file> [<pid> <label> <log file> ...] &
+# Contexts that are not running when it starts were already reported by the launch
+# checks and are skipped. After OTS_LATE_EXIT_CHECK_SECONDS (default 30; 0 turns the
+# check off) every remaining context that is no longer running is reported with the
+# error from its log, unless ots killed it on purpose (ots -k, a relaunch, Shutdown:
+# killproc lists those in OTSDAQ_STARTOTS_KILLED_PIDS_FILE). Prints nothing when all
+# contexts are still running.
+function reportContextsExitedAfterLaunch
+{
+	local waitSeconds=${OTS_LATE_EXIT_CHECK_SECONDS:-30}
+	[ "$waitSeconds" == 0 ] && return 0
+
+	local pids=() labels=() logs=()
+	while [ $# -ge 3 ]; do
+		if [ -n "$1" ] && kill -0 $1 >/dev/null 2>&1; then
+			pids+=("$1")
+			labels+=("$2")
+			logs+=("$3")
+		fi
+		shift 3
+	done
+	[ ${#pids[@]} -eq 0 ] && return 0
+
+	sleep ${waitSeconds}
+
+	local k
+	local reported=0
+	for k in "${!pids[@]}"; do
+		kill -0 ${pids[$k]} >/dev/null 2>&1 && continue #still running
+		grep -qx "${pids[$k]}" "${OTSDAQ_STARTOTS_KILLED_PIDS_FILE}" 2>/dev/null && continue #killed on purpose by ots
+		echo
+		reportExitedProcess ${pids[$k]} "${logs[$k]}" "${labels[$k]}" "is no longer alive: it exited within ${waitSeconds} s after launch."
+		reported=1
+	done
+	if [ $reported == 1 ]; then
+		warning "ots is no longer fully running on ${THIS_HOST}. Fix the error above (e.g. revert Data/ServiceData/ActiveTableGroups.cfg to the last working group) and relaunch."
+	fi
+	return 0
+}
+export -f reportContextsExitedAfterLaunch
 
 #############################
 # Wait for a context's http port to answer after its is-alive file appeared.
@@ -855,6 +961,32 @@ function reportPortOwner
 	echo
 }
 export -f reportPortOwner
+
+#############################
+# Tell the user how to run this install next to another one whose http port is taken.
+# OTS_MAIN_PORT (set in setup_ots.sh, default 2015) is the one setting to change: normal mode, Wiz
+# mode (unless OTS_WIZ_MODE_MAIN_PORT overrides it) and MacroMaker mode all use it, and ports derived
+# from it move with it: message forwarding (+30000, +30001) and data publishing (-2). So installs
+# must be at least 10 apart, not 1 apart.
+function suggestPortOffset
+{
+	local busyPort=$1
+	out "${Bold}Port ${busyPort} is taken by another program or another otsdaq install on this computer.${RstClr}"
+	out "To run this install alongside it, give this install its own block of ports. In this install's"
+	out "setup_ots.sh, replace the line  export OTS_MAIN_PORT=2015  with, for example:"
+	echo
+	echo '    # N = 0, 1, 2, ... unique per install on this computer: ports 2015, 2025, 2035, ...'
+	echo '    export OTS_MAIN_PORT=$((2015 + 10 * N))'
+	echo
+	echo "  or, one install per user on a shared computer, pick the offset from the user id:"
+	echo
+	echo '    export OTS_MAIN_PORT=$((2015 + 10 * ($(id -u) % 100)))'
+	echo
+	out "Keep installs at least 10 apart (message forwarding uses OTS_MAIN_PORT+30000 and +30001)."
+	out "Then open a new terminal, run 'source setup_ots.sh', and start ots again."
+	echo
+}
+export -f suggestPortOffset
 
 OTS_HTTP_VERIFY_ATTEMPTS=12 #x5s = 60s of patience once alive file is seen
 OTS_HTTP_VERIFY_FAILURES=0  #consecutive http failures with alive file present
@@ -967,6 +1099,7 @@ function killprocs
 		unset ContextPIDArray #done with array of PIDs, so clear
 		unset ContextPIDNameArray #done with array of PIDs, so clear
 		unset ContextPIDIsAliveArray #done with array of PIDs, so clear
+		unset ContextPIDLogArray #done with array of PIDs, so clear
 
 		if [[ $1 == "ownedProcesses" && -v GATEWAY_PID ]]; then #in this case if variable is set, kill gateway too
 			out "${Red}${Rev}Killing Gateway process ID ${GATEWAY_PID}${RstClr}"
@@ -1141,7 +1274,11 @@ fi
 #setup web path before XDAQ setup uses it in xml config files..
 #  ..also make a link to user specified web path.
 if [ "x$OTSDAQ_WEB_PATH" == "x" ]; then  #setup the location for ots web-apps
-	export OTSDAQ_WEB_PATH=${OTSDAQ_UTILITIES_DIR}/WebGUI
+	if [ "x$OTSDAQ_UTILITIES_WEB_DIR" != "x" ]; then #web code lives in the otsdaq-utilities-web repo
+		export OTSDAQ_WEB_PATH=${OTSDAQ_UTILITIES_WEB_DIR}/WebGUI
+	else
+		export OTSDAQ_WEB_PATH=${OTSDAQ_UTILITIES_DIR}/WebGUI
+	fi
 fi
 rm $OTSDAQ_WEB_PATH/UserWebPath &>/dev/null  #delete link first, hide output
 ln -s $USER_WEB_PATH $OTSDAQ_WEB_PATH/UserWebPath &>/dev/null  #make link, hide output
@@ -1260,6 +1397,13 @@ elif [ "x$ARTDAQ_DATABASE_TYPE" == "xmongodb" ]; then
 		out "mongodb identified as configuration DB"
 	fi
 
+elif [ "x$ARTDAQ_DATABASE_TYPE" == "xtextdb" ]; then
+	# plain text store (Text_configInterface; used by ots maxlite): no index rebuild or
+	# artdaq-database table conversions apply
+	if [ $ISREMOTE == 0 ]; then #dont printout if remote
+		out "text configuration store identified as configuration DB"
+	fi
+
 else
 
 	out "${Red}${Bold}${Blink}Fatal Error${RstClr}."
@@ -1354,7 +1498,8 @@ launchOTSMacromaker() {
 
 	#clear stale quit sentinels from a previous session so the relaunch verification loop
 	#(see "Exit of (stale) ots..." at ~line 1231) doesn't bail before displayLogTail runs
-	echo "0" > $OTSDAQ_STARTOTS_QUIT_FILE
+	#Note: only the local quit file; Macro Maker mode ignores the subsystem quit file and must not
+	#	write it (it belongs to the gateway of the normal mode system)
 	echo "0" > $OTSDAQ_STARTOTS_LOCAL_QUIT_FILE
 
 	out #blank line
@@ -1379,6 +1524,7 @@ launchOTSMacromaker() {
 	unset ContextPIDArray #reset
 	unset ContextPIDNameArray #reset
 	unset ContextPIDIsAliveArray #reset
+	unset ContextPIDLogArray #reset
 
 	export MACROMAKER_MODE=1
 	#parameters are shifted during initial parsing, so the filename input should always be at $1
@@ -1397,10 +1543,22 @@ launchOTSMacromaker() {
 		exit
 	fi
 
-	if [[ "$1" = /* ]]; then #absolute path
-		export CONFIGURATION_INIT_FCL=$1
+	#remove invisible characters that come along when a command is copied from a web page or
+	#	document (non-breaking space, zero-width space, byte order mark, carriage return);
+	#	the shell keeps them as part of the filename and then the file can not be found
+	local macroMakerModeFclPath="$1"
+	macroMakerModeFclPath="${macroMakerModeFclPath//$'\xc2\xa0'/}" #non-breaking space
+	macroMakerModeFclPath="${macroMakerModeFclPath//$'\xe2\x80\x8b'/}" #zero-width space
+	macroMakerModeFclPath="${macroMakerModeFclPath//$'\xef\xbb\xbf'/}" #byte order mark
+	macroMakerModeFclPath="${macroMakerModeFclPath//$'\r'/}" #carriage return
+	if [[ "$macroMakerModeFclPath" != "$1" ]]; then
+		warning "Removed invisible characters (e.g. a non-breaking space) from the fcl file path parameter. This usually happens when the command is copied from a web page or document."
+	fi
+
+	if [[ "$macroMakerModeFclPath" = /* ]]; then #absolute path
+		export CONFIGURATION_INIT_FCL=$macroMakerModeFclPath
 	else
-		export CONFIGURATION_INIT_FCL="${PWD}/$1"
+		export CONFIGURATION_INIT_FCL="${PWD}/$macroMakerModeFclPath"
 	fi
 
 	out "CONFIGURATION_INIT_FCL = ${CONFIGURATION_INIT_FCL}"
@@ -1456,6 +1614,7 @@ launchOTSMacromaker() {
 		OTS_CONTEXT_UP="$(curl -m 3 http://${THIS_HOST}:${PORT} >/dev/null 2>&1 || echo 'bad')" #detect if http server has gone up
 		# out "OTS_CONTEXT_UP=${OTS_CONTEXT_UP}"
 		if [ "$OTS_CONTEXT_UP" != "bad" ]; then
+			suggestPortOffset ${PORT}
 			die "MacroMaker mode context http PORT is already in use! http://${THIS_HOST}:${PORT}"
 		fi
 	fi
@@ -1599,6 +1758,12 @@ launchOTSMacromaker() {
 	ContextPIDArray+=($LAST_OTS_PID)
 	ContextPIDNameArray+=("MacroMakerMode")
 	ContextPIDIsAliveArray+=(1)
+	ContextPIDLogArray+=("${OTSDAQ_LOG_DIR}/otsdaq_quiet_run-mm-${THIS_HOST}.txt")
+
+	#report the context if it exits soon after launch (not for a remote launch: it would hold the ssh session open)
+	if [ $ISREMOTE == 0 ]; then
+		reportContextsExitedAfterLaunch ${LAST_OTS_PID} "MacroMaker" "${OTSDAQ_LOG_DIR}/otsdaq_quiet_run-mm-${THIS_HOST}.txt" &
+	fi
 
 } #end launchOTSMacromaker
 export -f launchOTSMacromaker
@@ -1633,6 +1798,7 @@ launchOTSWiz() {
 	unset ContextPIDArray #reset
 	unset ContextPIDNameArray #reset
 	unset ContextPIDIsAliveArray #reset
+	unset ContextPIDLogArray #reset
 
 	#(re)setup user ssh tunnels in case they have timed out
 	if declare -F otsUserSshTunnels > /dev/null; then
@@ -1680,7 +1846,7 @@ launchOTSWiz() {
 		cp ${USER_DATA}/MessageFacilityConfigurations/MessageFacility_dev.fcl ${USER_DATA}/MessageFacilityConfigurations/MessageFacilityWiz.fcl
 	fi
 	PORTMFOFF=$((30000 + $PORT))
-	sed -i s/30000/${PORTMFOFF}/g ${USER_DATA}/MessageFacilityConfigurations/MessageFacilityWiz.fcl
+	sed -i.otsbak s/30000/${PORTMFOFF}/g ${USER_DATA}/MessageFacilityConfigurations/MessageFacilityWiz.fcl; rm -f ${USER_DATA}/MessageFacilityConfigurations/MessageFacilityWiz.fcl.otsbak  # -i.otsbak works on GNU and BSD (macOS) sed
 
 	#this fcl tells the MF library used by ots source how to behave
 	export OTSDAQ_LOG_FHICL=${USER_DATA}/MessageFacilityConfigurations/MessageFacilityWiz.fcl
@@ -1698,8 +1864,8 @@ launchOTSWiz() {
 
 		#modify the PORT to avoid wiz mode conflicts
 		PORTMFOFF1=$((30001 + $PORT)) #make PORT + 1
-		sed -i s/30001/${PORTMFOFF1}/g ${USER_DATA}/MessageFacilityConfigurations/QuietForwarder.cfg
-		sed -i s/30000/${PORTMFOFF}/g ${USER_DATA}/MessageFacilityConfigurations/QuietForwarder.cfg
+		sed -i.otsbak s/30001/${PORTMFOFF1}/g ${USER_DATA}/MessageFacilityConfigurations/QuietForwarder.cfg
+		sed -i.otsbak s/30000/${PORTMFOFF}/g ${USER_DATA}/MessageFacilityConfigurations/QuietForwarder.cfg; rm -f ${USER_DATA}/MessageFacilityConfigurations/QuietForwarder.cfg.otsbak
 
 		#RAR nov 2019 -- always send forwarder to file (with new trace, verbose mode is handled by trace, no need to printout twice)
 		#if [ $QUIET == 1 ]; then
@@ -1748,7 +1914,7 @@ launchOTSWiz() {
 
 
 
-	out "Starting wiz mode on PORT ${PORT}; to change, please setup environment variable OTS_WIZ_MODE_MAIN_PORT."
+	out "Starting wiz mode on PORT ${PORT}; to change, please setup environment variable OTS_MAIN_PORT (OTS_WIZ_MODE_MAIN_PORT overrides it for Wiz mode only)."
 	out "Wiz mode ots context is defined by ${XDAQ_CONFIGURATION_DATA_PATH}/otsConfiguration_Wizard_CMake_Run.xml"
 
 	#attempt to avoid false starts by xdaq by detecting constructor, and relaunching
@@ -1762,6 +1928,7 @@ launchOTSWiz() {
 		OTS_CONTEXT_UP="$(curl -m 3 http://${THIS_HOST}:${PORT} >/dev/null 2>&1 || echo 'bad')" #detect if previous http server has gone down
 		# out "OTS_CONTEXT_UP=${OTS_CONTEXT_UP}"
 		if [ "$OTS_CONTEXT_UP" != "bad" ]; then
+			suggestPortOffset ${PORT}
 			die "Wiz context http PORT is already in use! http://${THIS_HOST}:${PORT}"
 		fi
 	fi
@@ -1908,6 +2075,12 @@ launchOTSWiz() {
 	ContextPIDArray+=($LAST_OTS_PID)
 	ContextPIDNameArray+=("WizMode")
 	ContextPIDIsAliveArray+=(1)
+	ContextPIDLogArray+=("${OTSDAQ_LOG_DIR}/otsdaq_quiet_run-wiz-${THIS_HOST}.txt")
+
+	#report the context if it exits soon after launch (not for a remote launch: it would hold the ssh session open)
+	if [ $ISREMOTE == 0 ]; then
+		reportContextsExitedAfterLaunch ${LAST_OTS_PID} "Wizard" "${OTSDAQ_LOG_DIR}/otsdaq_quiet_run-wiz-${THIS_HOST}.txt" &
+	fi
 
 } #end launchOTSWiz
 export -f launchOTSWiz
@@ -1970,6 +2143,9 @@ launchOTS() {
 			out "${Purple}${REV} *******    Launching ots Non-gateway Apps!    ******* ${RstClr}"
 
 			#copy once in NON-GATEWAY launch if file not already created (by GATEWAY launch copy)
+			# Note: at Startup (OTS_APP_STARTUP) the Gateway renews this copy from the active Context
+			#	before it commands the scripts (GatewaySupervisor::launchStartOTSCommand), so the
+			#	contexts launched below are the ones of the active Context.
 			if [ ! -f ${XDAQ_CONFIGURATION_DATA_PATH}/${XDAQ_OTS_XML}.xml ]; then
 				cp ${XDAQ_CONFIGURATION_DATA_PATH}/${XDAQ_CONFIGURATION_XML}.xml ${XDAQ_CONFIGURATION_DATA_PATH}/${XDAQ_OTS_XML}.xml
 			fi
@@ -2116,6 +2292,7 @@ launchOTS() {
 	unset ContextPIDArray #reset
 	unset ContextPIDNameArray #reset
 	unset ContextPIDIsAliveArray #reset
+	unset ContextPIDLogArray #reset
 
 
 	#(re)setup user ssh tunnels in case they have timed out
@@ -2238,6 +2415,7 @@ launchOTS() {
 
 							#cleanup alive files
 							rm ${OTSDAQ_LOG_DIR}/otsdaq_is_alive* &>/dev/null #hide output #remove alive file
+							rm -f ${SERVICE_DATA_PATH}/GatewayUDPRemoteControl.dat #rewritten by the Gateway at startup (printGatewayUDPRemoteControl)
 
 							if [ $ISREMOTE == 1 ]; then
 								# A remote-launched script does not run the gateway-driven stale-script
@@ -2265,6 +2443,7 @@ launchOTS() {
 								# out "OTS_CONTEXT_UP=${OTS_CONTEXT_UP}"
 								if [ "$OTS_CONTEXT_UP" != "bad" ]; then
 									reportPortOwner ${PORT} "gateway pre-launch check, still in use after retry"
+									suggestPortOffset ${PORT}
 									die "Gateway context http PORT is already in use! http://${THIS_HOST}:${PORT}"
 								fi
 							fi
@@ -2447,6 +2626,22 @@ launchOTS() {
 		fi
 	done < ${XDAQ_CONFIGURATION_DATA_PATH}/${XDAQ_OTS_XML}.xml
 
+	# names of one machine written two ways (mu2e-cfo-01 vs mu2e-cfo-01.fnal.gov) count as two hosts:
+	# the short one is ssh-launched, and that ots kills this host's contexts (including the Gateway) at startup
+	if [ $ISREMOTE == 0 ]; then
+		uniqueHostnames=()
+		for contextHost in "${THIS_HOST}" "${contextHostname[@]}"; do
+			[[ " ${uniqueHostnames[*]} " == *" ${contextHost} "* ]] || uniqueHostnames+=("${contextHost}")
+		done
+		for (( i=0; i<${#uniqueHostnames[@]}; i++ )); do
+			for (( j=i+1; j<${#uniqueHostnames[@]}; j++ )); do
+				if [[ "${uniqueHostnames[$i]%%.*}" == "${uniqueHostnames[$j]%%.*}" ]]; then
+					warning "Context host names '${uniqueHostnames[$i]}' and '${uniqueHostnames[$j]}' differ only by domain name, but ots treats them as different hosts (this host is '${THIS_HOST}'). If they are the same machine, a second ots is launched there by ssh and kills this host's contexts, including the Gateway. Write the context Address the same way in the XDAQContextTable."
+				fi
+			done
+		done
+	fi
+
 
 	####################################################################
 	########### 		launch non-Gateway contexts 		############
@@ -2495,6 +2690,7 @@ launchOTS() {
 			# out "OTS_CONTEXT_UP=${OTS_CONTEXT_UP}"
 			if [ "$OTS_CONTEXT_UP" != "bad" ]; then
 				reportPortOwner ${PORT} "context '${xdaqContextUID[$i]}' pre-launch check, still in use after retry"
+				suggestPortOffset ${PORT}
 				die "Context http PORT is already in use! http://${THIS_HOST}:${PORT}"
 			fi
 		fi
@@ -2524,6 +2720,7 @@ launchOTS() {
 		ContextPIDArray+=($LAST_OTS_PID)
 		ContextPIDNameArray+=(${xdaqContextUID[$i]})
 		ContextPIDIsAliveArray+=(1)
+		ContextPIDLogArray+=("${OTSDAQ_LOG_DIR}/otsdaq_quiet_run-${THIS_HOST}-${PORT}.txt")
 
 		i=$(( $i + 1 ))
 	done
@@ -2548,6 +2745,7 @@ launchOTS() {
 		unset ContextPIDArray #reset
 		unset ContextPIDNameArray #reset
 		unset ContextPIDIsAliveArray #reset
+		unset ContextPIDLogArray #reset
 		i=0
 		j=0
 		for PORT in "${xdaqPort[@]}"
@@ -2718,6 +2916,7 @@ launchOTS() {
 			ContextPIDArray+=($LAST_OTS_PID)
 			ContextPIDNameArray+=(${xdaqContextUID[$i]})
 			ContextPIDIsAliveArray+=(1)
+			ContextPIDLogArray+=("${OTSDAQ_LOG_DIR}/otsdaq_quiet_run-${THIS_HOST}-${PORT}.txt")
 			#ContextPIDArray+=(${TempContextPIDArray[$j]})
 
 
@@ -2737,10 +2936,16 @@ launchOTS() {
 
 		remoteHostCount=$((${#contextHostname[@]} -1 - ${#xdaqPort[@]}))
 
-		unset remoteLaunchHosts
+		if [[ $REMOTELAUNCH_NEW_HOSTS_ONLY == 1 ]]; then
+			#keep remoteLaunchHosts, so only hosts without an ots script running are started
+			out #blank line
+			info "Checking for remote hosts that are new to the Context (to disable remote start, use ots -s)...${RstClr}"
+		else
+			unset remoteLaunchHosts
 
-		out #blank line
-		info "Launching ${remoteHostCount} remote host otsdaq Context procesess (to disable remote start, use ots -s)...${RstClr}"
+			out #blank line
+			info "Launching ${remoteHostCount} remote host otsdaq Context procesess (to disable remote start, use ots -s)...${RstClr}"
+		fi
 
 		for host in "${contextHostname[@]}"
 		do
@@ -2826,6 +3031,19 @@ launchOTS() {
 	elif [[ $ISGATEWAYLAUNCH == 1 ]]; then
 		printMainURL &
 		PRINT_MAIN_URL_PID=$!
+	fi
+
+	#report contexts that exit soon after launch (not for a remote launch: it would hold the ssh session open)
+	if [ $ISREMOTE == 0 ]; then
+		lateCheckArgs=()
+		if [[ $ISGATEWAYLAUNCH == 1 && -v GATEWAY_PID ]]; then
+			lateCheckArgs+=("${GATEWAY_PID}" "Gateway" "${OTSDAQ_LOG_DIR}/${gatewayLogFilename}")
+		fi
+		for lateCheckIndex in "${!ContextPIDArray[@]}"; do
+			lateCheckArgs+=("${ContextPIDArray[$lateCheckIndex]}" "Non-gateway ${ContextPIDNameArray[$lateCheckIndex]}" "${ContextPIDLogArray[$lateCheckIndex]}")
+		done
+		reportContextsExitedAfterLaunch "${lateCheckArgs[@]}" &
+		unset lateCheckArgs lateCheckIndex
 	fi
 
 
@@ -5363,6 +5581,28 @@ otsDataDiskCheck() {
 # Log rollover is also handled.
 mkdir -p tmp
 ACTION_HANDLER_LOG="tmp/otsActionsHandler_${OTS_SETUP_TYPE}-${THIS_HOST}.$$"
+# Gateway UDP Remote Control (FSM commands and status queries): unlike the MacroMaker and
+# ConfigurationGUI remote controls it is enabled in the Context group (GatewaySupervisorTable),
+# not by env vars, so the Gateway writes its address to ServiceData/GatewayUDPRemoteControl.dat once its socket is
+# bound ("<ip> <port> <fsmCommandsEnabled>") or "disabled". $1 = seconds to wait for the file.
+printGatewayUDPRemoteControl() {
+	local GATEWAY_UDP_FILE=${SERVICE_DATA_PATH}/GatewayUDPRemoteControl.dat
+	local waitSeconds=${1:-0} indent=${2:-} i=0 gwIp gwPort gwFsm
+	while [ ! -s ${GATEWAY_UDP_FILE} ] && [ $i -lt $((waitSeconds * 2)) ]; do
+		sleep 0.5
+		i=$((i + 1))
+	done
+	[ -s ${GATEWAY_UDP_FILE} ] || return 0
+	read -r gwIp gwPort gwFsm < ${GATEWAY_UDP_FILE}
+	[ "${gwIp}" == "disabled" ] && return 0
+	if [ "${gwFsm}" == "1" ]; then
+		out "${indent}Gateway UDP Remote Control at ${Bold}${gwIp}:${gwPort}${RstClr} (GatewaySupervisorTable: IPAddress/PortForStateChangesOverUDP)"
+	else
+		out "${indent}Gateway UDP Remote Control at ${Bold}${gwIp}:${gwPort}${RstClr} (status queries only: EnableStateChangesOverUDP is off)"
+	fi
+	out "${indent}       at terminal: ${Bold}ots_drive_udp_test${RstClr} ${gwIp} ${gwPort}"
+}
+
 otsActionHandler() {
 
 	bpid=$BASHPID
@@ -5376,7 +5616,9 @@ otsActionHandler() {
 	if [[ ($ISCONFIG == 1) || ($ISMACROMAKER == 1) || ($ISACTIONONLY == 1) || ("${THIS_HOST}" == "${gatewayHostname}") ]]; then
 		out "The script, on ${THIS_HOST}, is the gateway ots script, so it will drive the exit of ots scripts running on other hosts."
 
-		if [ $REMOTELAUNCH == 1 ]; then #only kill other ots scripts if remote launch was enabled
+		#Note: a Macro Maker mode session only owns its own host, so it never writes the subsystem
+		#	quit file (every node of the normal mode system obeys that file)
+		if [[ $REMOTELAUNCH == 1 && $ISMACROMAKER == 0 ]]; then #only kill other ots scripts if remote launch was enabled
 			echo "EXIT_LOOP" > $OTSDAQ_STARTOTS_QUIT_FILE
 		fi
 
@@ -5387,7 +5629,9 @@ otsActionHandler() {
 
 		#clear files initially
 		echo "0" > $OTSDAQ_STARTOTS_ACTION_FILE
-		echo "0" > $OTSDAQ_STARTOTS_QUIT_FILE
+		if [ $ISMACROMAKER == 0 ]; then
+			echo "0" > $OTSDAQ_STARTOTS_QUIT_FILE
+		fi
 		echo "0" > $OTSDAQ_STARTOTS_LOCAL_QUIT_FILE
 	else
 		sleep 10 #non gateways sleep for a while, to give time to quit stale scripts
@@ -5416,6 +5660,9 @@ otsActionHandler() {
 	fi
 	if [ "x$OTS_CONFIG_UDP_IP" != "x" ] && [ "x$OTS_CONFIG_UDP_PORT" != "x" ]; then
 		out "\tConfigurationGUI UDP Remote Control at ${Bold}${OTS_CONFIG_UDP_IP}:${OTS_CONFIG_UDP_PORT}${RstClr} (\$OTS_CONFIG_UDP_IP : \$OTS_CONFIG_UDP_PORT)"
+	fi
+	if [[ ($ISCONFIG == 0) && ($ISMACROMAKER == 0) && ("${THIS_HOST}" == "${gatewayHostname}") ]]; then
+		printGatewayUDPRemoteControl 0 "\t"
 	fi
 
 	#listen for file commands
@@ -5493,11 +5740,12 @@ otsActionHandler() {
 			out "self-pid=${BASHPID}: Starting up non-gateway contexts..."
 			out " "
 
-			#prevent remote ssh launches
-			TMP_REMOTELAUNCH=$REMOTELAUNCH
-			REMOTELAUNCH=0
+			#prevent remote ssh launches to hosts that already have an ots script running (they
+			#	got this same command); a host that is new to the Context has no script yet, so
+			#	it is still started by ssh (only if remote launch is enabled for this script)
+			REMOTELAUNCH_NEW_HOSTS_ONLY=1
 			launchOTS nongateway #launch all non-gateway apps
-			REMOTELAUNCH=$TMP_REMOTELAUNCH
+			REMOTELAUNCH_NEW_HOSTS_ONLY=0
 
 		elif [ "$OTSDAQ_STARTOTS_ACTION" == "LAUNCH_WIZ" ]; then
 
@@ -5650,7 +5898,7 @@ otsActionHandler() {
 				DO_LOG_ROLLOVER=1
 			fi
 
-		elif [[ "${OTSDAQ_STARTOTS_ACTION:-"0"}" != "0"  || "${OTSDAQ_STARTOTS_QUIT:-"0"}" != "0" ]]; then
+		elif [[ "${OTSDAQ_STARTOTS_ACTION:-"0"}" != "0"  || ( "${OTSDAQ_STARTOTS_QUIT:-"0"}" != "0" && $ISMACROMAKER == 0 ) ]]; then #Macro Maker mode ignores the subsystem quit file
 
 			error "self-pid=${BASHPID}: Exiting ots script.. Unrecognized command !=0 in Action:${OTSDAQ_STARTOTS_ACTION}-Quit:${OTSDAQ_STARTOTS_QUIT}-Local:${OTSDAQ_STARTOTS_LOCAL_QUIT} (length=${#OTSDAQ_STARTOTS_ACTION})"
 			exit
@@ -6820,13 +7068,16 @@ otsActionHandler >${ACTION_HANDLER_LOG} 2>&1 <&- &
 ACTION_HANDLER_PID=$!
 out "Action handler (pid = ${ACTION_HANDLER_PID}) log is here:"
 out "       ${Bold}less -R${RstClr} ${Yellow}${ACTION_HANDLER_LOG}${RstClr} (use less -R to see colorized version)"
-if [ "x$OTS_MACROMAKER_UDP_IP" != "x" ] && [ "x$OTS_MACROMAKER_UDP_PORT" != "x" ]; then
+if [ $ISREMOTE == 0 ] && [ "x$OTS_MACROMAKER_UDP_IP" != "x" ] && [ "x$OTS_MACROMAKER_UDP_PORT" != "x" ]; then
 	out "MacroMaker UDP Remote Control at ${Bold}${OTS_MACROMAKER_UDP_IP}:${OTS_MACROMAKER_UDP_PORT}${RstClr} (\$OTS_MACROMAKER_UDP_IP : \$OTS_MACROMAKER_UDP_PORT)"
 	out "       at terminal: ${Bold}ots_mm_udp_test${RstClr} ${OTS_MACROMAKER_UDP_IP} ${OTS_MACROMAKER_UDP_PORT}"
 fi
-if [ "x$OTS_CONFIG_UDP_IP" != "x" ] && [ "x$OTS_CONFIG_UDP_PORT" != "x" ]; then
+if [ $ISREMOTE == 0 ] && [ "x$OTS_CONFIG_UDP_IP" != "x" ] && [ "x$OTS_CONFIG_UDP_PORT" != "x" ]; then
 	out "ConfigurationGUI UDP Remote Control at ${Bold}${OTS_CONFIG_UDP_IP}:${OTS_CONFIG_UDP_PORT}${RstClr} (\$OTS_CONFIG_UDP_IP : \$OTS_CONFIG_UDP_PORT)"
 	out "       at terminal: ${Bold}ots_cfg_udp_test${RstClr} ${OTS_CONFIG_UDP_IP} ${OTS_CONFIG_UDP_PORT}"
+fi
+if [[ ($ISCONFIG == 0) && ($ISMACROMAKER == 0) && ($ISACTIONONLY == 0) && ("${THIS_HOST}" == "${gatewayHostname}") ]]; then
+	printGatewayUDPRemoteControl 10 #the Gateway writes the file during startup
 fi
 
 #exec >/dev/null 2>&1 </dev/null # output redirections stop getting a SIGTTOU when run remotely which will kill us

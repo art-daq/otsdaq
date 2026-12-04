@@ -39,9 +39,7 @@ SOAPMessenger::SOAPMessenger(const SOAPMessenger& aSOAPMessenger)
 std::string SOAPMessenger::send(XDAQ_CONST_CALL xdaq::ApplicationDescriptor* ind,
                                 xoap::MessageReference                       message)
 
-{
-	return SOAPUtilities::receive(sendWithSOAPReply(ind, message));
-}
+{ return SOAPUtilities::receive(sendWithSOAPReply(ind, message)); }
 
 //==============================================================================
 std::string SOAPMessenger::send(XDAQ_CONST_CALL xdaq::ApplicationDescriptor* d,
@@ -80,21 +78,19 @@ std::string SOAPMessenger::send(XDAQ_CONST_CALL xdaq::ApplicationDescriptor* ind
                                 std::string                                  cmd,
                                 SOAPParameters                               parameters)
 
-{
-	return SOAPUtilities::receive(sendWithSOAPReply(ind, cmd, parameters));
-}
+{ return SOAPUtilities::receive(sendWithSOAPReply(ind, cmd, parameters)); }
 
 //==============================================================================
 xoap::MessageReference SOAPMessenger::sendWithSOAPReply(
     XDAQ_CONST_CALL xdaq::ApplicationDescriptor* ind, std::string cmd)
 
-{
-	return sendWithSOAPReply(ind, SOAPUtilities::makeSOAPMessageReference(cmd));
-}
+{ return sendWithSOAPReply(ind, SOAPUtilities::makeSOAPMessageReference(cmd)); }
 
 //==============================================================================
 xoap::MessageReference SOAPMessenger::sendWithSOAPReply(
-    XDAQ_CONST_CALL xdaq::ApplicationDescriptor* ind, xoap::MessageReference message)
+    XDAQ_CONST_CALL xdaq::ApplicationDescriptor* ind,
+    xoap::MessageReference                       message,
+    unsigned int                                 replyTimeoutSeconds /* = 300 */)
 
 {
 	// const_cast away the const
@@ -105,8 +101,9 @@ xoap::MessageReference SOAPMessenger::sendWithSOAPReply(
 	try
 	{
 		message->getMimeHeaders()->setHeader("Content-Location", d->getURN());
-		message->getMimeHeaders()->setHeader("xdaq-pthttp-connection-timeout",
-		                                     "300" /*seconds*/);
+		message->getMimeHeaders()->setHeader(
+		    "xdaq-pthttp-connection-timeout",
+		    std::to_string(replyTimeoutSeconds) /*seconds*/);
 
 		//__COUT__ << d->getURN() << __E__;
 		//__COUT__ << SOAPUtilities::translate(message) << __E__;

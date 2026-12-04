@@ -6,9 +6,12 @@
 
 #include "artdaq-core/Utilities/configureMessageFacility.hh"
 #include "artdaq/BuildInfo/GetPackageBuildInfo.hh"
+#ifndef OTS_MAXLITE
 #include "fhiclcpp/make_ParameterSet.h"
 #include "messagefacility/MessageLogger/MessageLogger.h"
+#endif
 
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <thread>  //for std::thread
@@ -130,6 +133,7 @@ void FEVInterfacesManager::createInterfaces(void)
 			__CFG_COUTTV__(theFEInterfaces_[interface.first]
 			                   ->VStateMachine::parentSupervisor_->getSupervisorUID());
 		}
+#ifndef OTS_MAXLITE  // cet::exception exists only with cetlib
 		catch(const cet::exception& e)
 		{
 			__CFG_SS__
@@ -141,6 +145,7 @@ void FEVInterfacesManager::createInterfaces(void)
 			__COUT_ERR__ << ss.str();
 			__CFG_SS_THROW__;
 		}
+#endif
 		catch(const std::runtime_error& e)
 		{
 			__CFG_SS__
@@ -1848,7 +1853,7 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 						            << "' current value: " << doublePair.second.first
 						            << __E__;
 					        }  // end double loop
-				        }      // end update current value to initial value for all
+				        }  // end update current value to initial value for all
 				        // dimensional parameters
 
 				        for(dimensionIterationCnt[dimension] =
@@ -1886,8 +1891,8 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 							            << "' current value: " << doublePair.second.first
 							            << __E__;
 						        }  // end double loop
-					        }      // end update current value to next value for all
-					               // dimensional parameters
+					        }  // end update current value to next value for all
+					        // dimensional parameters
 				        }
 				        __GEN_COUT__ << "Completed dimension[" << dimension
 				                     << "] number of iterations := "
@@ -2336,8 +2341,8 @@ void FEVInterfacesManager::runFEMacro(const std::string& interfaceID,
 			    returnStrings[returnStrings.size() - 1]));
 			//
 			//			__CFG_COUT__ << argsOut[argsOut.size()-1].first << __E__;
-			__CFG_COUTT__ << (uint64_t) & (returnStrings[returnStrings.size() - 1])
-			                                  << __E__;
+			__CFG_COUTT__ << (uint64_t)&(returnStrings[returnStrings.size() - 1])
+			              << __E__;
 		}
 	}
 

@@ -1,5 +1,6 @@
 #include "otsdaq/ConfigurationInterface/ConfigurationTree.h"
 
+#include <algorithm>  // std::count
 #include <typeinfo>
 
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
@@ -130,9 +131,7 @@ ConfigurationTree::~ConfigurationTree(void)
 ///	depth of 1 means include this node's children's values, etc..
 ///	depth of -1 means print full tree
 void ConfigurationTree::print(const unsigned int& depth, std::ostream& out) const
-{
-	recursivePrint(*this, depth, out, "\t");
-}  // end print()
+{ recursivePrint(*this, depth, out, "\t"); }  // end print()
 
 //==============================================================================
 void ConfigurationTree::recursivePrint(const ConfigurationTree& t,
@@ -1082,7 +1081,7 @@ bool ConfigurationTree::isDefaultValue(void) const
 		   getValueType() == TableViewColumnInfo::TYPE_YES_NO)
 			return getValueAsString() ==
 			       TableViewColumnInfo::DATATYPE_BOOL_DEFAULT;  // default to OFF, NO,
-			                                                    // FALSE
+		                                                        // FALSE
 		else if(getValueType() == TableViewColumnInfo::TYPE_COMMENT)
 			return getValueAsString() == TableViewColumnInfo::DATATYPE_COMMENT_DEFAULT ||
 			       getValueAsString() ==
@@ -1120,7 +1119,7 @@ const std::string& ConfigurationTree::getDefaultValue(void) const
 		   getValueType() == TableViewColumnInfo::TYPE_TRUE_FALSE ||
 		   getValueType() == TableViewColumnInfo::TYPE_YES_NO)
 			return TableViewColumnInfo::DATATYPE_BOOL_DEFAULT;  // default to OFF, NO,
-			                                                    // FALSE
+		                                                        // FALSE
 		else if(getValueType() == TableViewColumnInfo::TYPE_COMMENT)
 			return TableViewColumnInfo::
 			    DATATYPE_COMMENT_DEFAULT;  // in case people delete default comment, allow blank also
@@ -1671,7 +1670,7 @@ std::string ConfigurationTree::nodeDump(bool forcePrintout) const
 	}
 	catch(...)
 	{
-	}             // ignore errors
+	}  // ignore errors
 	ss << __E__;  //add newline in case of exceptions mid-stringstream
 
 	try
@@ -1824,17 +1823,13 @@ std::string ConfigurationTree::getNodeType(void) const
 /// isGroupLinkNode
 ///	if true, then this is a group link node
 bool ConfigurationTree::isGroupLinkNode(void) const
-{
-	return (isLinkNode() && groupId_ != "");
-}
+{ return (isLinkNode() && groupId_ != ""); }
 
 //==============================================================================
 /// isUIDLinkNode
 ///	if true, then this is a uid link node
 bool ConfigurationTree::isUIDLinkNode(void) const
-{
-	return (isLinkNode() && groupId_ == "");
-}  // end isUIDLinkNode()
+{ return (isLinkNode() && groupId_ == ""); }  // end isUIDLinkNode()
 
 //==============================================================================
 /// isGroupIDNode
@@ -1848,9 +1843,7 @@ bool ConfigurationTree::isGroupIDNode(void) const
 /// isUIDNode
 ///	if true, then this is a uid node
 bool ConfigurationTree::isUIDNode(void) const
-{
-	return (row_ != TableView::INVALID && col_ == TableView::INVALID);
-}
+{ return (row_ != TableView::INVALID && col_ == TableView::INVALID); }
 
 //==============================================================================
 /// getCommonFields
@@ -2008,7 +2001,7 @@ std::vector<ConfigurationTree::RecordField> ConfigurationTree::getCommonFields(
 				}
 			}
 		}  // end table column loop
-	}      // end no record handling
+	}  // end no record handling
 
 	for(unsigned int i = 0; i < recordList.size(); ++i)
 	{
@@ -2529,7 +2522,7 @@ void ConfigurationTree::recursiveGetCommonFields(
 				    inFirstRecord  // continue inFirstRecord (or not) depth search
 				);
 		}  // end handle unique link node
-	}      // end field node loop
+	}  // end field node loop
 }  // end recursiveGetCommonFields()
 
 //==============================================================================
@@ -2578,7 +2571,7 @@ ConfigurationTree::getChildrenByPriority(
 			    std::pair<std::string, ConfigurationTree>(
 			        childName, this->getNode(childName, true)));
 		}  // end children within priority loop
-	}      // end children by priority loop
+	}  // end children by priority loop
 
 	//__COUT__ << "Done w/Children of node: " << getValueAsString() << __E__;
 	return retVector;
@@ -2682,7 +2675,7 @@ bool ConfigurationTree::passFilterMap(
 
 		if(skip)
 			break;  // no match for this field, so stop checking and skip this
-			        // record
+		            // record
 	}
 	return !skip;
 }  //end passFilterMap()
