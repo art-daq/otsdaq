@@ -43,6 +43,8 @@ namespace ots
 ///
 ///	Note: publish is non-blocking. If the broker is unreachable, records are queued
 /// 	(and eventually dropped) by librdkafka, and never hold up a request.
+///	Note: after the instance is destroyed at process exit, publish does nothing, so it is
+/// 	safe to call from destructors (e.g. the Gateway's "ots shutdown." logbook entry).
 class OtsKafkaPublisher
 {
   public:
