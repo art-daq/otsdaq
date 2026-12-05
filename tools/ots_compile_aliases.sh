@@ -10,6 +10,19 @@ ots_spack_is_1_1() {
 ots_mpd_generator_option() {
 	if ots_spack_is_1_1; then echo ""; else echo "-G Ninja"; fi
 }
+# Spack 1.1 remembers the selected spack-mpd project per terminal session (a terminal set up before selecting, or a new
+#	tmux pane, has none and 'spack mpd build' stops with "Project 'None' not supported"), so select this area's project
+#	before each build
+ots_mpd_select_project() {
+	if ots_spack_is_1_1; then
+		( cd "$Base" && spack mpd select . > /dev/null )
+	fi
+}
+# the build failed if ninja stopped, or if spack mpd build itself stopped with an error (then nothing was compiled,
+#	and the install step must not be run in its place)
+ots_mpd_build_failed() {
+	echo "$build_output" | grep -q -e "ninja: build stopped: subcommand failed." -e "==> Error"
+}
 
 # setup compile aliases (for more spack debug info, use spack -d install -j$CETPKG_J 2>&1)
 #============================
@@ -58,6 +71,7 @@ mb() {
 	temp_file=$(mktemp)
 
 	# Run spack mpd build with tee to process output via sed, display, and save to a temp file
+	ots_mpd_select_project
 	stdbuf -oL spack mpd build $(ots_mpd_generator_option) -j$CETPKG_J 2>&1 | \
 		tee >(sed s/$escaped_srcs//g | \
 			   sed s/__spack_path_placeholder__//g | \
@@ -73,7 +87,7 @@ mb() {
 	rm "$temp_file"  # Clean up the temporary file
 
 	# Check if the build failed based on specific error message
-	if echo "$build_output" | grep -q "ninja: build stopped: subcommand failed."; then
+	if ots_mpd_build_failed; then
 		echo "Build failed! Skipping ninja install."
 	else
 		# Only run install if build succeeded
@@ -127,6 +141,7 @@ ml() {
 	temp_file=".ml_log.txt"
 
 	# Run spack mpd build with tee to process output via sed, display, and save to a temp file
+	ots_mpd_select_project
 	stdbuf -oL spack mpd build $(ots_mpd_generator_option) -j$CETPKG_J 2>&1 | \
 		tee >(sed s/$escaped_srcs//g | \
 			   sed s/__spack_path_placeholder__//g | \
@@ -142,7 +157,7 @@ ml() {
 	# rm "$temp_file"  # Clean up the temporary file
 
 	# Check if the build failed based on specific error message
-	if echo "$build_output" | grep -q "ninja: build stopped: subcommand failed."; then
+	if ots_mpd_build_failed; then
 		echo "Build failed! Skipping ninja install."
 	else
 		# Only run install if build succeeded
@@ -188,6 +203,7 @@ mz() {
 	temp_file=$(mktemp)
 
 	# Run spack mpd build with tee to process output via sed, display, and save to a temp file
+	ots_mpd_select_project
 	stdbuf -oL spack mpd build $(ots_mpd_generator_option) --clean -j$CETPKG_J 2>&1 | \
 		tee >(sed s/$escaped_srcs//g | \
 			   sed s/__spack_path_placeholder__//g | \
@@ -203,7 +219,7 @@ mz() {
 	rm "$temp_file"  # Clean up the temporary file
 
 	# Check if the build failed based on specific error message
-	if echo "$build_output" | grep -q "ninja: build stopped: subcommand failed."; then
+	if ots_mpd_build_failed; then
 		echo "Build failed! Skipping ninja install."
 	else
 		# Only run install if build succeeded
@@ -262,7 +278,7 @@ mz_uc() {
 	# Spack 1.1: the refresh can give the packages new hashes (e.g. after adding a package to srcs/), and 'ninja install'
 	#	does not register the new installs with Spack, so the environment view would lose them (e.g. ots and WebGUI);
 	#	'spack mpd install' registers them (as the quick-start install does after its build)
-	if [ $mzUcStatus -eq 0 ] && ots_spack_is_1_1 && ! echo "$build_output" | grep -q "ninja: build stopped: subcommand failed."; then
+	if [ $mzUcStatus -eq 0 ] && ots_spack_is_1_1 && ! ots_mpd_build_failed; then
 		spack mpd install
 		mzUcStatus=$?
 	fi
