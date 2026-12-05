@@ -1,5 +1,6 @@
 #include "otsdaq/CoreSupervisors/CoreSupervisorBase.h"
 #include "otsdaq/Macros/StringMacros.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 
 #include <iostream>
 #include <regex>
@@ -198,6 +199,17 @@ try
 	// shot!
 	//**** end LOGIN GATEWAY CODE ***//
 
+	// publish user action and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    userInfo.automatedCommand_,
+	    [&xmlOut]() { return xmlOut.getMatchingValue("Error"); });
+	kafkaRecord.addField("supervisorClass",
+	                     CorePropertySupervisorBase::supervisorClassNoNamespace_);
+
 	if(userInfo.NonXMLRequestType_)
 	{
 		try
@@ -209,6 +221,7 @@ try
 			__SUP_SS__ << "An error was encountered handling requestType '" << requestType
 			           << "':" << e.what() << __E__;
 			__SUP_COUT_ERR__ << "\n" << ss.str();
+			kafkaRecord.setError(ss.str());
 		}
 		catch(...)
 		{
@@ -227,6 +240,7 @@ try
 			{
 			}
 			__SUP_COUT_ERR__ << "\n" << ss.str();
+			kafkaRecord.setError(ss.str());
 		}
 		return;
 	}

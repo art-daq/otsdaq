@@ -1,5 +1,6 @@
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
 #include "otsdaq/Macros/TablePluginMacros.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/TablePlugins/MessageFacilityTable.h"
 
 #include <stdio.h>
@@ -291,6 +292,66 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		      << "format_string: \"|%T:%L:%N: %f:%u |\t%m\"\n";
 
 		fclSs << "\n}\n";
+	}
+
+	// Kafka destination for the Console messages, in ots and artdaq processes (see
+	//	otsdaq/MessageFacility/OtsKafkaPublisher.h, enabled by OTS_KAFKA_PUBLISH=console)
+	{
+		OtsKafkaPublisher& kafka = OtsKafkaPublisher::getInstance();
+		if(kafka.isEnabled(OtsKafkaPublisher::Topic::CONSOLE))
+		{
+			auto fclString = [](const std::string& str) {
+				std::string retStr = "\"";
+				for(const char c : str)
+				{
+					if(c == '"' || c == '\\')
+						retStr += '\\';
+					retStr += c;
+				}
+				return retStr + "\"";
+			};
+			const char* env       = getenv("OTS_KAFKA_CONSOLE_THRESHOLD");
+			std::string threshold = (env && env[0]) ? env : "WARNING";
+			std::string key;
+			for(const auto& field : kafka.getInstanceFields())
+				if(field.first == "subsystem")
+					key = field.second;
+
+			fclSs << "otsKafka: {\n";
+			fclSs << "\t"
+			      << "type: \"Kafka\"\n";
+			fclSs << "\t"
+			      << "threshold: " << fclString(threshold) << "\n";
+			fclSs << "\t"
+			      << "kafka_server: " << fclString(kafka.getBrokers()) << "\n";
+			fclSs << "\t"
+			      << "kafka_topic: "
+			      << fclString(kafka.getTopicName(OtsKafkaPublisher::Topic::CONSOLE))
+			      << "\n";
+			fclSs << "\t"
+			      << "kafka_key: " << fclString(key) << "\n";
+			fclSs << "\t"
+			      << "kafka_format: \"json\"\n";
+			fclSs << "\t"
+			      << "kafka_max_records_per_10s: "
+			      << OtsKafkaPublisher::RATE_WINDOW_MAX_RECORDS << "\n";
+			fclSs << "\t"
+			      << "kafka_fields: [";
+			bool first = true;
+			for(const auto& field : kafka.getInstanceFields())
+			{
+				if(field.first == "partition" || field.first == "host")
+					continue;  // the plugin adds these, per process
+				fclSs << (first ? "" : ", ") << fclString(field.first + "=" + field.second);
+				first = false;
+			}
+			fclSs << "]\n";
+			fclSs << "}\n";
+			__COUT_INFO__ << "Console messages (threshold " << threshold
+			              << ") will be published to Kafka topic '"
+			              << kafka.getTopicName(OtsKafkaPublisher::Topic::CONSOLE)
+			              << "' at " << kafka.getBrokers() << __E__;
+		}
 	}
 
 	// generate MF_CFG_FILE file

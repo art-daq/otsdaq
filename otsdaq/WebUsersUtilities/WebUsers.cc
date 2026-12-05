@@ -1,4 +1,5 @@
 #include "otsdaq/WebUsersUtilities/WebUsers.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
 
 #include <openssl/sha.h>
@@ -3871,6 +3872,28 @@ void WebUsers::addSystemMessage(const std::vector<std::string>& targetUsers,
 	__COUT_INFO__ << __SYSTEM_ALERT_PREAMBLE__
 	              << StringMacros::vectorToString(targetUsers)
 	              << "': " << (subject.empty() ? "" : subject + ": ") << message << __E__;
+
+	// publish the system message to Kafka (if enabled)
+	//	kind: report (shown as the large red error box), user (from a user), or system
+	{
+		std::string kind = "system";
+		if(message.find("[REPORT]") != std::string::npos ||
+		   subject.find("[REPORT]") != std::string::npos)
+			kind = "report";
+		else if(message.find("[USER]") != std::string::npos ||
+		        subject.find("[USER]") != std::string::npos)
+			kind = "user";
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::SYSTEM,
+		    "systemMessage",
+		    {{"kind", kind},
+		     {"targets", StringMacros::vectorToString(targetUsers)},
+		     {"subject", subject},
+		     {"email", doEmail ? "true" : "false"}},
+		    message,
+		    StringMacros::vectorToString(targetUsers) + "|" + subject + "|" +
+		        message /*dedupKey*/);
+	}
 
 	systemMessageCleanup();
 

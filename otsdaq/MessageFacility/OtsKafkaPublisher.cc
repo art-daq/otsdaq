@@ -1,0 +1,516 @@
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
+#include "otsdaq/Macros/CoutMacros.h"
+#include "otsdaq/MessageFacility/MessageFacility.h"
+
+#ifdef OTS_HAVE_RDKAFKA
+#include <librdkafka/rdkafka.h>
+#endif
+
+#include <unistd.h>  //for gethostname, getpid
+#include <algorithm>
+#include <cstdio>   //for snprintf
+#include <cstdlib>  //for getenv
+#include <sstream>
+
+using namespace ots;
+
+#undef __MF_SUBJECT__
+#define __MF_SUBJECT__ "OtsKafka"
+
+const time_t OtsKafkaPublisher::DEDUP_WINDOW_S          = 60;
+const time_t OtsKafkaPublisher::RATE_WINDOW_S           = 10;
+const size_t OtsKafkaPublisher::RATE_WINDOW_MAX_RECORDS = 100;
+const size_t OtsKafkaPublisher::MAX_MESSAGE_SIZE        = 8000;
+
+namespace
+{
+//==============================================================================
+std::string getEnvString(const char* name)
+{
+	const char* env = getenv(name);
+	return env ? env : "";
+}  // end getEnvString()
+
+//==============================================================================
+/// splits CSV, trims spaces, drops empty entries
+std::vector<std::string> splitCSV(const std::string& csv)
+{
+	std::vector<std::string> retVec;
+	std::stringstream        ss(csv);
+	std::string              entry;
+	while(std::getline(ss, entry, ','))
+	{
+		size_t first = entry.find_first_not_of(" \t");
+		size_t last  = entry.find_last_not_of(" \t");
+		if(first == std::string::npos)
+			continue;
+		retVec.push_back(entry.substr(first, last - first + 1));
+	}
+	return retVec;
+}  // end splitCSV()
+
+#ifdef OTS_HAVE_RDKAFKA
+//==============================================================================
+/// delivery report callback, called from poll() for every produced record
+void deliveryReportCallback(rd_kafka_t* /*rk*/,
+                            const rd_kafka_message_t* rkmessage,
+                            void*                     opaque)
+{
+	OtsKafkaPublisher* publisher = (OtsKafkaPublisher*)opaque;
+	if(rkmessage->err)
+	{
+		++publisher->deliveryFailedCount_;
+		publisher->lastKafkaError_ = rd_kafka_err2str(rkmessage->err);
+	}
+	else
+		++publisher->deliveredCount_;
+}  // end deliveryReportCallback()
+
+//==============================================================================
+/// error callback, called from poll(), e.g. when all brokers are down
+void errorCallback(rd_kafka_t* /*rk*/, int /*err*/, const char* reason, void* opaque)
+{ ((OtsKafkaPublisher*)opaque)->lastKafkaError_ = reason; }  // end errorCallback()
+
+//==============================================================================
+/// log callback, to keep librdkafka from printing to stderr at every reconnect attempt
+void logCallback(const rd_kafka_t* /*rk*/,
+                 int /*level*/,
+                 const char* /*fac*/,
+                 const char* /*buf*/)
+{
+}  // end logCallback()
+#endif
+}  // namespace
+
+//==============================================================================
+OtsKafkaPublisher& OtsKafkaPublisher::getInstance(void)
+{
+	static OtsKafkaPublisher instance;
+	return instance;
+}  // end getInstance()
+
+//==============================================================================
+OtsKafkaPublisher::OtsKafkaPublisher(void)
+{
+	brokers_ = getEnvString("OTS_KAFKA_BROKERS");
+
+	const std::pair<const char*, const char*> topicSettings[4] = {
+	    {"OTS_KAFKA_TOPIC_ERROR", "OtsError"},
+	    {"OTS_KAFKA_TOPIC_SYSTEM", "OtsSystemMessages"},
+	    {"OTS_KAFKA_TOPIC_ACTIONS", "OtsActions"},
+	    {"OTS_KAFKA_TOPIC_CONSOLE", "OtsConsole"}};
+	for(size_t i = 0; i < 4; ++i)
+	{
+		topics_[i].name = getEnvString(topicSettings[i].first);
+		if(topics_[i].name == "")
+			topics_[i].name = topicSettings[i].second;
+	}
+
+	if(brokers_ != "")
+	{
+		const char* publishNames[4] = {"error", "system", "actions", "console"};
+		for(const auto& what : splitCSV(getEnvString("OTS_KAFKA_PUBLISH")))
+			for(size_t i = 0; i < 4; ++i)
+				if(what == "all" || what == publishNames[i])
+					topics_[i].enabled = true;
+	}
+
+	actionsExclude_ = splitCSV(getEnvString("OTS_KAFKA_ACTIONS_EXCLUDE"));
+
+	//instance fields: identify the ots instance (area, port offset) and artdaq partition
+	key_ = getEnvString("OTS_SETUP_TYPE");
+	{
+		char hostname[256] = "";
+		gethostname(hostname, sizeof(hostname) - 1);
+		std::string gatewayHost = getEnvString("OTS_GATEWAY_HOST");
+		instanceFields_.push_back({"subsystem", key_});
+		instanceFields_.push_back({"owner", getEnvString("OTS_OWNER")});
+		instanceFields_.push_back(
+		    {"gateway",
+		     (gatewayHost.size() ? gatewayHost : std::string(hostname)) + ":" +
+		         getEnvString("OTS_MAIN_PORT")});
+		instanceFields_.push_back({"host", hostname});
+	}
+	std::string partition = getEnvString("ARTDAQ_PARTITION_NUMBER");
+	if(partition == "")
+		partition = getEnvString("ARTDAQ_PARTITION");
+	instanceFields_.push_back({"partition", partition});
+	instanceFields_.push_back({"userData", getEnvString("USER_DATA")});
+	for(const auto& extraField : splitCSV(getEnvString("OTS_KAFKA_EXTRA_FIELDS")))
+	{
+		size_t i = extraField.find('=');
+		if(i == std::string::npos || i == 0)
+			continue;
+		instanceFields_.push_back({extraField.substr(0, i), extraField.substr(i + 1)});
+	}
+}  // end constructor()
+
+//==============================================================================
+OtsKafkaPublisher::~OtsKafkaPublisher(void)
+{
+#ifdef OTS_HAVE_RDKAFKA
+	if(!producer_)
+		return;
+	rd_kafka_flush(producer_, 2000 /*timeout_ms*/);
+	for(auto& topic : topics_)
+		if(topic.handle)
+			rd_kafka_topic_destroy(topic.handle);
+	rd_kafka_destroy(producer_);
+#endif
+}  // end destructor()
+
+//==============================================================================
+bool OtsKafkaPublisher::isEnabled(Topic topic) const
+{
+	return topics_[(size_t)topic].enabled;
+}  // end isEnabled()
+
+//==============================================================================
+const std::string& OtsKafkaPublisher::getTopicName(Topic topic) const
+{
+	return topics_[(size_t)topic].name;
+}  // end getTopicName()
+
+//==============================================================================
+bool OtsKafkaPublisher::isActionExcluded(const std::string& requestType) const
+{
+	return std::find(actionsExclude_.begin(), actionsExclude_.end(), requestType) !=
+	       actionsExclude_.end();
+}  // end isActionExcluded()
+
+//==============================================================================
+/// createProducer
+///	Called with mutex_ locked, on the first publish.
+void OtsKafkaPublisher::createProducer(void)
+{
+	producerCreated_ = true;  //only attempt once
+
+#ifdef OTS_HAVE_RDKAFKA
+	char             errstr[512];
+	rd_kafka_conf_t* conf = rd_kafka_conf_new();
+
+	std::string clientId = "ots-" + key_ + "-" + std::to_string(getpid());
+	std::vector<std::pair<std::string, std::string>> settings(
+	    {{"bootstrap.servers", brokers_},
+	     {"client.id", clientId},
+	     //drop records that could not be delivered after 5 minutes, e.g. broker is down
+	     {"message.timeout.ms", "300000"},
+	     //limit the memory held while the broker is down
+	     {"queue.buffering.max.messages", "10000"},
+	     {"socket.keepalive.enable", "true"}});
+	for(const auto& setting : settings)
+		if(rd_kafka_conf_set(conf,
+		                     setting.first.c_str(),
+		                     setting.second.c_str(),
+		                     errstr,
+		                     sizeof(errstr)) != RD_KAFKA_CONF_OK)
+		{
+			__COUT_WARN__ << "Kafka publishing is disabled, illegal " << setting.first
+			              << " = '" << setting.second << "': " << errstr << __E__;
+			rd_kafka_conf_destroy(conf);
+			return;
+		}
+
+	rd_kafka_conf_set_opaque(conf, this);
+	rd_kafka_conf_set_dr_msg_cb(conf, deliveryReportCallback);
+	rd_kafka_conf_set_error_cb(conf, errorCallback);
+	rd_kafka_conf_set_log_cb(conf, logCallback);
+
+	producer_ = rd_kafka_new(RD_KAFKA_PRODUCER, conf, errstr, sizeof(errstr));
+	if(!producer_)
+	{
+		__COUT_WARN__ << "Kafka publishing is disabled, the producer could not be created: "
+		              << errstr << __E__;
+		rd_kafka_conf_destroy(conf);  //conf is only owned by producer on success
+		return;
+	}
+
+	for(auto& topic : topics_)
+	{
+		if(!topic.enabled || topic.name == "")
+			continue;
+		topic.handle = rd_kafka_topic_new(producer_, topic.name.c_str(), nullptr);
+		if(!topic.handle)
+			__COUT_WARN__ << "Kafka publishing to topic '" << topic.name
+			              << "' is disabled: " << rd_kafka_err2str(rd_kafka_last_error())
+			              << __E__;
+	}
+
+	__COUT_INFO__ << "Publishing to Kafka at " << brokers_ << " with key '" << key_
+	              << "': " << getStatusString() << __E__;
+#else
+	__COUT_WARN__ << "Environment variable OTS_KAFKA_PUBLISH is set, but Kafka "
+	                 "publishing is disabled because librdkafka was not found at "
+	                 "compile time."
+	              << __E__;
+#endif
+}  // end createProducer()
+
+//==============================================================================
+/// escapeJSON
+///	Returns str ready to be placed inside a JSON string, i.e. with quotes, backslashes,
+/// 	and all control characters (e.g. terminal color codes) escaped.
+std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
+{
+	std::string retStr;
+	retStr.reserve(str.size() + 20);
+	char hex[8];
+	for(const unsigned char c : str)
+	{
+		switch(c)
+		{
+		case '\n':
+			retStr += "\\n";
+			break;
+		case '"':
+			retStr += "\\\"";
+			break;
+		case '\t':
+			retStr += "\\t";
+			break;
+		case '\r':
+			retStr += "\\r";
+			break;
+		case '\\':
+			retStr += "\\\\";
+			break;
+		default:
+			if(c < 0x20 || c == 0x7f)
+			{
+				snprintf(hex, sizeof(hex), "\\u%04x", c);
+				retStr += hex;
+			}
+			else
+				retStr += (char)c;
+		}
+	}
+	return retStr;
+}  // end escapeJSON()
+
+//==============================================================================
+/// publish
+///	Publishes one JSON record. At most RATE_WINDOW_MAX_RECORDS are published per topic
+/// 	per RATE_WINDOW_S; the next published record says how many were dropped.
+///	If dedupKey is not empty, identical keys are published once per DEDUP_WINDOW_S; the
+/// 	next published record says how many repeats were suppressed.
+void OtsKafkaPublisher::publish(Topic              topic,
+                                const std::string& type,
+                                const fields_t&    fields,
+                                const std::string& message,
+                                const std::string& dedupKey /* = "" */)
+{
+	TopicInfo_t& topicInfo = topics_[(size_t)topic];
+	if(!topicInfo.enabled)
+		return;
+
+	std::lock_guard<std::mutex> lock(mutex_);
+	if(!producerCreated_)
+		createProducer();
+	if(!producer_ || !topicInfo.handle)
+		return;
+
+	const time_t now = ::time(0);
+
+	//suppress duplicates within window
+	DedupEntry_t* dedup = nullptr;
+	if(dedupKey.size())
+	{
+		//prune expired entries, if dedup map is getting large
+		if(dedupMap_.size() > 1000)
+			for(auto it = dedupMap_.begin(); it != dedupMap_.end();)
+			{
+				if(now - it->second.lastPublishedTime >= DEDUP_WINDOW_S)
+					it = dedupMap_.erase(it);
+				else
+					++it;
+			}
+
+		dedup = &dedupMap_[std::hash<std::string>{}(topicInfo.name + "|" + dedupKey)];
+		if(dedup->lastPublishedTime && now - dedup->lastPublishedTime < DEDUP_WINDOW_S)
+		{
+			++dedup->suppressedCount;
+			++duplicateCount_;
+			return;
+		}
+	}
+
+	//limit the record rate
+	size_t rateDropped = 0;
+	if(now - topicInfo.rateWindowStart >= RATE_WINDOW_S)
+	{
+		rateDropped                 = topicInfo.rateWindowDropped;  //report drops of previous window
+		topicInfo.rateWindowStart   = now;
+		topicInfo.rateWindowCount   = 0;
+		topicInfo.rateWindowDropped = 0;
+	}
+	if(topicInfo.rateWindowCount >= RATE_WINDOW_MAX_RECORDS)
+	{
+		++topicInfo.rateWindowDropped;
+		++rateLimitedCount_;
+		return;
+	}
+	++topicInfo.rateWindowCount;
+
+	std::stringstream record;
+	record << "{\"time\":" << now << ",\"type\":\"" << escapeJSON(type) << "\"";
+	for(const auto& field : instanceFields_)
+		record << ",\"" << escapeJSON(field.first) << "\":\"" << escapeJSON(field.second)
+		       << "\"";
+	for(const auto& field : fields)
+		record << ",\"" << escapeJSON(field.first) << "\":\"" << escapeJSON(field.second)
+		       << "\"";
+	record << ",\"pid\":" << getpid();
+	if(dedup)
+		record << ",\"repeats\":" << dedup->suppressedCount;
+	record << ",\"dropped\":" << rateDropped << ",\"message\":\""
+	       << escapeJSON(message.size() > MAX_MESSAGE_SIZE
+	                         ? message.substr(0, MAX_MESSAGE_SIZE) + "..."
+	                         : message)
+	       << "\"}";
+
+	if(produce(topic, record.str()) && dedup)
+	{
+		dedup->lastPublishedTime = now;
+		dedup->suppressedCount   = 0;
+	}
+
+	poll();
+}  // end publish()
+
+//==============================================================================
+/// produce
+///	Called with mutex_ locked. Returns true if record was queued for delivery (non-blocking).
+bool OtsKafkaPublisher::produce(Topic topic, const std::string& record)
+{
+#ifdef OTS_HAVE_RDKAFKA
+	if(rd_kafka_produce(topics_[(size_t)topic].handle,
+	                    RD_KAFKA_PARTITION_UA,
+	                    RD_KAFKA_MSG_F_COPY,
+	                    (void*)record.data(),
+	                    record.size(),
+	                    key_.data(),
+	                    key_.size(),
+	                    nullptr /*msg_opaque*/) == -1)
+	{
+		++queueFullCount_;
+		lastKafkaError_ = rd_kafka_err2str(rd_kafka_last_error());
+		return false;
+	}
+	++publishedCount_;
+	return true;
+#else
+	(void)topic;
+	(void)record;
+	return false;
+#endif
+}  // end produce()
+
+//==============================================================================
+/// poll
+///	Called with mutex_ locked. Serves the delivery reports, and occasionally prints the
+/// 	status when records were lost.
+void OtsKafkaPublisher::poll(void)
+{
+	if(!producer_)
+		return;
+#ifdef OTS_HAVE_RDKAFKA
+	rd_kafka_poll(producer_, 0 /*timeout_ms, i.e. non-blocking*/);
+#endif
+
+	const size_t failures = deliveryFailedCount_ + queueFullCount_;
+	const time_t now      = ::time(0);
+	if(failures != lastStatusPrintFailures_ && now - lastStatusPrintTime_ >= 5 * 60)
+	{
+		lastStatusPrintFailures_ = failures;
+		lastStatusPrintTime_     = now;
+		__COUT_WARN__ << "Records are failing to publish to Kafka. " << getStatusString()
+		              << __E__;
+	}
+}  // end poll()
+
+//==============================================================================
+std::string OtsKafkaPublisher::getStatusString(void) const
+{
+	std::stringstream ss;
+	ss << "Kafka topics at '" << brokers_ << "':";
+	for(const auto& topic : topics_)
+		ss << " " << topic.name << (topic.enabled ? "(on)" : "(off)");
+	if(!producer_)
+	{
+		ss << "; no producer";
+		return ss.str();
+	}
+	ss << "; published " << publishedCount_ << ", delivered " << deliveredCount_
+	   << ", delivery failed " << deliveryFailedCount_ << ", queue full "
+	   << queueFullCount_ << ", duplicates suppressed " << duplicateCount_
+	   << ", rate limited " << rateLimitedCount_;
+	if(lastKafkaError_.size())
+		ss << ", last Kafka error: " << lastKafkaError_;
+	return ss.str();
+}  // end getStatusString()
+
+//==============================================================================
+OtsKafkaRequestRecord::OtsKafkaRequestRecord(const std::string&           source,
+                                             const std::string&           requestType,
+                                             const std::string&           username,
+                                             const std::string&           ip,
+                                             bool                         automated,
+                                             std::function<std::string()> getErrorFunction)
+    : source_(source)
+    , requestType_(requestType)
+    , username_(username)
+    , ip_(ip)
+    , automated_(automated)
+    , getErrorFunction_(getErrorFunction)
+    , startTime_(std::chrono::steady_clock::now())
+{
+	OtsKafkaPublisher& publisher = OtsKafkaPublisher::getInstance();
+	enabled_ = publisher.isEnabled(OtsKafkaPublisher::Topic::ERROR) ||
+	           publisher.isEnabled(OtsKafkaPublisher::Topic::ACTIONS);
+}  // end OtsKafkaRequestRecord constructor()
+
+//==============================================================================
+/// destructor publishes, so must never throw
+OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
+{
+	if(!enabled_)
+		return;
+
+	try
+	{
+		OtsKafkaPublisher& publisher = OtsKafkaPublisher::getInstance();
+
+		if(error_ == "" && getErrorFunction_)
+			error_ = getErrorFunction_();
+
+		OtsKafkaPublisher::fields_t fields({{"source", source_},
+		                                    {"requestType", requestType_},
+		                                    {"user", username_},
+		                                    {"ip", ip_}});
+		fields.insert(fields.end(), fields_.begin(), fields_.end());
+
+		if(error_.size())
+			publisher.publish(OtsKafkaPublisher::Topic::ERROR,
+			                  "requestError",
+			                  fields,
+			                  error_,
+			                  source_ + "|" + requestType_ + "|" + error_ /*dedupKey*/);
+
+		if(!automated_ && !publisher.isActionExcluded(requestType_))
+		{
+			fields.push_back({"result", error_.size() ? "error" : "ok"});
+			fields.push_back(
+			    {"duration_ms",
+			     std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+			                        std::chrono::steady_clock::now() - startTime_)
+			                        .count())});
+			publisher.publish(OtsKafkaPublisher::Topic::ACTIONS,
+			                  "request",
+			                  fields,
+			                  error_.size() ? error_ : requestType_);
+		}
+	}
+	catch(...)
+	{
+	}  // ignore all errors, never throw from destructor
+}  // end OtsKafkaRequestRecord destructor()
