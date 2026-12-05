@@ -223,8 +223,11 @@ bool OtsKafkaPublisher::isActionExcluded(const std::string& requestType) const
 	if(publisherDestroyed)
 		return true;
 	std::lock_guard<std::mutex> lock(mutex_);  //configure() can change the list
-	return std::find(actionsExclude_.begin(), actionsExclude_.end(), requestType) !=
-	       actionsExclude_.end();
+	// each entry can use the wildcard *, e.g. "get*" (see StringMacros::wildCardMatch)
+	for(const auto& exclude : actionsExclude_)
+		if(exclude.size() && StringMacros::wildCardMatch(exclude, requestType))
+			return true;
+	return false;
 }  // end isActionExcluded()
 
 //==============================================================================

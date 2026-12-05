@@ -60,7 +60,7 @@ class OtsKafkaPublisher
 		bool					publish[4] 		= {false, false, false, false}; ///< indexed by Topic
 		std::string				topicNames[4] 	= {"OtsError", "OtsSystemMessages", "OtsActions", "OtsConsole"}; ///< indexed by Topic
 		std::string				extraFieldsCSV; ///< CSV of name=value added to the instance fields, e.g. "area=ots_ops,portOffset=0"
-		std::string				actionsExcludeCSV; ///< CSV of request types not to publish as actions
+		std::string				actionsExcludeCSV; ///< CSV of request types not to publish as actions, wildcard * allowed, e.g. "get*,stateMachinePreferences"
 	}; //end Settings_t struct
 
 	static OtsKafkaPublisher&	getInstance							(void);
