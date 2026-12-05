@@ -7928,6 +7928,21 @@ void GatewaySupervisor::enteringError(toolbox::Event::Reference event)
 
 	theStateMachine_.setErrorMessage(ss.str());
 
+	// publish the failed transition to Kafka (if enabled). The state machine request already
+	//	returned without error when the transition started, so the user sees this failure
+	//	(red box) only through the state machine status polling.
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ERROR,
+	    "transitionError",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"fsmName", activeStateMachineName_},
+	     {"fsmWindowName", activeStateMachineWindowName_},
+	     {"fromState", theStateMachine_.getStateName(failedEvent.getFromState())},
+	     {"toState", theStateMachine_.getStateName(failedEvent.getToState())},
+	     {"user", stateMachineTransitionUsername_},
+	     {"asynchronous", asyncFailureIdentified ? "1" : "0"}},
+	    ss.str());
+
 	if(!asyncFailureIdentified && theStateMachine_.getCurrentStateName() ==
 	                                  RunControlStateMachine::FAILED_STATE_NAME)
 		__COUT__ << "Already in failed state, so not broadcasting Error transition again."
