@@ -77,6 +77,10 @@ CoreSupervisorBase::CoreSupervisorBase(xdaq::ApplicationStub* stub)
 	           &CoreSupervisorBase::minReadyForEventGenerationStartIterationRequest,
 	           "MinReadyForEventGenerationStartIterationRequest",
 	           XDAQ_NS_URI);
+	xoap::bind(this,
+	           &CoreSupervisorBase::runConditionsRequest,
+	           "RunConditionsRequest",
+	           XDAQ_NS_URI);
 
 	__SUP_COUT__ << "Constructed. getpid()=" << getpid() << " gettid()=" << gettid()
 	             << __E__;
@@ -657,6 +661,52 @@ CoreSupervisorBase::minReadyForEventGenerationStartIterationRequest(
 	return SOAPUtilities::makeSOAPMessageReference(
 	    "MinReadyForEventGenerationStartIterationRequestReply", retParameters);
 }  // end minReadyForEventGenerationStartIterationRequest()
+
+//==============================================================================
+/// runConditionsRequest
+///	The Gateway asks for the run conditions to record with the run (at Start).
+///	Merges each state machine's getRunConditions() JSON object into one JSON object;
+///	a state machine that fails is recorded as "error" so the Start is never blocked.
+xoap::MessageReference CoreSupervisorBase::runConditionsRequest(
+    xoap::MessageReference /*message*/)
+{
+	std::string mergedMembers = "";
+	for(const auto& fsm : theStateMachineImplementation_)
+	{
+		std::string fsmRunConditions;
+		try
+		{
+			fsmRunConditions = fsm->getRunConditions();
+		}
+		catch(const std::exception& e)
+		{
+			fsmRunConditions = "{\"error\": \"" + StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+		}
+		catch(...)
+		{
+			fsmRunConditions = "{\"error\": \"unknown exception\"}";
+		}
+
+		// keep the members of the JSON object, without its outer braces
+		size_t openBrace  = fsmRunConditions.find('{');
+		size_t closeBrace = fsmRunConditions.rfind('}');
+		if(openBrace == std::string::npos || closeBrace == std::string::npos ||
+		   closeBrace <= openBrace + 1)
+			continue;  // nothing to record
+		std::string members = fsmRunConditions.substr(openBrace + 1, closeBrace - openBrace - 1);
+		if(members.find_first_not_of(" \t\r\n") == std::string::npos)
+			continue;
+		mergedMembers += (mergedMembers.size() ? ", " : "") + members;
+	}
+
+	std::string runConditions = mergedMembers.size() ? ("{" + mergedMembers + "}") : "";
+	__SUP_COUT__ << "Run conditions size = " << runConditions.size() << __E__;
+
+	SOAPParameters retParameters;
+	retParameters.addParameter("RunConditions", runConditions);
+	return SOAPUtilities::makeSOAPMessageReference("RunConditionsRequestReply",
+	                                               retParameters);
+}  // end runConditionsRequest()
 
 //==============================================================================
 /// virtual progress string that can be overridden with more info

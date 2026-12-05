@@ -38,6 +38,7 @@ class FEVInterfacesManager : public Configurable, public VStateMachine
 	virtual std::string getStatusProgressDetail(
 	    void) override;  ///< overriding VStateMachine::getStatusProgressDetail
 	unsigned int getMinReadyForEventGenerationStartIteration(void) const override;
+	virtual std::string getRunConditions(void) override;  ///< JSON object of each FE interface's run conditions, by FE UID
 
 	void        universalRead(const std::string& interfaceID,
 	                          char*              address,

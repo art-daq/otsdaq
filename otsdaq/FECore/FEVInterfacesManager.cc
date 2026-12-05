@@ -228,6 +228,39 @@ unsigned int FEVInterfacesManager::getMinReadyForEventGenerationStartIteration(v
 }  // end getMinReadyForEventGenerationStartIteration()
 
 //==============================================================================
+/// getRunConditions
+///	returns {"<FE UID>": <FE run conditions JSON>, ...}, skipping FEs with nothing to
+///	record; an FE that fails is recorded as {"error": "..."} so one FE never breaks Start.
+std::string FEVInterfacesManager::getRunConditions(void)
+{
+	std::string runConditionsJson = "";
+	for(const auto& name : theFENamesByPriority_)
+	{
+		std::string feRunConditions;
+		try
+		{
+			feRunConditions = getFEInterfaceP(name)->getRunConditions();
+		}
+		catch(const std::exception& e)
+		{
+			feRunConditions = "{\"error\": \"" + StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+		}
+		catch(...)
+		{
+			feRunConditions = "{\"error\": \"unknown exception\"}";
+		}
+		if(feRunConditions.empty())
+			continue;
+
+		runConditionsJson += (runConditionsJson.size() ? ", " : "") + std::string("\"") +
+		                     StringMacros::escapeJSONStringEntities(name) + "\": " + feRunConditions;
+	}
+	if(runConditionsJson.empty())
+		return "";
+	return "{" + runConditionsJson + "}";
+}  // end getRunConditions()
+
+//==============================================================================
 void FEVInterfacesManager::configure(void)
 {
 	const std::string transitionName = "Configuring";
