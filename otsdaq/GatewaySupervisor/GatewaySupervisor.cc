@@ -6407,6 +6407,8 @@ void GatewaySupervisor::stateMachineXgiHandler(xgi::Input* in, xgi::Output* out)
 		                      : xmlOut.getMatchingValue("state_transition_attempted_err");
 	    });
 	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
 	kafkaRecord.addField("command", command);
 	kafkaRecord.addField("fsmName", fsmName);
 	kafkaRecord.addField("fromState", currentState);
@@ -6739,7 +6741,7 @@ try
 	     {"fsmWindowName", fsmWindowName},
 	     {"fromState", currentState},
 	     {"user", username},
-	     {"parameters", StringMacros::vectorToString(commandParameters)}},
+	     {"commandParameters", StringMacros::vectorToString(commandParameters)}},
 	    logEntry);
 
 	SOAPParameters parameters;
@@ -13025,6 +13027,8 @@ try
 	    userInfo.automatedCommand_,
 	    [&xmlOut]() { return xmlOut.getMatchingValue("Error"); });
 	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
 
 	// RequestType Commands:
 	// getSettings

@@ -1,5 +1,6 @@
 #include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/Macros/CoutMacros.h"
+#include "otsdaq/Macros/StringMacros.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
 
 #ifdef OTS_HAVE_RDKAFKA
@@ -9,6 +10,7 @@
 #include <unistd.h>  //for gethostname, getpid
 #include <algorithm>
 #include <atomic>
+#include <cctype>  //for tolower
 #include <cstdio>   //for snprintf
 #include <cstdlib>  //for getenv
 #include <sstream>
@@ -18,10 +20,14 @@ using namespace ots;
 #undef __MF_SUBJECT__
 #define __MF_SUBJECT__ "OtsKafka"
 
-const time_t OtsKafkaPublisher::DEDUP_WINDOW_S          = 60;
-const time_t OtsKafkaPublisher::RATE_WINDOW_S           = 10;
-const size_t OtsKafkaPublisher::RATE_WINDOW_MAX_RECORDS = 100;
-const size_t OtsKafkaPublisher::MAX_MESSAGE_SIZE        = 8000;
+const int    OtsKafkaPublisher::RECORD_VERSION                 = 1;
+const time_t OtsKafkaPublisher::DEDUP_WINDOW_S                 = 60;
+const time_t OtsKafkaPublisher::RATE_WINDOW_S                  = 10;
+const size_t OtsKafkaPublisher::RATE_WINDOW_MAX_RECORDS        = 100;
+const size_t OtsKafkaPublisher::RATE_WINDOW_MAX_ACTION_RECORDS = 1000;
+const size_t OtsKafkaPublisher::MAX_MESSAGE_SIZE               = 8000;
+const size_t OtsKafkaPublisher::MAX_PARAMETER_SIZE             = 2000;
+const size_t OtsKafkaPublisher::MAX_PARAMETERS_SIZE            = 6000;
 
 namespace
 {
@@ -111,7 +117,9 @@ OtsKafkaPublisher::OtsKafkaPublisher(void)
 		topics_[i].name = getEnvString(topicSettings[i].first);
 		if(topics_[i].name == "")
 			topics_[i].name = topicSettings[i].second;
+		topics_[i].rateWindowMaxRecords = RATE_WINDOW_MAX_RECORDS;
 	}
+	topics_[(size_t)Topic::ACTIONS].rateWindowMaxRecords = RATE_WINDOW_MAX_ACTION_RECORDS;
 
 	if(brokers_ != "")
 	{
@@ -302,15 +310,17 @@ std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 
 //==============================================================================
 /// publish
-///	Publishes one JSON record. At most RATE_WINDOW_MAX_RECORDS are published per topic
-/// 	per RATE_WINDOW_S; the next published record says how many were dropped.
+///	Publishes one JSON record. At most RATE_WINDOW_MAX_RECORDS (RATE_WINDOW_MAX_ACTION_RECORDS
+/// 	for the actions topic) are published per topic per RATE_WINDOW_S; the next published
+/// 	record says how many were dropped.
 ///	If dedupKey is not empty, identical keys are published once per DEDUP_WINDOW_S; the
 /// 	next published record says how many repeats were suppressed.
 void OtsKafkaPublisher::publish(Topic              topic,
                                 const std::string& type,
                                 const fields_t&    fields,
                                 const std::string& message,
-                                const std::string& dedupKey /* = "" */)
+                                const std::string& dedupKey /* = "" */,
+                                const fields_t&    parameters /* = fields_t() */)
 {
 	if(publisherDestroyed)  //e.g. called from a destructor at process exit
 		return;
@@ -361,7 +371,7 @@ void OtsKafkaPublisher::publish(Topic              topic,
 		topicInfo.rateWindowCount   = 0;
 		topicInfo.rateWindowDropped = 0;
 	}
-	if(topicInfo.rateWindowCount >= RATE_WINDOW_MAX_RECORDS)
+	if(topicInfo.rateWindowCount >= topicInfo.rateWindowMaxRecords)
 	{
 		++topicInfo.rateWindowDropped;
 		++rateLimitedCount_;
@@ -370,13 +380,26 @@ void OtsKafkaPublisher::publish(Topic              topic,
 	++topicInfo.rateWindowCount;
 
 	std::stringstream record;
-	record << "{\"time\":" << now << ",\"type\":\"" << escapeJSON(type) << "\"";
+	record << "{\"v\":" << RECORD_VERSION << ",\"time\":" << now << ",\"type\":\""
+	       << escapeJSON(type) << "\"";
 	for(const auto& field : instanceFields_)
 		record << ",\"" << escapeJSON(field.first) << "\":\"" << escapeJSON(field.second)
 		       << "\"";
 	for(const auto& field : fields)
 		record << ",\"" << escapeJSON(field.first) << "\":\"" << escapeJSON(field.second)
 		       << "\"";
+	if(parameters.size())
+	{
+		record << ",\"parameters\":{";
+		bool first = true;
+		for(const auto& parameter : parameters)
+		{
+			record << (first ? "" : ",") << "\"" << escapeJSON(parameter.first)
+			       << "\":\"" << escapeJSON(parameter.second) << "\"";
+			first = false;
+		}
+		record << "}";
+	}
 	record << ",\"pid\":" << getpid();
 	if(dedup)
 		record << ",\"repeats\":" << dedup->suppressedCount;
@@ -488,6 +511,84 @@ OtsKafkaRequestRecord::OtsKafkaRequestRecord(const std::string&           source
 }  // end OtsKafkaRequestRecord constructor()
 
 //==============================================================================
+/// addParameters
+///	Adds the parameters of a URL query string or of URL-encoded POST data ("a=1&b=2").
+///	Values are URI decoded, and truncated to MAX_PARAMETER_SIZE each and
+/// 	MAX_PARAMETERS_SIZE in total. RequestType is skipped (it is already a field), and the
+/// 	values of session and password parameters are not recorded.
+void OtsKafkaRequestRecord::addParameters(const std::string& urlEncodedData)
+{
+	if(!enabled_)
+		return;
+
+	if(urlEncodedData.compare(0, 2, "--") == 0)  // multipart POST data, e.g. a file upload
+	{
+		parameters_.push_back({"multipartData", "(not recorded)"});
+		return;
+	}
+
+	size_t pos = 0;
+	while(pos < urlEncodedData.size())
+	{
+		if(parametersSize_ >= OtsKafkaPublisher::MAX_PARAMETERS_SIZE)
+		{
+			parametersTruncated_ = true;
+			return;
+		}
+
+		size_t end = urlEncodedData.find('&', pos);
+		if(end == std::string::npos)
+			end = urlEncodedData.size();
+		size_t equals = urlEncodedData.find('=', pos);
+		if(equals == std::string::npos || equals > end)
+			equals = end;  // name without value
+
+		std::string name = urlEncodedData.substr(pos, equals - pos);
+		//only take the start of the value, before decoding (e.g. for a large table upload)
+		std::string value;
+		if(equals < end)
+			value = urlEncodedData.substr(
+			    equals + 1,
+			    std::min(end - equals - 1, 3 * OtsKafkaPublisher::MAX_PARAMETER_SIZE));
+		const bool valueCut = equals < end && value.size() < end - equals - 1;
+		pos                 = end + 1;
+
+		if(name == "" || name == "RequestType")
+			continue;
+
+		std::string lowerName = name;
+		std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
+		if(lowerName.find("cookie") != std::string::npos ||
+		   lowerName.find("passw") != std::string::npos ||
+		   lowerName.find("secret") != std::string::npos ||
+		   lowerName.find("token") != std::string::npos ||
+		   (lowerName.size() >= 2 &&
+		    lowerName.compare(lowerName.size() - 2, 2, "pw") == 0))  // e.g. newPw
+		{
+			parameters_.push_back({name, "(not recorded)"});
+			continue;
+		}
+
+		try
+		{
+			value = StringMacros::decodeURIComponent(value);
+		}
+		catch(...)
+		{
+		}  // keep the value as it was sent
+		if(valueCut || value.size() > OtsKafkaPublisher::MAX_PARAMETER_SIZE)
+		{
+			if(value.size() > OtsKafkaPublisher::MAX_PARAMETER_SIZE)
+				value.resize(OtsKafkaPublisher::MAX_PARAMETER_SIZE);
+			value += "...";
+			parametersTruncated_ = true;
+		}
+		parametersSize_ += name.size() + value.size();
+		parameters_.push_back({name, value});
+	}
+}  // end addParameters()
+
+//==============================================================================
 /// destructor publishes, so must never throw
 OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 {
@@ -506,13 +607,16 @@ OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 		                                    {"user", username_},
 		                                    {"ip", ip_}});
 		fields.insert(fields.end(), fields_.begin(), fields_.end());
+		if(parametersTruncated_)
+			fields.push_back({"parametersTruncated", "true"});
 
 		if(error_.size())
 			publisher.publish(OtsKafkaPublisher::Topic::ERROR,
 			                  "requestError",
 			                  fields,
 			                  error_,
-			                  source_ + "|" + requestType_ + "|" + error_ /*dedupKey*/);
+			                  source_ + "|" + requestType_ + "|" + error_ /*dedupKey*/,
+			                  parameters_);
 
 		if(!automated_ && !publisher.isActionExcluded(requestType_))
 		{
@@ -525,7 +629,9 @@ OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 			publisher.publish(OtsKafkaPublisher::Topic::ACTIONS,
 			                  "request",
 			                  fields,
-			                  error_.size() ? error_ : requestType_);
+			                  error_.size() ? error_ : requestType_,
+			                  "" /*dedupKey*/,
+			                  parameters_);
 		}
 	}
 	catch(...)

@@ -209,6 +209,8 @@ try
 	    [&xmlOut]() { return xmlOut.getMatchingValue("Error"); });
 	kafkaRecord.addField("supervisorClass",
 	                     CorePropertySupervisorBase::supervisorClassNoNamespace_);
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
 
 	if(userInfo.NonXMLRequestType_)
 	{
