@@ -432,6 +432,10 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 			fclSs << "\t"
 			      << "kafka_max_records_per_10s: "
 			      << OtsKafkaPublisher::RATE_WINDOW_MAX_RECORDS << "\n";
+			// the example messages that the Console prints at startup are not for Kafka
+			//	(see ConsoleSupervisor::messageFacilityReceiverWorkLoop)
+			fclSs << "\t"
+			      << "kafka_exclude_categories: [\"ConsoleExample\"]\n";
 			fclSs << "\t"
 			      << "kafka_fields: [";
 			bool first = true;
