@@ -1,6 +1,7 @@
 #ifndef _ots_OtsKafkaPublisher_h_
 #define _ots_OtsKafkaPublisher_h_
 
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <functional>
@@ -32,14 +33,10 @@ namespace ots
 ///	Every record has the same instance fields (see getInstanceFields()), so that the
 /// 	records of all ots areas (port offsets) and artdaq partitions can share the topics.
 ///
-///	Publishing is enabled by environment variables:
-///		OTS_KAFKA_BROKERS		:= Kafka bootstrap servers, e.g. "kafkahost:9092" (publishing is disabled if not set)
-///		OTS_KAFKA_PUBLISH		:= CSV of what to publish: error, system, actions, console; or all (disabled if not set)
-///		OTS_KAFKA_TOPIC_ERROR, OTS_KAFKA_TOPIC_SYSTEM, OTS_KAFKA_TOPIC_ACTIONS, OTS_KAFKA_TOPIC_CONSOLE
-///								:= topic names (optional, default OtsError, OtsSystemMessages, OtsActions, OtsConsole)
-///		OTS_KAFKA_EXTRA_FIELDS	:= CSV of name=value added to the instance fields (optional),
-///								e.g. "area=ots_ops,portOffset=0,partitionOffset=0"
-///		OTS_KAFKA_ACTIONS_EXCLUDE := CSV of request types not to publish as actions (optional)
+///	Publishing is off until configure() is called. The settings come from the optional
+/// 	Context table KafkaPublisherTable, which MessageFacilityTable::init() reads in every
+/// 	process (see otsdaq/TablePlugins/MessageFacilityTable_table.cc). Without that table
+/// 	in the Context group, nothing is published.
 ///
 ///	Note: publish is non-blocking. If the broker is unreachable, records are queued
 /// 	(and eventually dropped) by librdkafka, and never hold up a request.
@@ -57,7 +54,18 @@ class OtsKafkaPublisher
 	};
 	typedef std::vector<std::pair<std::string /*name*/, std::string /*value*/>> fields_t;
 
+	struct Settings_t
+	{
+		std::string				brokers; ///< Kafka bootstrap servers, e.g. "kafkahost:9092" (nothing is published if empty)
+		bool					publish[4] 		= {false, false, false, false}; ///< indexed by Topic
+		std::string				topicNames[4] 	= {"OtsError", "OtsSystemMessages", "OtsActions", "OtsConsole"}; ///< indexed by Topic
+		std::string				extraFieldsCSV; ///< CSV of name=value added to the instance fields, e.g. "area=ots_ops,portOffset=0"
+		std::string				actionsExcludeCSV; ///< CSV of request types not to publish as actions
+	}; //end Settings_t struct
+
 	static OtsKafkaPublisher&	getInstance							(void);
+
+	void 						configure							(const Settings_t& settings); ///< can be called again, e.g. when a new Context group is activated
 
 	bool 						isEnabled							(Topic topic) const;
 	const std::string&			getBrokers							(void) const { return brokers_; }
@@ -103,7 +111,7 @@ class OtsKafkaPublisher
 	struct TopicInfo_t
 	{
 		std::string				name;
-		bool					enabled 		= false;
+		std::atomic<bool>		enabled{false};
 		rd_kafka_topic_s*		handle 			= nullptr;
 		time_t					rateWindowStart = 0;
 		size_t					rateWindowCount = 0, rateWindowDropped = 0;
@@ -118,7 +126,7 @@ class OtsKafkaPublisher
 
 	mutable std::mutex			mutex_;
 	std::string 				brokers_, key_ /*subsystem*/;
-	fields_t					instanceFields_;
+	fields_t					baseInstanceFields_ /*from the ots environment*/, instanceFields_ /*base and extra*/;
 	std::vector<std::string>	actionsExclude_;
 	TopicInfo_t					topics_[4];
 	bool 						producerCreated_ = false;

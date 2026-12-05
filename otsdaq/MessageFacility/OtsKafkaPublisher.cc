@@ -105,60 +105,87 @@ OtsKafkaPublisher& OtsKafkaPublisher::getInstance(void)
 //==============================================================================
 OtsKafkaPublisher::OtsKafkaPublisher(void)
 {
-	brokers_ = getEnvString("OTS_KAFKA_BROKERS");
-
-	const std::pair<const char*, const char*> topicSettings[4] = {
-	    {"OTS_KAFKA_TOPIC_ERROR", "OtsError"},
-	    {"OTS_KAFKA_TOPIC_SYSTEM", "OtsSystemMessages"},
-	    {"OTS_KAFKA_TOPIC_ACTIONS", "OtsActions"},
-	    {"OTS_KAFKA_TOPIC_CONSOLE", "OtsConsole"}};
+	const Settings_t defaultSettings{};
 	for(size_t i = 0; i < 4; ++i)
 	{
-		topics_[i].name = getEnvString(topicSettings[i].first);
-		if(topics_[i].name == "")
-			topics_[i].name = topicSettings[i].second;
+		topics_[i].name                 = defaultSettings.topicNames[i];
 		topics_[i].rateWindowMaxRecords = RATE_WINDOW_MAX_RECORDS;
 	}
 	topics_[(size_t)Topic::ACTIONS].rateWindowMaxRecords = RATE_WINDOW_MAX_ACTION_RECORDS;
 
-	if(brokers_ != "")
-	{
-		const char* publishNames[4] = {"error", "system", "actions", "console"};
-		for(const auto& what : splitCSV(getEnvString("OTS_KAFKA_PUBLISH")))
-			for(size_t i = 0; i < 4; ++i)
-				if(what == "all" || what == publishNames[i])
-					topics_[i].enabled = true;
-	}
-
-	actionsExclude_ = splitCSV(getEnvString("OTS_KAFKA_ACTIONS_EXCLUDE"));
-
-	//instance fields: identify the ots instance (area, port offset) and artdaq partition
+	//instance fields: identify the ots instance and artdaq partition, from the ots environment
 	key_ = getEnvString("OTS_SETUP_TYPE");
 	{
 		char hostname[256] = "";
 		gethostname(hostname, sizeof(hostname) - 1);
 		std::string gatewayHost = getEnvString("OTS_GATEWAY_HOST");
-		instanceFields_.push_back({"subsystem", key_});
-		instanceFields_.push_back({"owner", getEnvString("OTS_OWNER")});
-		instanceFields_.push_back(
+		baseInstanceFields_.push_back({"subsystem", key_});
+		baseInstanceFields_.push_back({"owner", getEnvString("OTS_OWNER")});
+		baseInstanceFields_.push_back(
 		    {"gateway",
 		     (gatewayHost.size() ? gatewayHost : std::string(hostname)) + ":" +
 		         getEnvString("OTS_MAIN_PORT")});
-		instanceFields_.push_back({"host", hostname});
+		baseInstanceFields_.push_back({"host", hostname});
 	}
 	std::string partition = getEnvString("ARTDAQ_PARTITION_NUMBER");
 	if(partition == "")
 		partition = getEnvString("ARTDAQ_PARTITION");
-	instanceFields_.push_back({"partition", partition});
-	instanceFields_.push_back({"userData", getEnvString("USER_DATA")});
-	for(const auto& extraField : splitCSV(getEnvString("OTS_KAFKA_EXTRA_FIELDS")))
+	baseInstanceFields_.push_back({"partition", partition});
+	baseInstanceFields_.push_back({"userData", getEnvString("USER_DATA")});
+	instanceFields_ = baseInstanceFields_;
+}  // end constructor()
+
+//==============================================================================
+/// configure
+///	Applies the settings (see KafkaPublisherTable). Can be called again: the producer is
+/// 	closed, and created again with the new settings on the next publish.
+void OtsKafkaPublisher::configure(const Settings_t& settings)
+{
+	if(publisherDestroyed)
+		return;
+
+	std::lock_guard<std::mutex> lock(mutex_);
+
+	//stop publishing while changing the settings
+	for(auto& topic : topics_)
+		topic.enabled = false;
+
+#ifdef OTS_HAVE_RDKAFKA
+	if(producer_)
+	{
+		rd_kafka_flush(producer_, 2000 /*timeout_ms*/);
+		for(auto& topic : topics_)
+			if(topic.handle)
+			{
+				rd_kafka_topic_destroy(topic.handle);
+				topic.handle = nullptr;
+			}
+		rd_kafka_destroy(producer_);
+		producer_ = nullptr;
+	}
+#endif
+	producerCreated_ = false;
+
+	brokers_ = settings.brokers;
+
+	instanceFields_ = baseInstanceFields_;
+	for(const auto& extraField : splitCSV(settings.extraFieldsCSV))
 	{
 		size_t i = extraField.find('=');
 		if(i == std::string::npos || i == 0)
 			continue;
 		instanceFields_.push_back({extraField.substr(0, i), extraField.substr(i + 1)});
 	}
-}  // end constructor()
+
+	actionsExclude_ = splitCSV(settings.actionsExcludeCSV);
+
+	for(size_t i = 0; i < 4; ++i)
+	{
+		if(settings.topicNames[i].size())
+			topics_[i].name = settings.topicNames[i];
+		topics_[i].enabled = brokers_.size() && settings.publish[i];
+	}
+}  // end configure()
 
 //==============================================================================
 OtsKafkaPublisher::~OtsKafkaPublisher(void)
@@ -195,6 +222,7 @@ bool OtsKafkaPublisher::isActionExcluded(const std::string& requestType) const
 {
 	if(publisherDestroyed)
 		return true;
+	std::lock_guard<std::mutex> lock(mutex_);  //configure() can change the list
 	return std::find(actionsExclude_.begin(), actionsExclude_.end(), requestType) !=
 	       actionsExclude_.end();
 }  // end isActionExcluded()
@@ -260,9 +288,8 @@ void OtsKafkaPublisher::createProducer(void)
 	__COUT_INFO__ << "Publishing to Kafka at " << brokers_ << " with key '" << key_
 	              << "': " << getStatusString() << __E__;
 #else
-	__COUT_WARN__ << "Environment variable OTS_KAFKA_PUBLISH is set, but Kafka "
-	                 "publishing is disabled because librdkafka was not found at "
-	                 "compile time."
+	__COUT_WARN__ << "Kafka publishing is enabled in the KafkaPublisherTable, but it is "
+	                 "disabled because librdkafka was not found at compile time."
 	              << __E__;
 #endif
 }  // end createProducer()
