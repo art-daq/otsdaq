@@ -6512,12 +6512,14 @@ try
 	__COUTV__(StringMacros::vectorToString(commandParameters));
 
 	//check if logEntry is in parameters
+	bool logEntryIsFromParameters = false;  // then it is URI encoded, as sent by the top-level Gateway
 	if(!logEntry.size() && commandParameters.size() &&
 	   commandParameters.back().find(COMMAND_PARAM_LOG_ENTRY_PREAMBLE) == 0 &&
 	   commandParameters.back().size() > COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size())
 	{
 		logEntry =
 		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size());
+		logEntryIsFromParameters = true;
 		__COUTV__(logEntry);
 	}
 
@@ -6733,17 +6735,28 @@ try
 	setLastLogEntry(command, logEntry);
 
 	// publish the state machine transition attempt to Kafka (if enabled)
-	OtsKafkaPublisher::getInstance().publish(
-	    OtsKafkaPublisher::Topic::ACTIONS,
-	    "transition",
-	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
-	     {"command", command},
-	     {"fsmName", fsmName},
-	     {"fsmWindowName", fsmWindowName},
-	     {"fromState", currentState},
-	     {"user", username},
-	     {"commandParameters", StringMacros::vectorToString(commandParameters)}},
-	    logEntry);
+	//	Note: a log entry that arrived in the command parameters (i.e. from the top-level
+	//	Gateway) is URI encoded, so it is decoded here to be published as plain text
+	{
+		std::vector<std::string> kafkaCommandParameters = commandParameters;
+		if(logEntryIsFromParameters)
+			kafkaCommandParameters.back() =
+			    COMMAND_PARAM_LOG_ENTRY_PREAMBLE +
+			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
+			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::ACTIONS,
+		    "transition",
+		    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+		     {"command", command},
+		     {"fsmName", fsmName},
+		     {"fsmWindowName", fsmWindowName},
+		     {"fromState", currentState},
+		     {"user", username},
+		     {"commandParameters", StringMacros::vectorToString(kafkaCommandParameters)}},
+		    logEntryIsFromParameters ? StringMacros::decodeURIComponent(logEntry)
+		                             : logEntry);
+	}
 
 	SOAPParameters parameters;
 	if(command == RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
