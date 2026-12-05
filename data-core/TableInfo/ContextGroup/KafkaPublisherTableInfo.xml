@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+	<ROOT xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="TableInfo.xsd">
+		<TABLE Name="KafkaPublisherTable">
+			<VIEW Name="KAFKA_PUBLISHER_TABLE" Type="File,Database,DatabaseTest" Description="The%20%3Cb%3EKafkaPublisherTable%3C%2Fb%3E%20is%20an%20optional%20Context%20table.%20If%20an%20enabled%20record%20is%20present%2C%20%3Cb%3E%3Ci%3Eotsdaq%3C%2Fi%3E%3C%2Fb%3E%20publishes%20what%20users%20see%20and%20do%20to%20Kafka%2C%20as%20one%20JSON%20record%20per%20event%3A%0A%0A%3Cb%3EErrors%3C%2Fb%3E%3A%20web%20requests%20that%20come%20back%20with%20an%20error%20%28the%20red%20error%20box%29.%0A%3Cb%3ESystem%20Messages%3C%2Fb%3E%3A%20the%20system%20messages%20shown%20to%20users.%0A%3Cb%3EActions%3C%2Fb%3E%3A%20user%20requests%20with%20their%20parameters%2C%20state%20machine%20transitions%2C%20and%20system%20logbook%20entries%20%28an%20audit%20stream%29.%0A%3Cb%3EConsole%3C%2Fb%3E%3A%20Console%20messages%20at%20or%20above%20the%20threshold%2C%20from%20ots%20and%20artdaq%20processes%2C%20through%20a%20MessageFacility%20Kafka%20destination.%0A%0AOnly%20the%20first%20enabled%20record%20is%20used.%20Without%20this%20table%20in%20the%20Context%20group%2C%20or%20without%20an%20enabled%20record%2C%20nothing%20is%20published.%20Environment%20variables%20can%20be%20used%20in%20the%20values%2C%20e.g.%20%24%7BOTS_KAFKA_BROKERS%7D.">
+				<COLUMN Type="UID" 	 Name="PublisherUID" 	 StorageName="PUBLISHER_UID" 		DataType="STRING" 		DataChoices=""/>
+				<COLUMN Type="OnOff" 	 Name="Status" 	 StorageName="STATUS" 		DataType="STRING" 		DefaultValue="1" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="Brokers" 	 StorageName="BROKERS" 		DataType="STRING" 		DefaultValue="%24%7BOTS_KAFKA_BROKERS%7D" 		DataChoices=""/>
+				<COLUMN Type="OnOff" 	 Name="PublishErrors" 	 StorageName="PUBLISH_ERRORS" 		DataType="STRING" 		DefaultValue="1" 		DataChoices=""/>
+				<COLUMN Type="OnOff" 	 Name="PublishSystemMessages" 	 StorageName="PUBLISH_SYSTEM_MESSAGES" 		DataType="STRING" 		DefaultValue="1" 		DataChoices=""/>
+				<COLUMN Type="OnOff" 	 Name="PublishActions" 	 StorageName="PUBLISH_ACTIONS" 		DataType="STRING" 		DefaultValue="1" 		DataChoices=""/>
+				<COLUMN Type="OnOff" 	 Name="PublishConsole" 	 StorageName="PUBLISH_CONSOLE" 		DataType="STRING" 		DefaultValue="1" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="ConsoleThreshold" 	 StorageName="CONSOLE_THRESHOLD" 		DataType="STRING" 		DefaultValue="WARNING" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="ErrorTopic" 	 StorageName="ERROR_TOPIC" 		DataType="STRING" 		DefaultValue="OtsError" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="SystemMessagesTopic" 	 StorageName="SYSTEM_MESSAGES_TOPIC" 		DataType="STRING" 		DefaultValue="OtsSystemMessages" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="ActionsTopic" 	 StorageName="ACTIONS_TOPIC" 		DataType="STRING" 		DefaultValue="OtsActions" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="ConsoleTopic" 	 StorageName="CONSOLE_TOPIC" 		DataType="STRING" 		DefaultValue="OtsConsole" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="ExtraRecordFields" 	 StorageName="EXTRA_RECORD_FIELDS" 		DataType="STRING" 		DataChoices=""/>
+				<COLUMN Type="Data" 	 Name="ActionsExcludeRequestTypes" 	 StorageName="ACTIONS_EXCLUDE_REQUEST_TYPES" 		DataType="STRING" 		DataChoices=""/>
+				<COLUMN Type="Comment" 	 Name="CommentDescription" 	 StorageName="COMMENT_DESCRIPTION" 		DataType="STRING" 		DefaultValue="DEFAULT" 		DataChoices=""/>
+				<COLUMN Type="Author" 	 Name="Author" 	 StorageName="AUTHOR" 		DataType="STRING" 		DataChoices=""/>
+				<COLUMN Type="Timestamp" 	 Name="RecordInsertionTime" 	 StorageName="RECORD_INSERTION_TIME" 		DataType="TIMESTAMP WITH TIMEZONE" 		DataChoices=""/>
+			</VIEW>
+		</TABLE>
+	</ROOT>

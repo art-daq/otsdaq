@@ -294,10 +294,80 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		fclSs << "\n}\n";
 	}
 
-	// Kafka destination for the Console messages, in ots and artdaq processes (see
-	//	otsdaq/MessageFacility/OtsKafkaPublisher.h, enabled by OTS_KAFKA_PUBLISH=console)
+	// Kafka publishing (see otsdaq/MessageFacility/OtsKafkaPublisher.h), opt-in by an
+	//	enabled record in the optional Context table KafkaPublisherTable:
+	//	- configure the publisher of this process (errors, system messages, actions)
+	//	- add a Kafka destination for the Console messages, in ots and artdaq processes
 	{
+		OtsKafkaPublisher::Settings_t kafkaSettings;  // default is nothing published
+		std::string                   kafkaConsoleThreshold = "WARNING";
+
+		const std::string& kafkaTableName =
+		    ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE;
+		auto activeVersions = configManager->getActiveVersions();
+		if(activeVersions.find(kafkaTableName) != activeVersions.end())
+		{
+			try
+			{
+				for(auto& kafkaRecord : configManager->getNode(kafkaTableName).getChildren())
+				{
+					bool kafkaStatus;
+					kafkaRecord.second.getNode(COL_STATUS).getValue(kafkaStatus);
+					if(!kafkaStatus)
+						continue;  // skip inactive rows
+
+					// Note: getValue converts environment variables, e.g. ${OTS_KAFKA_BROKERS}
+					kafkaRecord.second.getNode("Brokers").getValue(kafkaSettings.brokers);
+					kafkaRecord.second.getNode("PublishErrors")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::ERROR]);
+					kafkaRecord.second.getNode("PublishSystemMessages")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
+					kafkaRecord.second.getNode("PublishActions")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
+					kafkaRecord.second.getNode("PublishConsole")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
+					kafkaRecord.second.getNode("ErrorTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::ERROR]);
+					kafkaRecord.second.getNode("SystemMessagesTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
+					kafkaRecord.second.getNode("ActionsTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
+					kafkaRecord.second.getNode("ConsoleTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
+					kafkaRecord.second.getNode("ConsoleThreshold")
+					    .getValue(kafkaConsoleThreshold);
+					if(!kafkaRecord.second.getNode("ExtraRecordFields").isDefaultValue())
+						kafkaRecord.second.getNode("ExtraRecordFields")
+						    .getValue(kafkaSettings.extraFieldsCSV);
+					if(!kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
+					        .isDefaultValue())
+						kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
+						    .getValue(kafkaSettings.actionsExcludeCSV);
+
+					break;  // take first enabled row only!
+				}  // end record loop
+			}
+			catch(const std::runtime_error& e)
+			{
+				// never stop ots because of the Kafka settings
+				kafkaSettings = OtsKafkaPublisher::Settings_t();
+				__COUT_WARN__ << "Kafka publishing is disabled, because of an error "
+				                 "reading the "
+				              << kafkaTableName << ": " << e.what() << __E__;
+			}
+		}
+
 		OtsKafkaPublisher& kafka = OtsKafkaPublisher::getInstance();
+		kafka.configure(kafkaSettings);
+
 		if(kafka.isEnabled(OtsKafkaPublisher::Topic::CONSOLE))
 		{
 			auto fclString = [](const std::string& str) {
@@ -310,8 +380,6 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 				}
 				return retStr + "\"";
 			};
-			const char* env       = getenv("OTS_KAFKA_CONSOLE_THRESHOLD");
-			std::string threshold = (env && env[0]) ? env : "WARNING";
 			std::string key;
 			for(const auto& field : kafka.getInstanceFields())
 				if(field.first == "subsystem")
@@ -321,7 +389,7 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 			fclSs << "\t"
 			      << "type: \"Kafka\"\n";
 			fclSs << "\t"
-			      << "threshold: " << fclString(threshold) << "\n";
+			      << "threshold: " << fclString(kafkaConsoleThreshold) << "\n";
 			fclSs << "\t"
 			      << "kafka_server: " << fclString(kafka.getBrokers()) << "\n";
 			fclSs << "\t"
@@ -347,7 +415,7 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 			}
 			fclSs << "]\n";
 			fclSs << "}\n";
-			__COUT_INFO__ << "Console messages (threshold " << threshold
+			__COUT_INFO__ << "Console messages (threshold " << kafkaConsoleThreshold
 			              << ") will be published to Kafka topic '"
 			              << kafka.getTopicName(OtsKafkaPublisher::Topic::CONSOLE)
 			              << "' at " << kafka.getBrokers() << __E__;
