@@ -243,7 +243,8 @@ std::string FEVInterfacesManager::getRunConditions(void)
 		}
 		catch(const std::exception& e)
 		{
-			feRunConditions = "{\"error\": \"" + StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+			feRunConditions = "{\"error\": \"" +
+			                  StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
 		}
 		catch(...)
 		{
@@ -253,7 +254,8 @@ std::string FEVInterfacesManager::getRunConditions(void)
 			continue;
 
 		runConditionsJson += (runConditionsJson.size() ? ", " : "") + std::string("\"") +
-		                     StringMacros::escapeJSONStringEntities(name) + "\": " + feRunConditions;
+		                     StringMacros::escapeJSONStringEntities(name) +
+		                     "\": " + feRunConditions;
 	}
 	if(runConditionsJson.empty())
 		return "";

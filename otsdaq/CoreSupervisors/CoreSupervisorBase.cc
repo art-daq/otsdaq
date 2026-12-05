@@ -680,7 +680,8 @@ xoap::MessageReference CoreSupervisorBase::runConditionsRequest(
 		}
 		catch(const std::exception& e)
 		{
-			fsmRunConditions = "{\"error\": \"" + StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+			fsmRunConditions = "{\"error\": \"" +
+			                   StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
 		}
 		catch(...)
 		{
@@ -693,7 +694,8 @@ xoap::MessageReference CoreSupervisorBase::runConditionsRequest(
 		if(openBrace == std::string::npos || closeBrace == std::string::npos ||
 		   closeBrace <= openBrace + 1)
 			continue;  // nothing to record
-		std::string members = fsmRunConditions.substr(openBrace + 1, closeBrace - openBrace - 1);
+		std::string members =
+		    fsmRunConditions.substr(openBrace + 1, closeBrace - openBrace - 1);
 		if(members.find_first_not_of(" \t\r\n") == std::string::npos)
 			continue;
 		mergedMembers += (mergedMembers.size() ? ", " : "") + members;

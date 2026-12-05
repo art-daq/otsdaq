@@ -4273,8 +4273,10 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					    << "\n"
 					    << "GetAliasGlobalFields,<configAlias>"
 					    << "\n"
-					    << "GetRunConditions - returns a JSON object of the run conditions of "
-					       "this Gateway's supervisors (e.g. firmware versions), recorded by "
+					    << "GetRunConditions - returns a JSON object of the run "
+					       "conditions of "
+					       "this Gateway's supervisors (e.g. firmware versions), "
+					       "recorded by "
 					       "the top-level Gateway at Start; multi-packet reply"
 					    << "\n"
 					    << "SetGroupAliases,<alias>,<groupName>,<groupKey>,<comment>[,<"
@@ -5847,7 +5849,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 				else if(buffer.find("GetRunConditions") == 0)
 				{
 					// the top-level Gateway records these with the run at Start
-					std::string runConditions = theSupervisor->collectLocalRunConditions();
+					std::string runConditions =
+					    theSupervisor->collectLocalRunConditions();
 					if(runConditions.empty())
 						runConditions = "{}";
 					sock.acknowledge(runConditions,
@@ -7312,7 +7315,8 @@ std::string GatewaySupervisor::collectLocalRunConditions(void)
 	std::string        runConditionsJson   = "";
 	try
 	{
-		auto orderedSupervisors = allSupervisorInfo_.getOrderedSupervisorDescriptors("Start");
+		auto orderedSupervisors =
+		    allSupervisorInfo_.getOrderedSupervisorDescriptors("Start");
 		for(const auto& vectorAtPriority : orderedSupervisors)
 			for(const auto* appInfo : vectorAtPriority)
 			{
@@ -7329,7 +7333,8 @@ std::string GatewaySupervisor::collectLocalRunConditions(void)
 					SOAPUtilities::receive(reply, replyParameters);
 					supervisorRunConditions = replyParameters.getValue("RunConditions");
 
-					size_t firstChar = supervisorRunConditions.find_first_not_of(" \t\r\n");
+					size_t firstChar =
+					    supervisorRunConditions.find_first_not_of(" \t\r\n");
 					if(firstChar == std::string::npos)
 						continue;  // nothing to record
 					if(supervisorRunConditions[firstChar] != '{')
@@ -7343,8 +7348,9 @@ std::string GatewaySupervisor::collectLocalRunConditions(void)
 				{
 					__COUT_WARN__ << "Could not get run conditions of supervisor '"
 					              << appInfo->getName() << "': " << e.what() << __E__;
-					supervisorRunConditions = "{\"error\": \"" +
-					                          StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+					supervisorRunConditions =
+					    "{\"error\": \"" +
+					    StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
 				}
 				catch(...)
 				{
@@ -7353,9 +7359,10 @@ std::string GatewaySupervisor::collectLocalRunConditions(void)
 					supervisorRunConditions = "{\"error\": \"no answer\"}";
 				}
 
-				runConditionsJson += (runConditionsJson.size() ? ", " : "") + std::string("\"") +
-				                     StringMacros::escapeJSONStringEntities(appInfo->getName()) +
-				                     "\": " + supervisorRunConditions;
+				runConditionsJson +=
+				    (runConditionsJson.size() ? ", " : "") + std::string("\"") +
+				    StringMacros::escapeJSONStringEntities(appInfo->getName()) +
+				    "\": " + supervisorRunConditions;
 			}
 	}
 	catch(const std::exception& e)
@@ -9862,8 +9869,10 @@ try
 
 		// run conditions (e.g. firmware versions) are only collected when a Run Info plugin records them
 		const bool recordRunConditions =
-		    activeStateMachineRunInfoPluginType_ != TableViewColumnInfo::DATATYPE_STRING_DEFAULT &&
-		    activeStateMachineRunInfoPluginType_ != TableViewColumnInfo::DATATYPE_STRING_ALT_DEFAULT &&
+		    activeStateMachineRunInfoPluginType_ !=
+		        TableViewColumnInfo::DATATYPE_STRING_DEFAULT &&
+		    activeStateMachineRunInfoPluginType_ !=
+		        TableViewColumnInfo::DATATYPE_STRING_ALT_DEFAULT &&
 		    activeStateMachineRunInfoPluginType_ != "No Run Info Plugin";
 		if(recordRunConditions)
 		{
@@ -9983,15 +9992,17 @@ try
 				try
 				{
 					std::vector<std::string> parsedUrl =
-					    StringMacros::getVectorFromString(remoteGatewayApp.appInfo.url, {':'});
+					    StringMacros::getVectorFromString(remoteGatewayApp.appInfo.url,
+					                                      {':'});
 					if(parsedUrl.size() != 3)
 					{
-						__SS__ << "Invalid remote Gateway URL '" << remoteGatewayApp.appInfo.url
-						       << "'" << __E__;
+						__SS__ << "Invalid remote Gateway URL '"
+						       << remoteGatewayApp.appInfo.url << "'" << __E__;
 						__SS_THROW__;
 					}
-					Socket            gatewayRemoteSocket(parsedUrl[1], atoi(parsedUrl[2].c_str()));
-					TransceiverSocket runConditionsSocket(ipAddressForStateChangesOverUDP_);
+					Socket gatewayRemoteSocket(parsedUrl[1], atoi(parsedUrl[2].c_str()));
+					TransceiverSocket runConditionsSocket(
+					    ipAddressForStateChangesOverUDP_);
 					runConditionsSocket.initialize();
 					remoteRunConditions = runConditionsSocket.sendAndReceiveAll(
 					    gatewayRemoteSocket, "GetRunConditions", 10 /*timeoutSeconds*/);
@@ -9999,22 +10010,27 @@ try
 					// the Run Info plugin parses '{' values as JSON, so only pass a JSON object
 					size_t firstChar = remoteRunConditions.find_first_not_of(" \t\r\n");
 					size_t lastChar  = remoteRunConditions.find_last_not_of(" \t\r\n");
-					if(firstChar == std::string::npos || remoteRunConditions[firstChar] != '{' ||
+					if(firstChar == std::string::npos ||
+					   remoteRunConditions[firstChar] != '{' ||
 					   remoteRunConditions[lastChar] != '}')
 					{
-						__SS__ << "Unexpected run conditions reply: " << remoteRunConditions << __E__;
+						__SS__ << "Unexpected run conditions reply: "
+						       << remoteRunConditions << __E__;
 						__SS_THROW__;
 					}
 				}
 				catch(const std::exception& e)
 				{
 					__COUT_WARN__ << "Could not get run conditions of remote app "
-					              << remoteGatewayApp.fullName << ": " << e.what() << __E__;
-					remoteRunConditions = "{\"error\": \"" +
-					                      StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+					              << remoteGatewayApp.fullName << ": " << e.what()
+					              << __E__;
+					remoteRunConditions =
+					    "{\"error\": \"" +
+					    StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
 				}
 				if(remoteRunConditions.size() && remoteRunConditions != "{}")
-					gatewayDumpMap[remoteGatewayApp.fullName]["run_conditions"] = remoteRunConditions;
+					gatewayDumpMap[remoteGatewayApp.fullName]["run_conditions"] =
+					    remoteRunConditions;
 			}
 		}  //end remote app loop
 
