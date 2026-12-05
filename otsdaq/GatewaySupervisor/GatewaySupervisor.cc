@@ -4273,6 +4273,12 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					    << "\n"
 					    << "GetAliasGlobalFields,<configAlias>"
 					    << "\n"
+					    << "GetRunConditions - returns a JSON object of the run "
+					       "conditions of "
+					       "this Gateway's supervisors (e.g. firmware versions), "
+					       "recorded by "
+					       "the top-level Gateway at Start; multi-packet reply"
+					    << "\n"
 					    << "SetGroupAliases,<alias>,<groupName>,<groupKey>,<comment>[,<"
 					       "alias>,"
 					       "<groupName>,<groupKey>,<comment>...],<author> - all fields "
@@ -5840,6 +5846,20 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					sock.acknowledge(std::to_string(maxIteration), false /* verbose */);
 					continue;
 				}  //end GetMinEventGenStartIteration
+				else if(buffer.find("GetRunConditions") == 0)
+				{
+					// the top-level Gateway records these with the run at Start
+					std::string runConditions =
+					    theSupervisor->collectLocalRunConditions();
+					if(runConditions.empty())
+						runConditions = "{}";
+					sock.acknowledge(runConditions,
+					                 false /* verbose */,
+					                 65500 /*maxChunkSize*/,
+					                 0 /*interPacketGapUSeconds*/,
+					                 true /*enableRetransmission*/);
+					continue;
+				}  //end GetRunConditions
 				else if(!enableStateChanges)  //else it is an FSM Command!
 				{
 					__COUT_WARN__ << "Skipping potential FSM Command because "
@@ -7282,6 +7302,78 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 	         << "': " << readyCount << " supervisor(s) ready, " << notRunningCount
 	         << " not running." << __E__;
 }  // end sendGetReadyForTransition()
+
+//==============================================================================
+/// collectLocalRunConditions
+///	Asks each supervisor of this Gateway's system (the FSM targets of Start) for its run
+///	conditions, e.g. firmware versions read back by the front-end interfaces.
+///	Returns {"<supervisor name>": {...}, ...}, or "" if no supervisor has any.
+///	A supervisor that does not answer is recorded as {"error": "..."} and never blocks Start.
+std::string GatewaySupervisor::collectLocalRunConditions(void)
+{
+	const unsigned int replyTimeoutSeconds = 5;
+	std::string        runConditionsJson   = "";
+	try
+	{
+		auto orderedSupervisors =
+		    allSupervisorInfo_.getOrderedSupervisorDescriptors("Start");
+		for(const auto& vectorAtPriority : orderedSupervisors)
+			for(const auto* appInfo : vectorAtPriority)
+			{
+				std::string supervisorRunConditions;
+				try
+				{
+					xoap::MessageReference reply = SOAPMessenger::sendWithSOAPReply(
+					    appInfo->getDescriptor(),
+					    SOAPUtilities::makeSOAPMessageReference(
+					        "RunConditionsRequest" /*handled by CoreSupervisorBase::runConditionsRequest*/),
+					    replyTimeoutSeconds);
+					SOAPParameters replyParameters;
+					replyParameters.addParameter("RunConditions");
+					SOAPUtilities::receive(reply, replyParameters);
+					supervisorRunConditions = replyParameters.getValue("RunConditions");
+
+					size_t firstChar =
+					    supervisorRunConditions.find_first_not_of(" \t\r\n");
+					if(firstChar == std::string::npos)
+						continue;  // nothing to record
+					if(supervisorRunConditions[firstChar] != '{')
+					{
+						__SS__ << "Run conditions are not a JSON object: "
+						       << supervisorRunConditions << __E__;
+						__SS_THROW__;
+					}
+				}
+				catch(const std::exception& e)
+				{
+					__COUT_WARN__ << "Could not get run conditions of supervisor '"
+					              << appInfo->getName() << "': " << e.what() << __E__;
+					supervisorRunConditions =
+					    "{\"error\": \"" +
+					    StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+				}
+				catch(...)
+				{
+					__COUT_WARN__ << "Could not get run conditions of supervisor '"
+					              << appInfo->getName() << "' (no answer)." << __E__;
+					supervisorRunConditions = "{\"error\": \"no answer\"}";
+				}
+
+				runConditionsJson +=
+				    (runConditionsJson.size() ? ", " : "") + std::string("\"") +
+				    StringMacros::escapeJSONStringEntities(appInfo->getName()) +
+				    "\": " + supervisorRunConditions;
+			}
+	}
+	catch(const std::exception& e)
+	{
+		__COUT_WARN__ << "Error collecting run conditions: " << e.what() << __E__;
+	}
+
+	if(runConditionsJson.empty())
+		return "";
+	return "{" + runConditionsJson + "}";
+}  // end collectLocalRunConditions()
 
 //==============================================================================
 /// throwIfSupervisorsWereNotReadyForTransition
@@ -9774,6 +9866,20 @@ try
 		//gatewayDumpMap["Gateway"]["fsmMode"]     = "Follow FSM"; // needed?
 		//gatewayDumpMap["Gateway"]["fsmIncluded"] = "1";
 		gatewayDumpMap["Gateway"]["config"] = activeStateMachineSystemDumpOnRun_;
+
+		// run conditions (e.g. firmware versions) are only collected when a Run Info plugin records them
+		const bool recordRunConditions =
+		    activeStateMachineRunInfoPluginType_ !=
+		        TableViewColumnInfo::DATATYPE_STRING_DEFAULT &&
+		    activeStateMachineRunInfoPluginType_ !=
+		        TableViewColumnInfo::DATATYPE_STRING_ALT_DEFAULT &&
+		    activeStateMachineRunInfoPluginType_ != "No Run Info Plugin";
+		if(recordRunConditions)
+		{
+			std::string localRunConditions = collectLocalRunConditions();
+			if(localRunConditions.size())
+				gatewayDumpMap["Gateway"]["run_conditions"] = localRunConditions;
+		}
 		//gatewayDumpMap["Gateway"]["dumpType"] = activeStateMachineDumpFormatOnRun_; // not needed, part of dump.dump_type
 
 		//include environment variables in dumpMap (as escaped key:value pairs, skip functions)
@@ -9878,6 +9984,54 @@ try
 			gatewayDumpMap[remoteGatewayApp.fullName]["config"] = dumpStr;
 			//gatewayDumpMap[remoteGatewayApp.fullName]["dumpType"] =
 			//    remoteGatewayApp.getConfigDumpType(); // not needed since inside dump
+
+			// run conditions of the remote subsystem's supervisors (e.g. firmware versions)
+			if(recordRunConditions)
+			{
+				std::string remoteRunConditions;
+				try
+				{
+					std::vector<std::string> parsedUrl =
+					    StringMacros::getVectorFromString(remoteGatewayApp.appInfo.url,
+					                                      {':'});
+					if(parsedUrl.size() != 3)
+					{
+						__SS__ << "Invalid remote Gateway URL '"
+						       << remoteGatewayApp.appInfo.url << "'" << __E__;
+						__SS_THROW__;
+					}
+					Socket gatewayRemoteSocket(parsedUrl[1], atoi(parsedUrl[2].c_str()));
+					TransceiverSocket runConditionsSocket(
+					    ipAddressForStateChangesOverUDP_);
+					runConditionsSocket.initialize();
+					remoteRunConditions = runConditionsSocket.sendAndReceiveAll(
+					    gatewayRemoteSocket, "GetRunConditions", 10 /*timeoutSeconds*/);
+
+					// the Run Info plugin parses '{' values as JSON, so only pass a JSON object
+					size_t firstChar = remoteRunConditions.find_first_not_of(" \t\r\n");
+					size_t lastChar  = remoteRunConditions.find_last_not_of(" \t\r\n");
+					if(firstChar == std::string::npos ||
+					   remoteRunConditions[firstChar] != '{' ||
+					   remoteRunConditions[lastChar] != '}')
+					{
+						__SS__ << "Unexpected run conditions reply: "
+						       << remoteRunConditions << __E__;
+						__SS_THROW__;
+					}
+				}
+				catch(const std::exception& e)
+				{
+					__COUT_WARN__ << "Could not get run conditions of remote app "
+					              << remoteGatewayApp.fullName << ": " << e.what()
+					              << __E__;
+					remoteRunConditions =
+					    "{\"error\": \"" +
+					    StringMacros::escapeJSONStringEntities(e.what()) + "\"}";
+				}
+				if(remoteRunConditions.size() && remoteRunConditions != "{}")
+					gatewayDumpMap[remoteGatewayApp.fullName]["run_conditions"] =
+					    remoteRunConditions;
+			}
 		}  //end remote app loop
 
 		if(TTEST(2))

@@ -149,6 +149,11 @@ class VStateMachine
 
 	virtual unsigned int getMinReadyForEventGenerationStartIteration(void) const { return 0; }
 
+	/// Run conditions recorded with each run by the Gateway's Run Info plugin at Start,
+	///	e.g. firmware versions read back from hardware.
+	///	Return a JSON object string, or "" for nothing to record.
+	virtual std::string getRunConditions(void) { return ""; }
+
 	void setTransitionName(const std::string& transitionName)
 	{
 		transitionName_ = transitionName;

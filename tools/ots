@@ -971,17 +971,19 @@ export -f reportPortOwner
 function suggestPortOffset
 {
 	local busyPort=$1
+	echo
+	echo
 	out "${Bold}Port ${busyPort} is taken by another program or another otsdaq install on this computer.${RstClr}"
 	out "To run this install alongside it, give this install its own block of ports. In this install's"
 	out "setup_ots.sh, replace the line  export OTS_MAIN_PORT=2015  with, for example:"
-	echo
-	echo '    # N = 0, 1, 2, ... unique per install on this computer: ports 2015, 2025, 2035, ...'
-	echo '    export OTS_MAIN_PORT=$((2015 + 10 * N))'
-	echo
-	echo "  or, one install per user on a shared computer, pick the offset from the user id:"
-	echo
-	echo '    export OTS_MAIN_PORT=$((2015 + 10 * ($(id -u) % 100)))'
-	echo
+	out #blank line
+	out '    # N = 0, 1, 2, ... unique per install on this computer: ports 2015, 2025, 2035, ...'
+	out '    export OTS_MAIN_PORT=$((2015 + 10 * N))'
+	out #blank line
+	out "  or, one install per user on a shared computer, pick the offset from the user id:"
+	out #blank line
+	out '    export OTS_MAIN_PORT=$((2015 + 10 * ($(id -u) % 100)))'
+	out #blank line
 	out "Keep installs at least 10 apart (message forwarding uses OTS_MAIN_PORT+30000 and +30001)."
 	out "Then open a new terminal, run 'source setup_ots.sh', and start ots again."
 	echo
@@ -2066,7 +2068,8 @@ launchOTSWiz() {
 	out #blank line
 	out "\tots Wiz Mode access code = $(cat ${SERVICE_DATA_PATH}//OtsWizardData/sequence.out)"
 	out #blank line
-	out "The length of the Wiz Mode access code can be changed (default is removed file, length of 4, and not random):\n\t\t\t\t\t\t\t\techo 8 > ${SERVICE_DATA_PATH}/OtsWizardData/sequence.dat"
+	out "The length of the Wiz Mode access code can be changed (default is removed file, length of 4, and not random):"
+	out "\techo 8 > ${SERVICE_DATA_PATH}/OtsWizardData/sequence.dat"
 
 
 	printMainURL &
@@ -5326,9 +5329,9 @@ printMainURL() {
 		# if port translation map file exists, print out additional URL info
 		if [[ -n ${OTS_PORT_TRANSLATION_MAP_FILE:-} && -f ${OTS_PORT_TRANSLATION_MAP_FILE} ]]; then
 			out #empty line
-			out "Port translation map file found.\n \
-If you are accessing otsdaq from outside the local network, you may need port translation.\n\
-You can modify the URL host:port translation using this file: at ${Yellow}${OTS_PORT_TRANSLATION_MAP_FILE}${RstClr}"
+			out "Port translation map file found."
+			out "If you are accessing otsdaq from outside the local network, you may need port translation."
+			out "You can modify the URL host:port translation using this file: at ${Yellow}${OTS_PORT_TRANSLATION_MAP_FILE}${RstClr}"
 
 
 			# -------------------------------------------------
@@ -7107,8 +7110,8 @@ if [ $ISACTIONONLY == 0 ]; then
 	fi
 
 	if [[ ${#remoteLaunchHosts[@]} > 0 ]]; then
-		out "Remote launch hosts were requested, waiting for them to start...\n\
-(CTRL+C to abort now; CTRL+Z;bg to return to terminal; ots -k to kill, not -K which will kill all users on node)"
+		out "Remote launch hosts were requested, waiting for them to start..."
+		out "(CTRL+C to abort now; CTRL+Z;bg to return to terminal; ots -k to kill, not -K which will kill all users on node)"
 		sleep 20 #give time for remote hosts to start (and for user to exit with CTRL+C if needed)
 	fi
 fi
