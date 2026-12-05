@@ -93,6 +93,64 @@ void logCallback(const rd_kafka_t* /*rk*/,
 {
 }  // end logCallback()
 #endif
+//==============================================================================
+/// returns the text of an XML (or HTML) reply as plain text, i.e. reverses the
+///	character escapes of StringMacros::escapeString, e.g. &apos; to ' and &#010; to new line
+std::string unescapeXML(const std::string& str)
+{
+	static const std::vector<std::pair<std::string, std::string>> entities(
+	    {{"&apos;", "'"},
+	     {"&quot;", "\""},
+	     {"&lt;", "<"},
+	     {"&gt;", ">"},
+	     {"&nbsp;", " "},
+	     {"&amp;", "&"}});
+
+	std::string retStr;
+	retStr.reserve(str.size());
+	for(size_t i = 0; i < str.size(); ++i)
+	{
+		if(str[i] != '&')
+		{
+			retStr += str[i];
+			continue;
+		}
+
+		bool found = false;
+		for(const auto& entity : entities)
+			if(str.compare(i, entity.first.size(), entity.first) == 0)
+			{
+				retStr += entity.second;
+				i += entity.first.size() - 1;
+				found = true;
+				break;
+			}
+		if(found)
+			continue;
+
+		// numeric character, e.g. &#010; or &#160;
+		size_t end = str.find(';', i);
+		if(i + 2 < str.size() && str[i + 1] == '#' && end != std::string::npos &&
+		   end > i + 2 && end - i <= 7 &&
+		   str.find_first_not_of("0123456789", i + 2) == end)
+		{
+			const unsigned long code = std::stoul(str.substr(i + 2, end - i - 2));
+			if(code == 160)
+				retStr += ' ';  // non-breaking space
+			else if(code == 8211 || code == 8212)
+				retStr += '-';  // long dashes
+			else if(code == 9 || code == 10 || (code >= 32 && code < 127))
+				retStr += (char)code;
+			else
+				retStr += '?';
+			i = end;
+			continue;
+		}
+		retStr += str[i];  // not an escape
+	}
+	return retStr;
+}  // end unescapeXML()
+
 }  // namespace
 
 //==============================================================================
@@ -631,6 +689,8 @@ OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 
 		if(error_ == "" && getErrorFunction_)
 			error_ = getErrorFunction_();
+		// the error comes from the reply of the request, where some characters are escaped (e.g. &apos;)
+		error_ = unescapeXML(error_);
 
 		OtsKafkaPublisher::fields_t fields({{"source", source_},
 		                                    {"requestType", requestType_},
