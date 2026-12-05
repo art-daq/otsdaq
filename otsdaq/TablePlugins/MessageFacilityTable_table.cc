@@ -353,9 +353,22 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
 					kafkaRecord.second.getNode("ConsoleThreshold")
 					    .getValue(kafkaConsoleThreshold);
-					if(!kafkaRecord.second.getNode("ExtraRecordFields").isDefaultValue())
-						kafkaRecord.second.getNode("ExtraRecordFields")
-						    .getValue(kafkaSettings.extraFieldsCSV);
+					// The extra fields only add labels to the records, so an error here (e.g. an
+					//	environment variable that is not defined) does not turn off the publishing
+					try
+					{
+						if(!kafkaRecord.second.getNode("ExtraRecordFields").isDefaultValue())
+							kafkaRecord.second.getNode("ExtraRecordFields")
+							    .getValue(kafkaSettings.extraFieldsCSV);
+					}
+					catch(const std::runtime_error& e)
+					{
+						kafkaSettings.extraFieldsCSV = "";
+						__COUT_WARN__
+						    << "Kafka records are published without the ExtraRecordFields of "
+						    << kafkaTableName << " record '" << kafkaRecord.first
+						    << "', because of an error reading them: " << e.what() << __E__;
+					}
 					if(!kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
 					        .isDefaultValue())
 						kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
