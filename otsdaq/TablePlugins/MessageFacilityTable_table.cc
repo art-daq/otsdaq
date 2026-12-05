@@ -309,12 +309,21 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		{
 			try
 			{
+				std::string usedRecord, ignoredRecords;
 				for(auto& kafkaRecord : configManager->getNode(kafkaTableName).getChildren())
 				{
 					bool kafkaStatus;
 					kafkaRecord.second.getNode(COL_STATUS).getValue(kafkaStatus);
 					if(!kafkaStatus)
 						continue;  // skip inactive rows
+
+					if(usedRecord.size())  // only the first enabled row is used!
+					{
+						ignoredRecords +=
+						    (ignoredRecords.size() ? ", '" : "'") + kafkaRecord.first + "'";
+						continue;
+					}
+					usedRecord = kafkaRecord.first;
 
 					// Note: getValue converts environment variables, e.g. ${OTS_KAFKA_BROKERS}
 					kafkaRecord.second.getNode("Brokers").getValue(kafkaSettings.brokers);
@@ -351,9 +360,16 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 					        .isDefaultValue())
 						kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
 						    .getValue(kafkaSettings.actionsExcludeCSV);
-
-					break;  // take first enabled row only!
 				}  // end record loop
+
+				if(ignoredRecords.size())
+					__COUT_WARN__
+					    << "The " << kafkaTableName
+					    << " has more than one enabled record, and only the first is used. "
+					       "Used record: '"
+					    << usedRecord << "'. Ignored record(s): " << ignoredRecords
+					    << ". To remove this warning, disable the ignored record(s)."
+					    << __E__;
 			}
 			catch(const std::runtime_error& e)
 			{
