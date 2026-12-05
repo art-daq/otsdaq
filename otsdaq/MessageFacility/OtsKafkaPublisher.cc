@@ -656,10 +656,34 @@ OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 			     std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
 			                        std::chrono::steady_clock::now() - startTime_)
 			                        .count())});
+			// The message is the request with its parameters, as one readable line, e.g.
+			//	"runFEMacro: feUIDSelected=DTC0R, macroName=Test ROC Links, inputArgs=..."
+			//	(the full parameters are in the nested "parameters" of the record)
+			std::string message = requestType_;
+			{
+				const size_t maxValueSize = 150, maxMessageSize = 500;
+				bool         first        = true;
+				for(const auto& parameter : parameters_)
+				{
+					if(parameter.first == "CookieCode" || parameter.first == "RequestOrigin" ||
+					   parameter.second == "")
+						continue;
+					message += (first ? ": " : ", ") + parameter.first + "=" +
+					           (parameter.second.size() > maxValueSize
+					                ? parameter.second.substr(0, maxValueSize) + "..."
+					                : parameter.second);
+					first = false;
+					if(message.size() > maxMessageSize)
+					{
+						message = message.substr(0, maxMessageSize) + "...";
+						break;
+					}
+				}
+			}
 			publisher.publish(OtsKafkaPublisher::Topic::ACTIONS,
 			                  "request",
 			                  fields,
-			                  error_.size() ? error_ : requestType_,
+			                  error_.size() ? error_ : message,
 			                  "" /*dedupKey*/,
 			                  parameters_);
 		}
