@@ -2160,7 +2160,15 @@ std::string StringMacros::extractXmlField(const std::string& xml,
 		}
 	}
 
-	lo = xml.find(valueField + quoteType, findpos) + valueField.size() + quoteType.size();
+	size_t valueFieldPosition = xml.find(valueField + quoteType, findpos);
+	if(valueFieldPosition ==
+	   std::string::
+	       npos)  //attribute missing: do not wrap npos into an offset near the start of xml
+	{
+		__COUTS__(40) << "Value field '" << valueField << "' not found" << __E__;
+		return "";
+	}
+	lo = valueFieldPosition + valueField.size() + quoteType.size();
 
 	if(TTEST(40) && quoteType.size())
 	{
@@ -2236,7 +2244,15 @@ std::string StringMacros::rextractXmlField(const std::string& xml,
 		}
 	}
 
-	lo = xml.find(valueField + quoteType, findpos) + valueField.size() + quoteType.size();
+	size_t valueFieldPosition = xml.find(valueField + quoteType, findpos);
+	if(valueFieldPosition ==
+	   std::string::
+	       npos)  //attribute missing: do not wrap npos into an offset near the start of xml
+	{
+		__COUTS__(40) << "Value field '" << valueField << "' not found" << __E__;
+		return "";
+	}
+	lo = valueFieldPosition + valueField.size() + quoteType.size();
 
 	if(TTEST(40) && quoteType.size())
 	{
