@@ -2450,9 +2450,16 @@ bool WebUsers::cookieCodeIsActiveForRequest(
 			{
 				uint32_t cookieErrorCount =
 				    ipBlacklistCounts_.count(ip) ? ipBlacklistCounts_[ip] : 0;
-				if(cookieErrorCount <= 1 || cookieErrorCount % 100 == 0)
-					__COUT_ERR__ << "Cookie code not found (ip=" << ip
-					             << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				// Note: an expired or unknown login is not an error of ots, so this is not
+				//	at Error level. For ip "0" (the check of a remote login, see
+				//	incrementIpBlacklistCount) the occurrences are not counted, so the
+				//	message would repeat at every check: keep it at Info level.
+				if(ip == "0")
+					__COUT_INFO__ << "Cookie code not found (ip=" << ip
+					              << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				else if(cookieErrorCount <= 1 || cookieErrorCount % 100 == 0)
+					__COUT_WARN__ << "Cookie code not found (ip=" << ip
+					              << ", occurrences=" << cookieErrorCount << ")" << __E__;
 			}
 			cookieCode = REQ_NO_LOGIN_RESPONSE;
 

@@ -5275,7 +5275,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					       &userWithLock,
 					       &userSessionIndex))
 					{
-						__COUT_ERR__ << "Remote login failed!" << __E__;
+						// e.g. the login expired, or was made before this Gateway was restarted
+						__COUT_INFO__ << "Remote login failed!" << __E__;
 						sock.acknowledge("0", false /* verbose */);
 						continue;
 					}
