@@ -8,6 +8,7 @@
 
 #include <unistd.h>  //for gethostname, getpid
 #include <algorithm>
+#include <atomic>
 #include <cstdio>   //for snprintf
 #include <cstdlib>  //for getenv
 #include <sstream>
@@ -24,6 +25,12 @@ const size_t OtsKafkaPublisher::MAX_MESSAGE_SIZE        = 8000;
 
 namespace
 {
+/// set when the publisher instance is destroyed at process exit, so that late callers
+///	(e.g. a logbook entry from a destructor) do not use the destroyed instance.
+///	Note: a trivially destructible namespace-scope atomic, so it is valid during all of
+///	static destruction.
+std::atomic<bool> publisherDestroyed(false);
+
 //==============================================================================
 std::string getEnvString(const char* name)
 {
@@ -148,6 +155,8 @@ OtsKafkaPublisher::OtsKafkaPublisher(void)
 //==============================================================================
 OtsKafkaPublisher::~OtsKafkaPublisher(void)
 {
+	publisherDestroyed = true;
+	std::lock_guard<std::mutex> lock(mutex_);  //wait for a publish in progress
 #ifdef OTS_HAVE_RDKAFKA
 	if(!producer_)
 		return;
@@ -162,6 +171,8 @@ OtsKafkaPublisher::~OtsKafkaPublisher(void)
 //==============================================================================
 bool OtsKafkaPublisher::isEnabled(Topic topic) const
 {
+	if(publisherDestroyed)
+		return false;
 	return topics_[(size_t)topic].enabled;
 }  // end isEnabled()
 
@@ -174,6 +185,8 @@ const std::string& OtsKafkaPublisher::getTopicName(Topic topic) const
 //==============================================================================
 bool OtsKafkaPublisher::isActionExcluded(const std::string& requestType) const
 {
+	if(publisherDestroyed)
+		return true;
 	return std::find(actionsExclude_.begin(), actionsExclude_.end(), requestType) !=
 	       actionsExclude_.end();
 }  // end isActionExcluded()
@@ -299,11 +312,16 @@ void OtsKafkaPublisher::publish(Topic              topic,
                                 const std::string& message,
                                 const std::string& dedupKey /* = "" */)
 {
+	if(publisherDestroyed)  //e.g. called from a destructor at process exit
+		return;
+
 	TopicInfo_t& topicInfo = topics_[(size_t)topic];
 	if(!topicInfo.enabled)
 		return;
 
 	std::lock_guard<std::mutex> lock(mutex_);
+	if(publisherDestroyed)  //destroyed while waiting for the lock
+		return;
 	if(!producerCreated_)
 		createProducer();
 	if(!producer_ || !topicInfo.handle)
