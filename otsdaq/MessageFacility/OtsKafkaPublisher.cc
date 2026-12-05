@@ -397,6 +397,37 @@ std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 }  // end escapeJSON()
 
 //==============================================================================
+/// writeJSONField
+///	Writes ,"name":value to the record. The fields that are numbers (e.g. partition,
+/// 	portOffset, duration_ms) are written as JSON numbers, and the fields that are flags
+/// 	(e.g. asynchronous) as true or false, so that a reader does not have to convert them.
+///	A number field without a valid value is written as null. All other fields are strings.
+static void writeJSONField(std::stringstream& record,
+                           const std::string& name,
+                           const std::string& value)
+{
+	static const std::vector<std::string> numberFields(
+	    {"partition", "portOffset", "partitionOffset", "duration_ms", "line"});
+	static const std::vector<std::string> flagFields(
+	    {"asynchronous", "email", "parametersTruncated"});
+
+	record << ",\"" << OtsKafkaPublisher::escapeJSON(name) << "\":";
+	if(std::find(numberFields.begin(), numberFields.end(), name) != numberFields.end())
+	{
+		const size_t start = value.size() && value[0] == '-' ? 1 : 0;
+		if(value.size() > start && value.size() < 19 &&
+		   value.find_first_not_of("0123456789", start) == std::string::npos)
+			record << value;
+		else
+			record << "null";
+	}
+	else if(std::find(flagFields.begin(), flagFields.end(), name) != flagFields.end())
+		record << (value == "1" || value == "true" ? "true" : "false");
+	else
+		record << "\"" << OtsKafkaPublisher::escapeJSON(value) << "\"";
+}  // end writeJSONField()
+
+//==============================================================================
 /// publish
 ///	Publishes one JSON record. At most RATE_WINDOW_MAX_RECORDS (RATE_WINDOW_MAX_ACTION_RECORDS
 /// 	for the actions topic) are published per topic per RATE_WINDOW_S; the next published
@@ -471,11 +502,9 @@ void OtsKafkaPublisher::publish(Topic              topic,
 	record << "{\"v\":" << RECORD_VERSION << ",\"time\":" << now << ",\"type\":\""
 	       << escapeJSON(type) << "\"";
 	for(const auto& field : instanceFields_)
-		record << ",\"" << escapeJSON(field.first) << "\":\"" << escapeJSON(field.second)
-		       << "\"";
+		writeJSONField(record, field.first, field.second);
 	for(const auto& field : fields)
-		record << ",\"" << escapeJSON(field.first) << "\":\"" << escapeJSON(field.second)
-		       << "\"";
+		writeJSONField(record, field.first, field.second);
 	if(parameters.size())
 	{
 		record << ",\"parameters\":{";
@@ -488,10 +517,9 @@ void OtsKafkaPublisher::publish(Topic              topic,
 		}
 		record << "}";
 	}
-	record << ",\"pid\":" << getpid();
-	if(dedup)
-		record << ",\"repeats\":" << dedup->suppressedCount;
-	record << ",\"dropped\":" << rateDropped << ",\"message\":\""
+	//repeats is in every record, it is 0 for the records that are never suppressed (no dedupKey)
+	record << ",\"pid\":" << getpid() << ",\"repeats\":"
+	       << (dedup ? dedup->suppressedCount : 0) << ",\"dropped\":" << rateDropped << ",\"message\":\""
 	       << escapeJSON(message.size() > MAX_MESSAGE_SIZE
 	                         ? message.substr(0, MAX_MESSAGE_SIZE) + "..."
 	                         : message)
@@ -602,8 +630,8 @@ OtsKafkaRequestRecord::OtsKafkaRequestRecord(const std::string&           source
 /// addParameters
 ///	Adds the parameters of a URL query string or of URL-encoded POST data ("a=1&b=2").
 ///	Values are URI decoded, and truncated to MAX_PARAMETER_SIZE each and
-/// 	MAX_PARAMETERS_SIZE in total. RequestType is skipped (it is already a field), and the
-/// 	values of session and password parameters are not recorded.
+/// 	MAX_PARAMETERS_SIZE in total. RequestType (it is already a field) and RequestOrigin
+/// 	are skipped, and the values of session and password parameters are not recorded.
 void OtsKafkaRequestRecord::addParameters(const std::string& urlEncodedData)
 {
 	if(!enabled_)
@@ -641,7 +669,8 @@ void OtsKafkaRequestRecord::addParameters(const std::string& urlEncodedData)
 		const bool valueCut = equals < end && value.size() < end - equals - 1;
 		pos                 = end + 1;
 
-		if(name == "" || name == "RequestType")
+		//RequestOrigin is set by the page code for every request, not chosen by the user
+		if(name == "" || name == "RequestType" || name == "RequestOrigin")
 			continue;
 
 		std::string lowerName = name;

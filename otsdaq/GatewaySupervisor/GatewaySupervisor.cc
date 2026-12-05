@@ -6744,6 +6744,11 @@ try
 			    COMMAND_PARAM_LOG_ENTRY_PREAMBLE +
 			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
 			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		// the message is the log entry of the user, or else what was requested, e.g. "Configure from Halted"
+		std::string kafkaMessage =
+		    logEntryIsFromParameters ? StringMacros::decodeURIComponent(logEntry) : logEntry;
+		if(kafkaMessage == "")
+			kafkaMessage = command + " from " + currentState;
 		OtsKafkaPublisher::getInstance().publish(
 		    OtsKafkaPublisher::Topic::ACTIONS,
 		    "transition",
@@ -6754,8 +6759,7 @@ try
 		     {"fromState", currentState},
 		     {"user", username},
 		     {"commandParameters", StringMacros::vectorToString(kafkaCommandParameters)}},
-		    logEntryIsFromParameters ? StringMacros::decodeURIComponent(logEntry)
-		                             : logEntry);
+		    kafkaMessage);
 	}
 
 	SOAPParameters parameters;
