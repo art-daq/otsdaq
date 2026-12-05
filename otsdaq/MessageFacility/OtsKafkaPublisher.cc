@@ -648,7 +648,18 @@ OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 			                  source_ + "|" + requestType_ + "|" + error_ /*dedupKey*/,
 			                  parameters_);
 
-		if(!automated_ && !publisher.isActionExcluded(requestType_))
+		// Only user actions are published, not the polling or display requests of a page:
+		//	- not the automated requests of the supervisor (property AutomatedRequestTypes)
+		//	- not the request types excluded by the KafkaPublisherTable (ActionsExcludeRequestTypes)
+		//	- not the poll for the completion of an action already published, i.e. a request
+		//		with parameter NotDoneID (e.g. runFEMacro, while a long macro is running)
+		bool isCompletionPoll = false;
+		for(const auto& parameter : parameters_)
+			if(parameter.first == "NotDoneID" && parameter.second != "" &&
+			   parameter.second != "0")
+				isCompletionPoll = true;
+
+		if(!automated_ && !isCompletionPoll && !publisher.isActionExcluded(requestType_))
 		{
 			fields.push_back({"result", error_.size() ? "error" : "ok"});
 			fields.push_back(
