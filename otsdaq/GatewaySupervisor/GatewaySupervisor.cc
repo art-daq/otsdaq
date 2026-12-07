@@ -1134,13 +1134,14 @@ try
 							   theSupervisor->theStateMachine_.getCurrentStateName() ==
 							       RunControlStateMachine::RUNNING_STATE_NAME &&
 							   theSupervisor->activeStateMachineRunNumber_ != "")
-								detail += ", " +
-								          StringMacros::encodeURIComponent(
-								              (theSupervisor->activeStateMachineRunAlias_ != ""
-								                   ? theSupervisor->activeStateMachineRunAlias_
-								                   : std::string("Run")) +
-								              " Number: " +
-								              theSupervisor->activeStateMachineRunNumber_);
+								detail +=
+								    ", " +
+								    StringMacros::encodeURIComponent(
+								        (theSupervisor->activeStateMachineRunAlias_ != ""
+								             ? theSupervisor->activeStateMachineRunAlias_
+								             : std::string("Run")) +
+								        " Number: " +
+								        theSupervisor->activeStateMachineRunNumber_);
 							{
 								//while "Starting Up" is shown in place of Initial, name the apps that have not answered
 								std::string appsAnswerWaitReport;
