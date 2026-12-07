@@ -1,5 +1,6 @@
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
 #include "otsdaq/Macros/TablePluginMacros.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/TablePlugins/MessageFacilityTable.h"
 
 #include <stdio.h>
@@ -291,6 +292,167 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		      << "format_string: \"|%T:%L:%N: %f:%u |\t%m\"\n";
 
 		fclSs << "\n}\n";
+	}
+
+	// Kafka publishing (see otsdaq/MessageFacility/OtsKafkaPublisher.h), opt-in by an
+	//	enabled record in the optional Context table KafkaPublisherTable:
+	//	- configure the publisher of this process (errors, system messages, actions)
+	//	- add a Kafka destination for the Console messages, in ots and artdaq processes
+	{
+		OtsKafkaPublisher::Settings_t kafkaSettings;  // default is nothing published
+		std::string                   kafkaConsoleThreshold = "WARNING";
+
+		const std::string& kafkaTableName =
+		    ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE;
+		auto activeVersions = configManager->getActiveVersions();
+		if(activeVersions.find(kafkaTableName) != activeVersions.end())
+		{
+			try
+			{
+				std::string usedRecord, ignoredRecords;
+				for(auto& kafkaRecord : configManager->getNode(kafkaTableName).getChildren())
+				{
+					bool kafkaStatus;
+					kafkaRecord.second.getNode(COL_STATUS).getValue(kafkaStatus);
+					if(!kafkaStatus)
+						continue;  // skip inactive rows
+
+					if(usedRecord.size())  // only the first enabled row is used!
+					{
+						ignoredRecords +=
+						    (ignoredRecords.size() ? ", '" : "'") + kafkaRecord.first + "'";
+						continue;
+					}
+					usedRecord = kafkaRecord.first;
+
+					// Note: getValue converts environment variables, e.g. ${OTS_KAFKA_BROKERS}
+					kafkaRecord.second.getNode("Brokers").getValue(kafkaSettings.brokers);
+					kafkaRecord.second.getNode("PublishErrors")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::ERROR]);
+					kafkaRecord.second.getNode("PublishSystemMessages")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
+					kafkaRecord.second.getNode("PublishActions")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
+					kafkaRecord.second.getNode("PublishConsole")
+					    .getValue(kafkaSettings
+					                  .publish[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
+					kafkaRecord.second.getNode("ErrorTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::ERROR]);
+					kafkaRecord.second.getNode("SystemMessagesTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
+					kafkaRecord.second.getNode("ActionsTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
+					kafkaRecord.second.getNode("ConsoleTopic")
+					    .getValue(kafkaSettings
+					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
+					kafkaRecord.second.getNode("ConsoleThreshold")
+					    .getValue(kafkaConsoleThreshold);
+					// The extra fields only add labels to the records, so an error here (e.g. an
+					//	environment variable that is not defined) does not turn off the publishing
+					try
+					{
+						if(!kafkaRecord.second.getNode("ExtraRecordFields").isDefaultValue())
+							kafkaRecord.second.getNode("ExtraRecordFields")
+							    .getValue(kafkaSettings.extraFieldsCSV);
+					}
+					catch(const std::runtime_error& e)
+					{
+						kafkaSettings.extraFieldsCSV = "";
+						__COUT_WARN__
+						    << "Kafka records are published without the ExtraRecordFields of "
+						    << kafkaTableName << " record '" << kafkaRecord.first
+						    << "', because of an error reading them: " << e.what() << __E__;
+					}
+					if(!kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
+					        .isDefaultValue())
+						kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
+						    .getValue(kafkaSettings.actionsExcludeCSV);
+				}  // end record loop
+
+				if(ignoredRecords.size())
+					__COUT_WARN__
+					    << "The " << kafkaTableName
+					    << " has more than one enabled record, and only the first is used. "
+					       "Used record: '"
+					    << usedRecord << "'. Ignored record(s): " << ignoredRecords
+					    << ". To remove this warning, disable the ignored record(s)."
+					    << __E__;
+			}
+			catch(const std::runtime_error& e)
+			{
+				// never stop ots because of the Kafka settings
+				kafkaSettings = OtsKafkaPublisher::Settings_t();
+				__COUT_WARN__ << "Kafka publishing is disabled, because of an error "
+				                 "reading the "
+				              << kafkaTableName << ": " << e.what() << __E__;
+			}
+		}
+
+		OtsKafkaPublisher& kafka = OtsKafkaPublisher::getInstance();
+		kafka.configure(kafkaSettings);
+
+		if(kafka.isEnabled(OtsKafkaPublisher::Topic::CONSOLE))
+		{
+			auto fclString = [](const std::string& str) {
+				std::string retStr = "\"";
+				for(const char c : str)
+				{
+					if(c == '"' || c == '\\')
+						retStr += '\\';
+					retStr += c;
+				}
+				return retStr + "\"";
+			};
+			std::string key;
+			for(const auto& field : kafka.getInstanceFields())
+				if(field.first == "subsystem")
+					key = field.second;
+
+			fclSs << "otsKafka: {\n";
+			fclSs << "\t"
+			      << "type: \"Kafka\"\n";
+			fclSs << "\t"
+			      << "threshold: " << fclString(kafkaConsoleThreshold) << "\n";
+			fclSs << "\t"
+			      << "kafka_server: " << fclString(kafka.getBrokers()) << "\n";
+			fclSs << "\t"
+			      << "kafka_topic: "
+			      << fclString(kafka.getTopicName(OtsKafkaPublisher::Topic::CONSOLE))
+			      << "\n";
+			fclSs << "\t"
+			      << "kafka_key: " << fclString(key) << "\n";
+			fclSs << "\t"
+			      << "kafka_format: \"json\"\n";
+			fclSs << "\t"
+			      << "kafka_max_records_per_10s: "
+			      << OtsKafkaPublisher::RATE_WINDOW_MAX_RECORDS << "\n";
+			// the example messages that the Console prints at startup are not for Kafka
+			//	(see ConsoleSupervisor::messageFacilityReceiverWorkLoop)
+			fclSs << "\t"
+			      << "kafka_exclude_categories: [\"ConsoleExample\"]\n";
+			fclSs << "\t"
+			      << "kafka_fields: [";
+			bool first = true;
+			for(const auto& field : kafka.getInstanceFields())
+			{
+				if(field.first == "partition" || field.first == "host")
+					continue;  // the plugin adds these, per process
+				fclSs << (first ? "" : ", ") << fclString(field.first + "=" + field.second);
+				first = false;
+			}
+			fclSs << "]\n";
+			fclSs << "}\n";
+			__COUT_INFO__ << "Console messages (threshold " << kafkaConsoleThreshold
+			              << ") will be published to Kafka topic '"
+			              << kafka.getTopicName(OtsKafkaPublisher::Topic::CONSOLE)
+			              << "' at " << kafka.getBrokers() << __E__;
+		}
 	}
 
 	// generate MF_CFG_FILE file

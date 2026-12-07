@@ -114,7 +114,8 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 				}
 			}
 
-			//look for optional Context table ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE
+			//look for optional Context tables
+			for(const auto& name : ConfigurationManager::getOptionalContextMemberNames())
 			{
 				foundVector.push_back(false);
 				rewind(fp);
@@ -125,10 +126,7 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 					if(line[strlen(line) - 1] == '\n')
 						line[strlen(line) - 1] =
 						    '\0';  // remove endline (the last line may have none)
-					if(strcmp(line,
-					          ("ContextGroup/" +
-					           ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE)
-					              .c_str()) == 0)  // is match?
+					if(strcmp(line, ("ContextGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
 						break;
@@ -165,12 +163,15 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 					++i;
 				}
 
-				//last is optional Context table ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE
-				if(!foundVector[i])
-					fprintf(
-					    fp,
-					    "\nContextGroup/%s",
-					    ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE.c_str());
+				//last are the optional Context tables
+				for(const auto& name :
+				    ConfigurationManager::getOptionalContextMemberNames())
+				{
+					if(!foundVector[i])
+						fprintf(fp, "\nContextGroup/%s", name.c_str());
+
+					++i;
+				}
 
 				fclose(fp);
 			}

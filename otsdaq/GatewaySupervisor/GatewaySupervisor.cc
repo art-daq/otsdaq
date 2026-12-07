@@ -3,6 +3,7 @@
 #include "otsdaq/Macros/CoutMacros.h"
 #include "otsdaq/MessageFacility/ITRACEController.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/SOAPUtilities/SOAPCommand.h"
 #include "otsdaq/SOAPUtilities/SOAPUtilities.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
@@ -5274,7 +5275,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					       &userWithLock,
 					       &userSessionIndex))
 					{
-						__COUT_ERR__ << "Remote login failed!" << __E__;
+						// e.g. the login expired, or was made before this Gateway was restarted
+						__COUT_INFO__ << "Remote login failed!" << __E__;
 						sock.acknowledge("0", false /* verbose */);
 						continue;
 					}
@@ -6077,6 +6079,18 @@ void GatewaySupervisor::makeSystemLogEntry(const std::string& entryText,
 	__COUT__ << "Making System Logbook Entry: " << entryText << __E__;
 	if(subjectText.size())
 		__COUTV__(subjectText);
+
+	// publish the system logbook entry to Kafka (if enabled)
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ACTIONS,
+	    "logbook",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"subject", subjectText},
+	     {"state", theStateMachine_.getCurrentStateName()},
+	     {"runNumber", activeStateMachineRunNumber_},
+	     {"runAlias", activeStateMachineRunAlias_},
+	     {"configAlias", activeStateMachineConfigurationAlias_}},
+	    entryText);
 	lastLogbookEntry_     = entryText;
 	lastLogbookEntryTime_ = time(0);
 
@@ -6381,6 +6395,25 @@ void GatewaySupervisor::stateMachineXgiHandler(xgi::Input* in, xgi::Output* out)
 	fsmWindowName             = StringMacros::decodeURIComponent(fsmWindowName);
 	std::string currentState  = theStateMachine_.getCurrentStateName();
 
+	// publish the state machine command and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    false /*automated*/,
+	    [&xmlOut]() {
+		    std::string err = xmlOut.getMatchingValue("Error");
+		    return err.size() ? err
+		                      : xmlOut.getMatchingValue("state_transition_attempted_err");
+	    });
+	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
+	kafkaRecord.addField("command", command);
+	kafkaRecord.addField("fsmName", fsmName);
+	kafkaRecord.addField("fromState", currentState);
+
 	// the Iterator command handler takes one parameter; for an experiment plugin
 	// command pack "<plugin>:<pluginCommand>" into it (see Iterator::handlePluginCommand)
 	std::string iteratorParameter = fsmWindowName;
@@ -6479,12 +6512,14 @@ try
 	__COUTV__(StringMacros::vectorToString(commandParameters));
 
 	//check if logEntry is in parameters
+	bool logEntryIsFromParameters = false;  // then it is URI encoded, as sent by the top-level Gateway
 	if(!logEntry.size() && commandParameters.size() &&
 	   commandParameters.back().find(COMMAND_PARAM_LOG_ENTRY_PREAMBLE) == 0 &&
 	   commandParameters.back().size() > COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size())
 	{
 		logEntry =
 		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size());
+		logEntryIsFromParameters = true;
 		__COUTV__(logEntry);
 	}
 
@@ -6698,6 +6733,34 @@ try
 	}
 
 	setLastLogEntry(command, logEntry);
+
+	// publish the state machine transition attempt to Kafka (if enabled)
+	//	Note: a log entry that arrived in the command parameters (i.e. from the top-level
+	//	Gateway) is URI encoded, so it is decoded here to be published as plain text
+	{
+		std::vector<std::string> kafkaCommandParameters = commandParameters;
+		if(logEntryIsFromParameters)
+			kafkaCommandParameters.back() =
+			    COMMAND_PARAM_LOG_ENTRY_PREAMBLE +
+			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
+			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		// the message is the log entry of the user, or else what was requested, e.g. "Configure from Halted"
+		std::string kafkaMessage =
+		    logEntryIsFromParameters ? StringMacros::decodeURIComponent(logEntry) : logEntry;
+		if(kafkaMessage == "")
+			kafkaMessage = command + " from " + currentState;
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::ACTIONS,
+		    "transition",
+		    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+		     {"command", command},
+		     {"fsmName", fsmName},
+		     {"fsmWindowName", fsmWindowName},
+		     {"fromState", currentState},
+		     {"user", username},
+		     {"commandParameters", StringMacros::vectorToString(kafkaCommandParameters)}},
+		    kafkaMessage);
+	}
 
 	SOAPParameters parameters;
 	if(command == RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
@@ -7974,6 +8037,21 @@ void GatewaySupervisor::enteringError(toolbox::Event::Reference event)
 	__COUT_ERR__ << "\n" << ss.str();
 
 	theStateMachine_.setErrorMessage(ss.str());
+
+	// publish the failed transition to Kafka (if enabled). The state machine request already
+	//	returned without error when the transition started, so the user sees this failure
+	//	(red box) only through the state machine status polling.
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ERROR,
+	    "transitionError",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"fsmName", activeStateMachineName_},
+	     {"fsmWindowName", activeStateMachineWindowName_},
+	     {"fromState", theStateMachine_.getStateName(failedEvent.getFromState())},
+	     {"toState", theStateMachine_.getStateName(failedEvent.getToState())},
+	     {"user", stateMachineTransitionUsername_},
+	     {"asynchronous", asyncFailureIdentified ? "1" : "0"}},
+	    ss.str());
 
 	if(!asyncFailureIdentified && theStateMachine_.getCurrentStateName() ==
 	                                  RunControlStateMachine::FAILED_STATE_NAME)
@@ -12972,6 +13050,18 @@ try
 
 	if(!theWebUsers_.xmlRequestOnGateway(cgiIn, out, &xmlOut, userInfo))
 		return;  // access failed
+
+	// publish user action and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    userInfo.automatedCommand_,
+	    [&xmlOut]() { return xmlOut.getMatchingValue("Error"); });
+	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
 
 	// RequestType Commands:
 	// getSettings
