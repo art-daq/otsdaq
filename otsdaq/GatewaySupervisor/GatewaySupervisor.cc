@@ -6491,7 +6491,8 @@ try
 	__COUTV__(StringMacros::vectorToString(commandParameters));
 
 	//check if logEntry is in parameters
-	bool logEntryIsFromParameters = false;  // then it is URI encoded, as sent by the top-level Gateway
+	bool logEntryIsFromParameters =
+	    false;  // then it is URI encoded, as sent by the top-level Gateway
 	if(!logEntry.size() && commandParameters.size() &&
 	   commandParameters.back().find(COMMAND_PARAM_LOG_ENTRY_PREAMBLE) == 0 &&
 	   commandParameters.back().size() > COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size())
@@ -6724,8 +6725,9 @@ try
 			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
 			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
 		// the message is the log entry of the user, or else what was requested, e.g. "Configure from Halted"
-		std::string kafkaMessage =
-		    logEntryIsFromParameters ? StringMacros::decodeURIComponent(logEntry) : logEntry;
+		std::string kafkaMessage = logEntryIsFromParameters
+		                               ? StringMacros::decodeURIComponent(logEntry)
+		                               : logEntry;
 		if(kafkaMessage == "")
 			kafkaMessage = command + " from " + currentState;
 		OtsKafkaPublisher::getInstance().publish(
