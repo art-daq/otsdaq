@@ -11825,9 +11825,9 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 						{
 							remoteSubsystemErrorReceived_ = false;
 							__SS__ << "Top-level Error/Fail received while waiting "
-							          "for subsystem-iteration re-send -- the start "
-							          "sequence "
-							          "can never complete, aborting."
+							          "for subsystem-iteration re-send -- the '"
+							       << command
+							       << "' transition can never complete, aborting."
 							       << __E__;
 							__SS_THROW__;
 						}
@@ -13124,7 +13124,8 @@ void GatewaySupervisor::forceSupervisorPropertyValues()
 	CorePropertySupervisorBase::addSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.RequireUserLockRequestTypes,
 	    "gatewayLaunchOTS | gatewayLaunchWiz | gatewayLaunchOTSInstance"
-	    " | commandRemoteSubsystem | setSubsystemLaunchRunType | setSelectedConfigAlias");
+	    " | commandRemoteSubsystem | setSubsystemLaunchRunType | setSelectedConfigAlias"
+	    " | setRemoteSubsystemFsmControl");  // selecting subsystems (include, FSM mode) needs the lock too
 
 	CorePropertySupervisorBase::addSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.CheckUserLockRequestTypes,
