@@ -228,6 +228,20 @@ unsigned int FEVInterfacesManager::getMinReadyForEventGenerationStartIteration(v
 }  // end getMinReadyForEventGenerationStartIteration()
 
 //==============================================================================
+unsigned int FEVInterfacesManager::getMaxReadyForEventGenerationStopIteration(void) const
+{
+	unsigned int maxIteration = 0;
+	for(const auto& fePair : theFEInterfaces_)
+	{
+		unsigned int frontEndIteration =
+		    fePair.second->getMaxReadyForEventGenerationStopIteration();
+		if(frontEndIteration > maxIteration)
+			maxIteration = frontEndIteration;
+	}
+	return maxIteration;
+}  // end getMaxReadyForEventGenerationStopIteration()
+
+//==============================================================================
 /// getRunConditions
 ///	returns {"<FE UID>": <FE run conditions JSON>, ...}, skipping FEs with nothing to
 ///	record; an FE that fails is recorded as {"error": "..."} so one FE never breaks Start.
@@ -2700,6 +2714,8 @@ void FEVInterfacesManager::preStateMachineExecution(unsigned int       i,
 	fe->VStateMachine::setSubIterationIndex(VStateMachine::getSubIterationIndex());
 	fe->VStateMachine::setSystemMinReadyForEventGenerationStartIteration(
 	    VStateMachine::getSystemMinReadyForEventGenerationStartIteration());
+	fe->VStateMachine::setSystemMaxReadyForEventGenerationStopIteration(
+	    VStateMachine::getSystemMaxReadyForEventGenerationStopIteration());
 
 	fe->VStateMachine::clearSubsystemIterationWork();
 	fe->VStateMachine::clearIterationWork();

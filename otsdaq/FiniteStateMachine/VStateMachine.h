@@ -148,6 +148,11 @@ class VStateMachine
 	}  // end getStatusProgressDetail()
 
 	virtual unsigned int getMinReadyForEventGenerationStartIteration(void) const { return 0; }
+	/// The Stop step by which this object is ready for event generation to stop (default 0).
+	///	The top-level Gateway collects the largest value over all subsystems before Stop and
+	///	sends it with the Stop command; read it back with getSystemMaxReadyForEventGenerationStopIteration().
+	///	The event generator stops at that step, and everything downstream stops after it.
+	virtual unsigned int getMaxReadyForEventGenerationStopIteration(void) const { return 0; }
 
 	/// Run conditions recorded with each run by the Gateway's Run Info plugin at Start,
 	///	e.g. firmware versions read back from hardware.
@@ -201,6 +206,8 @@ class VStateMachine
 	unsigned int getSubIterationIndex(void) { return subIterationIndex_; }
 	void         setSystemMinReadyForEventGenerationStartIteration(unsigned int i) { systemMinReadyForEventGenerationStartIteration_ = i; }
 	unsigned int getSystemMinReadyForEventGenerationStartIteration(void) const { return systemMinReadyForEventGenerationStartIteration_; }
+	void         setSystemMaxReadyForEventGenerationStopIteration(unsigned int i) { systemMaxReadyForEventGenerationStopIteration_ = i; }
+	unsigned int getSystemMaxReadyForEventGenerationStopIteration(void) const { return systemMaxReadyForEventGenerationStopIteration_; }
 	void         indicateIterationWork(void) { iterationWorkFlag_ = true; }
 	void         clearIterationWork(void) { iterationWorkFlag_ = false; }
 	bool         getIterationWork(void) { return iterationWorkFlag_; }
@@ -226,6 +233,7 @@ class VStateMachine
   private:
 	unsigned int      subsystemIterationIndex_, iterationIndex_, subIterationIndex_;
 	unsigned int      systemMinReadyForEventGenerationStartIteration_ = 0;
+	unsigned int      systemMaxReadyForEventGenerationStopIteration_  = 0;
 	bool              subsystemIterationWorkFlag_, iterationWorkFlag_, subIterationWorkFlag_;
 	const std::string name_;
 	std::string       transitionName_;
