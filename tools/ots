@@ -1159,6 +1159,37 @@ function killprocs
 } #end killprocs
 export -f killprocs
 
+#############################
+# otsOtherHostsWithRunningScript [maxAgeSeconds]
+#	Prints the other hosts that have an ots script running with this USER_DATA: the action loop
+#	rewrites its host's ServiceData/StartOTS_action_<host>.cmd about every second, so a file changed
+#	within maxAgeSeconds (default 15, room for clock differences on the shared disk) means a running
+#	script. This host is skipped (killprocs handles it), under any form of its name.
+function otsOtherHostsWithRunningScript
+{
+	local maxAgeSeconds=${1:-15}
+	local nowSeconds=$(date +%s)
+	local thisHostShort=${THIS_HOST%%.*}
+	thisHostShort=${thisHostShort%-data}
+	local actionFile hostName hostShort fileAgeSeconds
+	local runningHosts=""
+	for actionFile in ${USER_DATA}/ServiceData/StartOTS_action_*.cmd; do
+		[ -f "${actionFile}" ] || continue
+		[ "${actionFile}" == "${OTSDAQ_STARTOTS_QUIT_FILE}" ] && continue
+		hostName=${actionFile##*/StartOTS_action_}
+		hostName=${hostName%.cmd}
+		hostShort=${hostName%%.*}
+		hostShort=${hostShort%-data}
+		[ "${hostShort}" == "${thisHostShort}" ] && continue
+		fileAgeSeconds=$(( nowSeconds - $(stat -c %Y "${actionFile}" 2>/dev/null || echo 0) ))
+		if [ ${fileAgeSeconds#-} -le ${maxAgeSeconds} ]; then
+			runningHosts+="${runningHosts:+ }${hostName}"
+		fi
+	done
+	echo "${runningHosts}"
+} #end otsOtherHostsWithRunningScript
+export -f otsOtherHostsWithRunningScript
+
 
 
 if [[ $SOFTKILLALL != 0 ]]; then
@@ -7041,6 +7072,54 @@ else
 
 	if [ $ISREMOTE == 0 ]; then
 		out #blank line
+	fi
+
+	#a normal mode (re)start replaces every ots of this subsystem, so before launching anything,
+	#	tell the ots scripts still running on other hosts with this USER_DATA to kill their xdaq
+	#	processes (killprocs below only reaches this host, and a host no longer in the Context is
+	#	never launched to). Macro Maker mode sessions ignore this subsystem-wide KILL_ALL.
+	if [[ $ISMACROMAKER == 0 && $ISCONFIG == 0 && $REMOTELAUNCH == 1 && $ISREMOTE == 0 ]]; then
+		otherOtsHosts="$(otsOtherHostsWithRunningScript)"
+		if [ -n "${otherOtsHosts}" ]; then
+			warning "ots is running with ${USER_DATA}/ on other host(s): ${otherOtsHosts}"
+			if [ -t 0 ]; then
+				read -p "Kill ots on those host(s) before this launch (a run in progress there is stopped)? [Y/N] " answer
+				if [[ "$answer" != "Y" && "$answer" != "y" ]]; then
+					warning "Aborting launch, so ots on ${otherOtsHosts} is left running."
+					exit 1
+				fi
+			else
+				out "Not an interactive terminal, so killing them without asking."
+			fi
+
+			out "Telling ots scripts on all hosts using ${USER_DATA}/ to kill their processes (KILL_ALL)..."
+			echo "KILL_ALL" > $OTSDAQ_STARTOTS_QUIT_FILE
+			#keep KILL_ALL until those scripts have stopped (their action files, rewritten every ~1 s,
+			#	unchanged for 2 s), checking every 0.5 s; normally done in 2-3 s, past 5 s show each second
+			#	which host is still running, and give up at 20 s
+			waitedHalfSeconds=0
+			while [ $waitedHalfSeconds -lt 40 ]; do
+				sleep 0.5
+				waitedHalfSeconds=$(( waitedHalfSeconds + 1 ))
+				if [ $waitedHalfSeconds -lt 4 ]; then
+					continue #a stopped host needs 2 s without a change
+				fi
+				stillRunningHosts="$(otsOtherHostsWithRunningScript 2)"
+				if [ -z "${stillRunningHosts}" ]; then
+					break
+				fi
+				if [ $waitedHalfSeconds -ge 10 ] && [ $(( waitedHalfSeconds % 2 )) == 0 ]; then
+					warning "Still waiting for ots to stop on ${stillRunningHosts} ($(( waitedHalfSeconds / 2 )) s, giving up at 20 s)..."
+				fi
+			done
+			stillRunningHosts="$(otsOtherHostsWithRunningScript 2)"
+			if [ -n "${stillRunningHosts}" ]; then
+				warning "ots still appears to be running on ${stillRunningHosts} after 20 s; continuing the launch (stop it there with 'ots -k' if it does not exit)."
+			else
+				out "ots stopped on ${otherOtsHosts} (after $(( waitedHalfSeconds / 2 )).$(( (waitedHalfSeconds % 2) * 5 )) s)."
+			fi
+			echo "0" > $OTSDAQ_STARTOTS_QUIT_FILE #clear, so the new launch is not killed
+		fi
 	fi
 
 	if [ $ISMACROMAKER == 1 ]; then
