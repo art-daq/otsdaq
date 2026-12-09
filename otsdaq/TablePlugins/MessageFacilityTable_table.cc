@@ -3,6 +3,7 @@
 #include "otsdaq/TablePlugins/MessageFacilityTable.h"
 
 #include <stdio.h>
+#include <cctype>   // isalnum
 #include <fstream>  // std::fstream
 #include <iostream>
 using namespace ots;
@@ -28,6 +29,11 @@ using namespace ots;
 #define COL_USE_QT 							"ForwardToQTViewerGUI"
 #define COL_QT_IP 							"QTViewerForwardingIPAddress"
 #define COL_QT_PORT 						"QTViewerForwardingPort"
+
+#define COL_EPICS_SEND 						"SendMessagesToEPICS"
+#define COL_EPICS_THRESHOLD 				"SeverityThresholdToEPICS"
+#define COL_EPICS_PV 						"EPICSSignalPV"
+#define COL_EPICS_INTERVAL 					"EPICSSignalIntervalSeconds"
 
 // clang-format on
 
@@ -58,6 +64,11 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 	int         fwdPort, destFwdPort;
 	std::string fwdIP;
 	std::string parseFilename = "/src";
+
+	// send the messages to the alarm system with EPICS PVs (destination OtsEpicsAlarm of otsdaq-epics)
+	bool        sendToEpics    = false;
+	std::string epicsThreshold = "ERROR", epicsPV = "Mu2e:ots:errors";
+	double      epicsInterval = 10;
 
 	// attempt to setup forward IP:Port:FwdPort defaults
 	try
@@ -128,6 +139,30 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 
 		if(!child.second.getNode(COL_WEB_PORT1).isDefaultValue())
 			child.second.getNode(COL_WEB_PORT1).getValue(destFwdPort);
+
+		child.second.getNode(COL_EPICS_SEND).getValue(sendToEpics);
+		if(!child.second.getNode(COL_EPICS_THRESHOLD).isDefaultValue())
+		{
+			// the choices of the table, as MessageFacility thresholds
+			const std::string choice =
+			    child.second.getNode(COL_EPICS_THRESHOLD).getValue<std::string>();
+			if(choice == "Error only")
+				epicsThreshold = "ERROR";
+			else if(choice == "Error and Warnings")
+				epicsThreshold = "WARNING";
+			else if(choice == "Error Warn and Info")
+				epicsThreshold = "INFO";
+			else
+			{
+				__SS__ << "Illegal Message Facility table: illegal "
+				       << COL_EPICS_THRESHOLD << " '" << choice << "'." << __E__;
+				__SS_THROW__;
+			}
+		}
+		if(!child.second.getNode(COL_EPICS_PV).isDefaultValue())
+			child.second.getNode(COL_EPICS_PV).getValue(epicsPV);
+		if(!child.second.getNode(COL_EPICS_INTERVAL).isDefaultValue())
+			child.second.getNode(COL_EPICS_INTERVAL).getValue(epicsInterval);
 
 		if(useQT)
 		{
@@ -291,6 +326,35 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		      << "format_string: \"|%T:%L:%N: %f:%u |\t%m\"\n";
 
 		fclSs << "\n}\n";
+	}
+
+	if(sendToEpics)  // write the destination that signals the messages with EPICS PVs
+	{
+		// the PV name goes into the fcl text, so accept only the characters of PV names
+		for(const char c : epicsPV)
+			if(!(isalnum(c) || c == ':' || c == '_' || c == '-' || c == '.'))
+			{
+				__SS__ << "Illegal Message Facility table: illegal character '" << c
+				       << "' in the EPICS PV name '" << epicsPV << "'." << __E__;
+				__SS_THROW__;
+			}
+		if(!(epicsInterval > 0))
+			epicsInterval = 10;
+
+		__COUTT__ << "Signaling the messages from " << epicsThreshold
+		          << " to the EPICS PV " << epicsPV << " every " << epicsInterval
+		          << " s at most." << __E__;
+
+		fclSs << "otsEpicsAlarm: {\n";
+		fclSs << "\t"
+		      << "type: OtsEpicsAlarm\n";
+		fclSs << "\t"
+		      << "threshold: " << epicsThreshold << "\n";
+		fclSs << "\t"
+		      << "pv: \"" << epicsPV << "\"\n";
+		fclSs << "\t"
+		      << "interval_s: " << epicsInterval << "\n";
+		fclSs << "}\n";
 	}
 
 	// generate MF_CFG_FILE file
