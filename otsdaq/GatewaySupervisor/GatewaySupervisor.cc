@@ -3276,7 +3276,8 @@ try
 				//long until the minimum and until full if the rate continues
 				auto formatMinutes = [](float seconds) -> std::string {
 					char minutesBuffer[32];
-					snprintf(minutesBuffer, sizeof(minutesBuffer), "%.1f", seconds / 60.f);
+					snprintf(
+					    minutesBuffer, sizeof(minutesBuffer), "%.1f", seconds / 60.f);
 					return std::string(minutesBuffer) + " minutes";
 				};
 				std::string estimateDescription;
@@ -5908,8 +5909,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 									SOAPParameters replyParameters;
 									replyParameters.addParameter("MaxIteration");
 									SOAPUtilities::receive(reply, replyParameters);
-									unsigned int supervisorIteration =
-									    std::stoul(replyParameters.getValue("MaxIteration"));
+									unsigned int supervisorIteration = std::stoul(
+									    replyParameters.getValue("MaxIteration"));
 									if(supervisorIteration > maxIteration)
 										maxIteration = supervisorIteration;
 								}
@@ -10578,7 +10579,8 @@ try
 						unsigned int supervisorIteration =
 						    std::stoul(replyParameters.getValue("MaxIteration"));
 						if(supervisorIteration > maxReadyForEventGenerationStopIteration_)
-							maxReadyForEventGenerationStopIteration_ = supervisorIteration;
+							maxReadyForEventGenerationStopIteration_ =
+							    supervisorIteration;
 					}
 					catch(...)
 					{

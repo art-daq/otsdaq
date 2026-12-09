@@ -670,8 +670,7 @@ CoreSupervisorBase::minReadyForEventGenerationStartIterationRequest(
 /// maxReadyForEventGenerationStopIterationRequest
 ///	The Gateway asks, before Stop, for the Stop step by which this supervisor is
 ///	ready for event generation to stop: the largest value over its state machines.
-xoap::MessageReference
-CoreSupervisorBase::maxReadyForEventGenerationStopIterationRequest(
+xoap::MessageReference CoreSupervisorBase::maxReadyForEventGenerationStopIterationRequest(
     xoap::MessageReference /*message*/)
 {
 	unsigned int maxIteration = 0;
