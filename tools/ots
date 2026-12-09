@@ -190,6 +190,11 @@ QUIET=1
 CHROME=0
 FIREFOX=0
 BACKUPLOGS=0
+# export OTS_BACKUPLOGS=1 (e.g. in setup_ots.sh) to always back up quiet log
+# files at launch instead of overwriting them, same as 'ots -b'.
+if [ "x$OTS_BACKUPLOGS" == "x1" ]; then
+	BACKUPLOGS=1
+fi
 RELAUNCHCHECK=1
 REMOTELAUNCH=1
 REMOTELAUNCH_NEW_HOSTS_ONLY=0 #set during OTS_APP_STARTUP: ssh remote start only for hosts that are new to the Context
