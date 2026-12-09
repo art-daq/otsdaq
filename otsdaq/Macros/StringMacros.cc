@@ -564,7 +564,16 @@ std::string StringMacros::escapeJSONStringEntities(const std::string& str)
 			retStr += "\\\\";
 			break;
 		default:
-			retStr += str[i];
+			// any other control character is not allowed inside a JSON string, e.g. the
+			//	escape character of terminal color codes: write it as \u00XX
+			if((unsigned char)str[i] < 0x20)
+			{
+				char hex[8];
+				snprintf(hex, sizeof(hex), "\\u%04x", (unsigned char)str[i]);
+				retStr += hex;
+			}
+			else
+				retStr += str[i];
 		}
 	}
 	return retStr;
