@@ -366,16 +366,17 @@ void GatewaySupervisor::init(void)
 			if(!previousPortTranslationFile.is_open())
 				__COUT__ << "No record of the port translation map from a previous "
 				            "Gateway start at "
-				         << previousPortTranslationFilePath
-				         << "; the map loaded now has "
+				         << previousPortTranslationFilePath << "; the map loaded now has "
 				         << currentPortTranslationEntries.size() << " entries." << __E__;
 			else
 			{
 				std::set<std::string> previousPortTranslationEntries;
 				std::string           previousPortTranslationEntry;
-				while(std::getline(previousPortTranslationFile, previousPortTranslationEntry))
+				while(std::getline(previousPortTranslationFile,
+				                   previousPortTranslationEntry))
 					if(previousPortTranslationEntry.size())
-						previousPortTranslationEntries.insert(previousPortTranslationEntry);
+						previousPortTranslationEntries.insert(
+						    previousPortTranslationEntry);
 				previousPortTranslationFile.close();
 
 				std::stringstream portTranslationChangeReport;
@@ -393,8 +394,8 @@ void GatewaySupervisor::init(void)
 					    << "Unexpected change? The port translation map changed since "
 					       "the previous Gateway start (now "
 					    << currentPortTranslationEntries.size() << " entries, was "
-					    << previousPortTranslationEntries.size()
-					    << ", loaded from '" << portTranslationPath
+					    << previousPortTranslationEntries.size() << ", loaded from '"
+					    << portTranslationPath
 					    << "'). If browser windows of remote subsystems open at the "
 					       "wrong address, check these changes:"
 					    << portTranslationChangeReport.str() << __E__;
