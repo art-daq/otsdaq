@@ -78,6 +78,10 @@ CoreSupervisorBase::CoreSupervisorBase(xdaq::ApplicationStub* stub)
 	           "MinReadyForEventGenerationStartIterationRequest",
 	           XDAQ_NS_URI);
 	xoap::bind(this,
+	           &CoreSupervisorBase::maxReadyForEventGenerationStopIterationRequest,
+	           "MaxReadyForEventGenerationStopIterationRequest",
+	           XDAQ_NS_URI);
+	xoap::bind(this,
 	           &CoreSupervisorBase::runConditionsRequest,
 	           "RunConditionsRequest",
 	           XDAQ_NS_URI);
@@ -663,6 +667,31 @@ CoreSupervisorBase::minReadyForEventGenerationStartIterationRequest(
 }  // end minReadyForEventGenerationStartIterationRequest()
 
 //==============================================================================
+/// maxReadyForEventGenerationStopIterationRequest
+///	The Gateway asks, before Stop, for the Stop step by which this supervisor is
+///	ready for event generation to stop: the largest value over its state machines.
+xoap::MessageReference CoreSupervisorBase::maxReadyForEventGenerationStopIterationRequest(
+    xoap::MessageReference /*message*/)
+{
+	unsigned int maxIteration = 0;
+	for(const auto& fsm : theStateMachineImplementation_)
+	{
+		unsigned int stateMachineIteration =
+		    fsm->getMaxReadyForEventGenerationStopIteration();
+		if(stateMachineIteration > maxIteration)
+			maxIteration = stateMachineIteration;
+	}
+
+	__SUP_COUT__ << "MaxReadyForEventGenerationStopIteration (aggregated max) = "
+	             << maxIteration << __E__;
+
+	SOAPParameters retParameters;
+	retParameters.addParameter("MaxIteration", std::to_string(maxIteration));
+	return SOAPUtilities::makeSOAPMessageReference(
+	    "MaxReadyForEventGenerationStopIterationRequestReply", retParameters);
+}  // end maxReadyForEventGenerationStopIterationRequest()
+
+//==============================================================================
 /// runConditionsRequest
 ///	The Gateway asks for the run conditions to record with the run (at Start).
 ///	Merges each state machine's getRunConditions() JSON object into one JSON object;
@@ -931,6 +960,9 @@ void CoreSupervisorBase::preStateMachineExecution(unsigned int i)
 	theStateMachineImplementation_[i]
 	    ->VStateMachine::setSystemMinReadyForEventGenerationStartIteration(
 	        RunControlStateMachine::getMinReadyForEventGenerationStartIteration());
+	theStateMachineImplementation_[i]
+	    ->VStateMachine::setSystemMaxReadyForEventGenerationStopIteration(
+	        RunControlStateMachine::getMaxReadyForEventGenerationStopIteration());
 
 	theStateMachineImplementation_[i]->VStateMachine::clearSubsystemIterationWork();
 	theStateMachineImplementation_[i]->VStateMachine::clearIterationWork();
