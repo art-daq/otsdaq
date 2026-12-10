@@ -346,6 +346,75 @@ void GatewaySupervisor::init(void)
 			}
 			__SUP_COUTTV__(StringMacros::mapToString(portTranslationMap_));
 		}
+
+		// The map is only loaded here, at Gateway start, so compare it with the map
+		//	saved at the previous Gateway start and warn about any change, so that
+		//	unexpected browser window addresses can be traced back in the log.
+		{
+			const std::string previousPortTranslationFilePath =
+			    std::string(__ENV__("SERVICE_DATA_PATH")) +
+			    "/LastLoadedPortTranslationMap.dat";
+
+			std::set<std::string> currentPortTranslationEntries;
+			for(const auto& requestOriginPair : portTranslationMap_)
+				for(const auto& urlHostPortPair : requestOriginPair.second)
+					currentPortTranslationEntries.insert(requestOriginPair.first + " | " +
+					                                     urlHostPortPair.first + " | " +
+					                                     urlHostPortPair.second);
+
+			std::ifstream previousPortTranslationFile(previousPortTranslationFilePath);
+			if(!previousPortTranslationFile.is_open())
+				__COUT__ << "No record of the port translation map from a previous "
+				            "Gateway start at "
+				         << previousPortTranslationFilePath
+				         << "; the map loaded now has "
+				         << currentPortTranslationEntries.size() << " entries." << __E__;
+			else
+			{
+				std::set<std::string> previousPortTranslationEntries;
+				std::string           previousPortTranslationEntry;
+				while(std::getline(previousPortTranslationFile, previousPortTranslationEntry))
+					if(previousPortTranslationEntry.size())
+						previousPortTranslationEntries.insert(previousPortTranslationEntry);
+				previousPortTranslationFile.close();
+
+				std::stringstream portTranslationChangeReport;
+				for(const auto& previousEntry : previousPortTranslationEntries)
+					if(currentPortTranslationEntries.find(previousEntry) ==
+					   currentPortTranslationEntries.end())
+						portTranslationChangeReport << "\n\tremoved: " << previousEntry;
+				for(const auto& currentEntry : currentPortTranslationEntries)
+					if(previousPortTranslationEntries.find(currentEntry) ==
+					   previousPortTranslationEntries.end())
+						portTranslationChangeReport << "\n\tadded:   " << currentEntry;
+
+				if(portTranslationChangeReport.str().size())
+					__COUT_WARN__
+					    << "Unexpected change? The port translation map changed since "
+					       "the previous Gateway start (now "
+					    << currentPortTranslationEntries.size() << " entries, was "
+					    << previousPortTranslationEntries.size()
+					    << ", loaded from '" << portTranslationPath
+					    << "'). If browser windows of remote subsystems open at the "
+					       "wrong address, check these changes:"
+					    << portTranslationChangeReport.str() << __E__;
+				else
+					__COUT__ << "The port translation map is unchanged since the "
+					            "previous Gateway start ("
+					         << currentPortTranslationEntries.size() << " entries)."
+					         << __E__;
+			}
+
+			std::ofstream savedPortTranslationFile(previousPortTranslationFilePath);
+			if(savedPortTranslationFile.is_open())
+				for(const auto& currentEntry : currentPortTranslationEntries)
+					savedPortTranslationFile << currentEntry << "\n";
+			else
+				__COUT_WARN__ << "Could not save the port translation map to "
+				              << previousPortTranslationFilePath
+				              << ", so the next Gateway start cannot report changes."
+				              << __E__;
+		}
 	}
 
 }  // end init()
