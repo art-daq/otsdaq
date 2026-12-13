@@ -3277,7 +3277,8 @@ try
 				//long until the minimum and until full if the rate continues
 				auto formatMinutes = [](float seconds) -> std::string {
 					char minutesBuffer[32];
-					snprintf(minutesBuffer, sizeof(minutesBuffer), "%.1f", seconds / 60.f);
+					snprintf(
+					    minutesBuffer, sizeof(minutesBuffer), "%.1f", seconds / 60.f);
 					return std::string(minutesBuffer) + " minutes";
 				};
 				std::string estimateDescription;
@@ -5910,8 +5911,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 									SOAPParameters replyParameters;
 									replyParameters.addParameter("MaxIteration");
 									SOAPUtilities::receive(reply, replyParameters);
-									unsigned int supervisorIteration =
-									    std::stoul(replyParameters.getValue("MaxIteration"));
+									unsigned int supervisorIteration = std::stoul(
+									    replyParameters.getValue("MaxIteration"));
 									if(supervisorIteration > maxIteration)
 										maxIteration = supervisorIteration;
 								}
@@ -6589,13 +6590,16 @@ try
 	__COUTV__(StringMacros::vectorToString(commandParameters));
 
 	//check if logEntry is in parameters
-	bool logEntryIsFromParameters = false;  // then it is URI encoded, as sent by the top-level Gateway
+	//	Note: there it is URI encoded, as sent by the top-level Gateway, so it is decoded here,
+	//	as the top-level Gateway decodes the logEntry of the user (e.g. for the run comment,
+	//	the logbook, and the log entry forwarded to the next level of remote subsystems)
+	bool logEntryIsFromParameters = false;
 	if(!logEntry.size() && commandParameters.size() &&
 	   commandParameters.back().find(COMMAND_PARAM_LOG_ENTRY_PREAMBLE) == 0 &&
 	   commandParameters.back().size() > COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size())
 	{
-		logEntry =
-		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size());
+		logEntry = StringMacros::decodeURIComponent(
+		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
 		logEntryIsFromParameters = true;
 		__COUTV__(logEntry);
 	}
@@ -6845,8 +6849,7 @@ try
 			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
 			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
 		// the message is the log entry of the user, or else what was requested, e.g. "Configure from Halted"
-		std::string kafkaMessage =
-		    logEntryIsFromParameters ? StringMacros::decodeURIComponent(logEntry) : logEntry;
+		std::string kafkaMessage = logEntry;  // already decoded
 		if(kafkaMessage == "")
 			kafkaMessage = command + " from " + currentState;
 		OtsKafkaPublisher::getInstance().publish(
@@ -10656,7 +10659,8 @@ try
 						unsigned int supervisorIteration =
 						    std::stoul(replyParameters.getValue("MaxIteration"));
 						if(supervisorIteration > maxReadyForEventGenerationStopIteration_)
-							maxReadyForEventGenerationStopIteration_ = supervisorIteration;
+							maxReadyForEventGenerationStopIteration_ =
+							    supervisorIteration;
 					}
 					catch(...)
 					{
