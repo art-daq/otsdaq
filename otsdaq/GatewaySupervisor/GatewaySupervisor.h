@@ -218,6 +218,7 @@ class WorkLoopManager;
 																						const std::vector<std::string>& parameters,
 																						std::string logEntry = "");
 		void        					sendGetReadyForTransition						(const std::string& transitionName);
+		std::string 					collectLocalRunConditions						(void);  ///< asks each local supervisor for its run conditions (RunConditionsRequest); returns {"<supervisor>": {...}, ...} or ""
 		void        					sendStandDownForTransition						(const std::string& transitionName, bool transitionCompleted);
 		void        					startWaitForAllAppsToAnswer						(void);  ///< after a launch and at Startup: ask every app "are you ready?" every 2 s (no time limit) and show "Starting Up" in place of Initial until all have answered
 		void        					stopWaitForAllAppsToAnswer						(void);  ///< ends that wait (Shutdown, next Startup, or the user cancelling it)

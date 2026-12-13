@@ -564,7 +564,16 @@ std::string StringMacros::escapeJSONStringEntities(const std::string& str)
 			retStr += "\\\\";
 			break;
 		default:
-			retStr += str[i];
+			// any other control character is not allowed inside a JSON string, e.g. the
+			//	escape character of terminal color codes: write it as \u00XX
+			if((unsigned char)str[i] < 0x20)
+			{
+				char hex[8];
+				snprintf(hex, sizeof(hex), "\\u%04x", (unsigned char)str[i]);
+				retStr += hex;
+			}
+			else
+				retStr += str[i];
 		}
 	}
 	return retStr;
@@ -2160,7 +2169,15 @@ std::string StringMacros::extractXmlField(const std::string& xml,
 		}
 	}
 
-	lo = xml.find(valueField + quoteType, findpos) + valueField.size() + quoteType.size();
+	size_t valueFieldPosition = xml.find(valueField + quoteType, findpos);
+	if(valueFieldPosition ==
+	   std::string::
+	       npos)  //attribute missing: do not wrap npos into an offset near the start of xml
+	{
+		__COUTS__(40) << "Value field '" << valueField << "' not found" << __E__;
+		return "";
+	}
+	lo = valueFieldPosition + valueField.size() + quoteType.size();
 
 	if(TTEST(40) && quoteType.size())
 	{
@@ -2236,7 +2253,15 @@ std::string StringMacros::rextractXmlField(const std::string& xml,
 		}
 	}
 
-	lo = xml.find(valueField + quoteType, findpos) + valueField.size() + quoteType.size();
+	size_t valueFieldPosition = xml.find(valueField + quoteType, findpos);
+	if(valueFieldPosition ==
+	   std::string::
+	       npos)  //attribute missing: do not wrap npos into an offset near the start of xml
+	{
+		__COUTS__(40) << "Value field '" << valueField << "' not found" << __E__;
+		return "";
+	}
+	lo = valueFieldPosition + valueField.size() + quoteType.size();
 
 	if(TTEST(40) && quoteType.size())
 	{

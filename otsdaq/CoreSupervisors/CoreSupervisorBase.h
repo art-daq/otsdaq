@@ -105,6 +105,7 @@ class CoreSupervisorBase : public xdaq::Application,
 	virtual xoap::MessageReference 	workLoopStatusRequest			(xoap::MessageReference message);
 	virtual xoap::MessageReference 	applicationStatusRequest		(xoap::MessageReference message);
 	xoap::MessageReference 			minReadyForEventGenerationStartIterationRequest(xoap::MessageReference message);
+	xoap::MessageReference 			runConditionsRequest			(xoap::MessageReference message);  ///< returns "RunConditions": JSON object merged from each state machine's getRunConditions()
 
 	/// System transition notice from the Gateway Supervisor:
 	///	before every transition the Gateway sends "GetReady" (are you ready for <transition>?),
