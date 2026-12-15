@@ -396,6 +396,19 @@ xoap::MessageReference RunControlStateMachine::runControlMessageHandler(
 		minReadyForEventGenerationStartIteration_ = 0;
 	}
 
+	// get MaxReadyForEventGenerationStopIteration
+	try
+	{
+		StringMacros::getNumber(
+		    SOAPUtilities::translate(message).getParameters().getValue(
+		        "MaxReadyForEventGenerationStopIteration"),
+		    maxReadyForEventGenerationStopIteration_);
+	}
+	catch(...)
+	{
+		maxReadyForEventGenerationStopIteration_ = 0;
+	}
+
 	// get retransmission indicator
 	bool retransmittedCommand = false;
 	try
