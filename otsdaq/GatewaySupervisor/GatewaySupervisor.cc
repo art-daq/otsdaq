@@ -92,6 +92,7 @@ const std::string GatewaySupervisor::COMMAND_PARAM_SUBSYSTEM_COMMON_CONTEXT_PREA
 const std::string GatewaySupervisor::COMMAND_PARAM_SUBSYSTEM_COMMON_CONTEXT_OVERRIDE_PREAMBLE = "SubsystemCommonContextOverrideTableList:";
 const std::string GatewaySupervisor::COMMAND_PARAM_ITERATION_INDEX_PREAMBLE = "IterationIndex:";
 const std::string GatewaySupervisor::COMMAND_PARAM_MIN_EVENT_GEN_START_ITERATION_PREAMBLE = "MinReadyForEventGenerationStartIteration:";
+const std::string GatewaySupervisor::COMMAND_PARAM_MAX_EVENT_GEN_STOP_ITERATION_PREAMBLE = "MaxReadyForEventGenerationStopIteration:";
 
 // clang-format on
 
@@ -344,6 +345,76 @@ void GatewaySupervisor::init(void)
 				             << "; no port translation will be used." << __E__;
 			}
 			__SUP_COUTTV__(StringMacros::mapToString(portTranslationMap_));
+		}
+
+		// The map is only loaded here, at Gateway start, so compare it with the map
+		//	saved at the previous Gateway start and warn about any change, so that
+		//	unexpected browser window addresses can be traced back in the log.
+		{
+			const std::string previousPortTranslationFilePath =
+			    std::string(__ENV__("SERVICE_DATA_PATH")) +
+			    "/LastLoadedPortTranslationMap.dat";
+
+			std::set<std::string> currentPortTranslationEntries;
+			for(const auto& requestOriginPair : portTranslationMap_)
+				for(const auto& urlHostPortPair : requestOriginPair.second)
+					currentPortTranslationEntries.insert(requestOriginPair.first + " | " +
+					                                     urlHostPortPair.first + " | " +
+					                                     urlHostPortPair.second);
+
+			std::ifstream previousPortTranslationFile(previousPortTranslationFilePath);
+			if(!previousPortTranslationFile.is_open())
+				__COUT__ << "No record of the port translation map from a previous "
+				            "Gateway start at "
+				         << previousPortTranslationFilePath << "; the map loaded now has "
+				         << currentPortTranslationEntries.size() << " entries." << __E__;
+			else
+			{
+				std::set<std::string> previousPortTranslationEntries;
+				std::string           previousPortTranslationEntry;
+				while(std::getline(previousPortTranslationFile,
+				                   previousPortTranslationEntry))
+					if(previousPortTranslationEntry.size())
+						previousPortTranslationEntries.insert(
+						    previousPortTranslationEntry);
+				previousPortTranslationFile.close();
+
+				std::stringstream portTranslationChangeReport;
+				for(const auto& previousEntry : previousPortTranslationEntries)
+					if(currentPortTranslationEntries.find(previousEntry) ==
+					   currentPortTranslationEntries.end())
+						portTranslationChangeReport << "\n\tremoved: " << previousEntry;
+				for(const auto& currentEntry : currentPortTranslationEntries)
+					if(previousPortTranslationEntries.find(currentEntry) ==
+					   previousPortTranslationEntries.end())
+						portTranslationChangeReport << "\n\tadded:   " << currentEntry;
+
+				if(portTranslationChangeReport.str().size())
+					__COUT_WARN__
+					    << "Unexpected change? The port translation map changed since "
+					       "the previous Gateway start (now "
+					    << currentPortTranslationEntries.size() << " entries, was "
+					    << previousPortTranslationEntries.size() << ", loaded from '"
+					    << portTranslationPath
+					    << "'). If browser windows of remote subsystems open at the "
+					       "wrong address, check these changes:"
+					    << portTranslationChangeReport.str() << __E__;
+				else
+					__COUT__ << "The port translation map is unchanged since the "
+					            "previous Gateway start ("
+					         << currentPortTranslationEntries.size() << " entries)."
+					         << __E__;
+			}
+
+			std::ofstream savedPortTranslationFile(previousPortTranslationFilePath);
+			if(savedPortTranslationFile.is_open())
+				for(const auto& currentEntry : currentPortTranslationEntries)
+					savedPortTranslationFile << currentEntry << "\n";
+			else
+				__COUT_WARN__ << "Could not save the port translation map to "
+				              << previousPortTranslationFilePath
+				              << ", so the next Gateway start cannot report changes."
+				              << __E__;
 		}
 	}
 
@@ -3271,13 +3342,40 @@ try
 				if(now - firstIt->second < sustainSecs)
 					return;  //not sustained long enough yet
 
+				//explain the estimate: how long the rate was averaged over, and how
+				//long until the minimum and until full if the rate continues
+				auto formatMinutes = [](float seconds) -> std::string {
+					char minutesBuffer[32];
+					snprintf(
+					    minutesBuffer, sizeof(minutesBuffer), "%.1f", seconds / 60.f);
+					return std::string(minutesBuffer) + " minutes";
+				};
+				std::string estimateDescription;
+				if(availableSpaceKB <= availableSpaceKB_MIN || rates[trippedW] <= 0)
+					estimateDescription = " The disk is already below the " +
+					                      std::to_string(availableSpaceKB_MIN / 1024) +
+					                      " MB minimum.";
+				else
+					estimateDescription =
+					    " If this rate continues, the disk will drop below the " +
+					    std::to_string(availableSpaceKB_MIN / 1024) +
+					    " MB minimum in about " +
+					    formatMinutes((availableSpaceKB - availableSpaceKB_MIN) /
+					                  rates[trippedW]) +
+					    " and be full in about " +
+					    formatMinutes(availableSpaceKB / rates[trippedW]) + ".";
+
 				theSupervisor->addSystemMessage(
 				    "*",
 				    diskTag + " disk space low ALARM (at host='" + appInfo.getHostname() +
 				        "' and path='" + diskPath + "/'): " +
-				        std::to_string(availableSpaceKB / 1024) + " MB remaining and " +
+				        std::to_string(availableSpaceKB / 1024) + " MB remaining. The " +
 				        diskWord + " usage rate over " + windowLabels[trippedW] + " is " +
-				        formatRateKBps(rates[trippedW]) + ".");
+				        formatRateKBps(rates[trippedW]) + " (averaged over the last " +
+				        formatMinutes(spans[trippedW]) + " and steady for at least " +
+				        std::to_string(sustainSecs) + " seconds)." + estimateDescription +
+				        " This alarm warns when the minimum would be reached within " +
+				        formatMinutes(windowSecs[trippedW]) + ".");
 				alertMap[ctx] = now;
 				firstTripMap.erase(ctx);  //re-arm: next trip must sustain again
 			};
@@ -5861,6 +5959,41 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					sock.acknowledge(std::to_string(maxIteration), false /* verbose */);
 					continue;
 				}  //end GetMinEventGenStartIteration
+				else if(buffer.find("GetMaxEventGenStopIteration") == 0)
+				{
+					unsigned int maxIteration = 0;
+					try
+					{
+						auto orderedSupervisors =
+						    theSupervisor->allSupervisorInfo_
+						        .getOrderedSupervisorDescriptors("Stop");
+						for(const auto& vectorAtPriority : orderedSupervisors)
+							for(const auto* appInfo : vectorAtPriority)
+								try
+								{
+									xoap::MessageReference reply =
+									    theSupervisor->sendWithSOAPReply(
+									        appInfo->getDescriptor(),
+									        "MaxReadyForEventGenerationStopIterationRequ"
+									        "est");
+									SOAPParameters replyParameters;
+									replyParameters.addParameter("MaxIteration");
+									SOAPUtilities::receive(reply, replyParameters);
+									unsigned int supervisorIteration = std::stoul(
+									    replyParameters.getValue("MaxIteration"));
+									if(supervisorIteration > maxIteration)
+										maxIteration = supervisorIteration;
+								}
+								catch(...)
+								{
+								}
+					}
+					catch(...)
+					{
+					}
+					sock.acknowledge(std::to_string(maxIteration), false /* verbose */);
+					continue;
+				}  //end GetMaxEventGenStopIteration
 				else if(buffer.find("GetRunConditions") == 0)
 				{
 					// the top-level Gateway records these with the run at Start
@@ -6563,6 +6696,29 @@ try
 			catch(...)
 			{
 				minReadyForEventGenerationStartIteration_ = 0;
+			}
+			break;
+		}
+	}
+
+	//check if MaxReadyForEventGenerationStopIteration is in parameters (sent by top-level Gateway for subsystem)
+	//	Note: reset first (same reason as above), so a locally initiated Stop does not
+	//	inherit a previous run's value.
+	maxReadyForEventGenerationStopIteration_ = 0;
+	for(size_t i = 0; i < commandParameters.size(); ++i)
+	{
+		if(commandParameters[i].find(
+		       COMMAND_PARAM_MAX_EVENT_GEN_STOP_ITERATION_PREAMBLE) == 0)
+		{
+			try
+			{
+				maxReadyForEventGenerationStopIteration_ =
+				    std::stoul(commandParameters[i].substr(
+				        COMMAND_PARAM_MAX_EVENT_GEN_STOP_ITERATION_PREAMBLE.length()));
+			}
+			catch(...)
+			{
+				maxReadyForEventGenerationStopIteration_ = 0;
 			}
 			break;
 		}
@@ -10463,14 +10619,108 @@ try
 		}
 	}
 
-	// the current message is not for Stop if its due to async exception, so rename
-	if(RunControlStateMachine::asyncStopExceptionReceived_)
+	// Compute global ceiling of MaxReadyForEventGenerationStopIteration
+	//	(seeded with any value received from a top-level Gateway for subsystems).
+	//	Each state machine declares the Stop step by which it is ready for event
+	//	generation to stop; the event generator stops at the largest one, and
+	//	everything downstream of it stops at later steps.
 	{
-		__COUT_ERR__ << "Broadcasting stop for async STOP exception!" << __E__;
-		broadcastMessage(SOAPUtilities::makeSOAPMessageReference("Stop"));
+		//an async exception Stop did not come through command parsing, so the seed
+		//	could be left over from an earlier Stop
+		if(RunControlStateMachine::asyncStopExceptionReceived_)
+			maxReadyForEventGenerationStopIteration_ = 0;
+		__COUTTV__(maxReadyForEventGenerationStopIteration_);
+
+		// Query local supervisors via SOAP
+		try
+		{
+			auto orderedSupervisors =
+			    allSupervisorInfo_.getOrderedSupervisorDescriptors("Stop");
+			for(const auto& vectorAtPriority : orderedSupervisors)
+				for(const auto* appInfo : vectorAtPriority)
+					try
+					{
+						xoap::MessageReference reply = SOAPMessenger::sendWithSOAPReply(
+						    appInfo->getDescriptor(),
+						    "MaxReadyForEventGenerationStopIterationRequest");
+						SOAPParameters replyParameters;
+						replyParameters.addParameter("MaxIteration");
+						SOAPUtilities::receive(reply, replyParameters);
+						unsigned int supervisorIteration =
+						    std::stoul(replyParameters.getValue("MaxIteration"));
+						if(supervisorIteration > maxReadyForEventGenerationStopIteration_)
+							maxReadyForEventGenerationStopIteration_ =
+							    supervisorIteration;
+					}
+					catch(...)
+					{
+					}
+		}
+		catch(...)
+		{
+		}
+
+		// Query remote subsystem Gateways via UDP
+		{
+			std::vector<GatewaySupervisor::RemoteGatewayInfo> remoteGatewayApps;
+			{
+				std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
+				remoteGatewayApps = remoteGatewayApps_;
+			}
+			for(const auto& remoteGatewayApp : remoteGatewayApps)
+			{
+				if(!remoteGatewayApp.appInfo.status.size() ||
+				   remoteGatewayApp.appInfo.status == SupervisorInfo::APP_STATUS_UNKNOWN)
+					continue;
+				try
+				{
+					std::vector<std::string> parsedUrl =
+					    StringMacros::getVectorFromString(remoteGatewayApp.appInfo.url,
+					                                      {':'});
+					if(parsedUrl.size() == 3)
+					{
+						Socket            gatewayRemoteSocket(parsedUrl[1],
+						                                      atoi(parsedUrl[2].c_str()));
+						TransceiverSocket requestSocket(ipAddressForStateChangesOverUDP_);
+						requestSocket.initialize();
+						std::string response =
+						    requestSocket.sendAndReceive(gatewayRemoteSocket,
+						                                 "GetMaxEventGenStopIteration",
+						                                 5 /*timeoutSeconds*/);
+						unsigned int subsystemIteration = std::stoul(response);
+						if(subsystemIteration > maxReadyForEventGenerationStopIteration_)
+							maxReadyForEventGenerationStopIteration_ = subsystemIteration;
+					}
+				}
+				catch(...)
+				{
+				}
+			}
+		}
+
+		__COUT_INFO__ << "MaxReadyForEventGenerationStopIteration ceiling = "
+		              << maxReadyForEventGenerationStopIteration_ << __E__;
 	}
-	else
-		broadcastMessage(theStateMachine_.getCurrentMessage());
+
+	{
+		// the current message is not for Stop if its due to async exception, so rename
+		xoap::MessageReference stopMessage;
+		if(RunControlStateMachine::asyncStopExceptionReceived_)
+		{
+			__COUT_ERR__ << "Broadcasting stop for async STOP exception!" << __E__;
+			stopMessage = SOAPUtilities::makeSOAPMessageReference("Stop");
+		}
+		else
+			stopMessage = SOAPUtilities::makeSOAPMessageReference(
+			    SOAPUtilities::translate(theStateMachine_.getCurrentMessage()));
+
+		// Embed in SOAP message so broadcastMessage() propagates to all local supervisors
+		SOAPParameters stopIterationParameters;
+		stopIterationParameters.addParameter("MaxReadyForEventGenerationStopIteration",
+		                                     maxReadyForEventGenerationStopIteration_);
+		SOAPUtilities::addParameters(stopMessage, stopIterationParameters);
+		broadcastMessage(stopMessage);  // ---------------------------------- broadcast!
+	}
 
 	// make logbook entry
 	if(doLogRuns)
@@ -11647,9 +11897,9 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 						{
 							remoteSubsystemErrorReceived_ = false;
 							__SS__ << "Top-level Error/Fail received while waiting "
-							          "for subsystem-iteration re-send -- the start "
-							          "sequence "
-							          "can never complete, aborting."
+							          "for subsystem-iteration re-send -- the '"
+							       << command
+							       << "' transition can never complete, aborting."
 							       << __E__;
 							__SS_THROW__;
 						}
@@ -12075,6 +12325,10 @@ void GatewaySupervisor::broadcastMessageToRemoteGateways(
 		remoteGatewayApp.command +=
 		    "," + COMMAND_PARAM_MIN_EVENT_GEN_START_ITERATION_PREAMBLE +
 		    std::to_string(minReadyForEventGenerationStartIteration_);
+
+		remoteGatewayApp.command +=
+		    "," + COMMAND_PARAM_MAX_EVENT_GEN_STOP_ITERATION_PREAMBLE +
+		    std::to_string(maxReadyForEventGenerationStopIteration_);
 
 		if(activeStateMachineSubsystemCommonList_.size())
 			remoteGatewayApp.command +=
@@ -12942,7 +13196,8 @@ void GatewaySupervisor::forceSupervisorPropertyValues()
 	CorePropertySupervisorBase::addSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.RequireUserLockRequestTypes,
 	    "gatewayLaunchOTS | gatewayLaunchWiz | gatewayLaunchOTSInstance"
-	    " | commandRemoteSubsystem | setSubsystemLaunchRunType | setSelectedConfigAlias");
+	    " | commandRemoteSubsystem | setSubsystemLaunchRunType | setSelectedConfigAlias"
+	    " | setRemoteSubsystemFsmControl");  // selecting subsystems (include, FSM mode) needs the lock too
 
 	CorePropertySupervisorBase::addSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.CheckUserLockRequestTypes,

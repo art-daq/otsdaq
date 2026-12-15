@@ -12,6 +12,10 @@
 				<COLUMN Type="YesNo" 	 Name="ForwardToQTViewerGUI" 	 StorageName="FORWARD_TO_QT_VIEWER_GUI" 		DataType="VARCHAR2"/>
 				<COLUMN Type="Data" 	 Name="QTViewerForwardingIPAddress" 	 StorageName="QT_VIEWER_FORWARDING_IP_ADDRESS" 		DataType="VARCHAR2"/>
 				<COLUMN Type="Data" 	 Name="QTViewerForwardingPort" 	 StorageName="QT_VIEWER_FORWARDING_PORT" 		DataType="NUMBER"/>
+				<COLUMN Type="TrueFalse" 	 Name="SendMessagesToEPICS" 	 StorageName="SEND_MESSAGES_TO_EPICS" 		DataType="VARCHAR2"/>
+				<COLUMN Type="FixedChoiceData" 	 Name="SeverityThresholdToEPICS" 	 StorageName="SEVERITY_THRESHOLD_TO_EPICS" 		DataType="VARCHAR2" 		DataChoices="arbitraryBool=0,Error only,Error and Warnings,Error Warn and Info"/>
+				<COLUMN Type="Data" 	 Name="EPICSSignalPV" 	 StorageName="EPICS_SIGNAL_PV" 		DataType="VARCHAR2"/>
+				<COLUMN Type="Data" 	 Name="EPICSSignalIntervalSeconds" 	 StorageName="EPICS_SIGNAL_INTERVAL_SECONDS" 		DataType="NUMBER"/>
 				<COLUMN Type="Comment" 	 Name="CommentDescription" 	 StorageName="COMMENT_DESCRIPTION" 		DataType="VARCHAR2"/>
 				<COLUMN Type="Author" 	 Name="Author" 	 StorageName="AUTHOR" 		DataType="VARCHAR2"/>
 				<COLUMN Type="Timestamp" 	 Name="RecordInsertionTime" 	 StorageName="RECORD_INSERTION_TIME" 		DataType="TIMESTAMP WITH TIMEZONE"/>
