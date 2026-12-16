@@ -1696,6 +1696,8 @@ try
 										         << __E__;
 										theSupervisor->remoteGatewayApps_.push_back(
 										    remoteApps[r]);
+										theSupervisor->applySavedRemoteGatewaySettings(
+										    theSupervisor->remoteGatewayApps_.back());
 									}
 								}  //end handle copy into primary gateway structure of updated info
 
@@ -2579,6 +2581,8 @@ try
 									         << "' to Gateway app list." << __E__;
 									theSupervisor->remoteGatewayApps_.push_back(
 									    remoteGatewayApp);
+									theSupervisor->applySavedRemoteGatewaySettings(
+									    theSupervisor->remoteGatewayApps_.back());
 								}
 							}  //end copy over updated status info, if in correct thread role
 
@@ -11478,7 +11482,8 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 		std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
 		broadcastIncludedRemoteGatewayNames_.clear();
 		for(const auto& remoteGatewayApp : remoteGatewayApps_)
-			if(remoteGatewayApp.fsm_included)
+			if(remoteGatewayApp.fsm_included &&
+			   remoteGatewayApp.fsm_mode != RemoteGatewayInfo::FSM_ModeTypes::IgnoreFSM)
 				broadcastIncludedRemoteGatewayNames_.insert(remoteGatewayApp.fullName);
 	}
 
@@ -15019,7 +15024,11 @@ try
 						        ? RemoteGatewayInfo::FSM_ModeTypes::DoNotHalt
 						        : (setValue == "Only Configure"
 						               ? RemoteGatewayInfo::FSM_ModeTypes::OnlyConfigure
-						               : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM);
+						               : (setValue == "Ignore FSM"
+						                      ? RemoteGatewayInfo::FSM_ModeTypes::
+						                            IgnoreFSM
+						                      : RemoteGatewayInfo::FSM_ModeTypes::
+						                            Follow_FSM));
 				}
 
 			if(!changedSomething)
@@ -17680,7 +17689,9 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 		        ? RemoteGatewayInfo::FSM_ModeTypes::DoNotHalt
 		        : (values[1] == "Only Configure"
 		               ? RemoteGatewayInfo::FSM_ModeTypes::OnlyConfigure
-		               : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM);
+		               : (values[1] == "Ignore FSM"
+		                      ? RemoteGatewayInfo::FSM_ModeTypes::IgnoreFSM
+		                      : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM));
 		remoteGateways[i].fsm_included = values[2] == "1" ? true : false;
 		if(values.size() > 3)
 			remoteGateways[i].selected_config_alias = values[3];
@@ -17695,6 +17706,40 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 
 	settingsFile.close();
 }  //end loadRemoteGatewaySettings()
+
+//==============================================================================
+/// applySavedRemoteGatewaySettings
+///	For a Remote Gateway that is added to the list while running (e.g. after its Desktop
+///	Icon was edited, or its status came back): take the FSM mode, the include setting and
+///	the configuration alias from the settings file, instead of the defaults (included,
+///	Follow FSM) of a new entry.
+void GatewaySupervisor::applySavedRemoteGatewaySettings(
+    GatewaySupervisor::RemoteGatewayInfo& remoteGateway) const
+{
+	try
+	{
+		std::vector<GatewaySupervisor::RemoteGatewayInfo> savedRemoteGateways;
+		loadRemoteGatewaySettings(savedRemoteGateways);
+		for(const auto& saved : savedRemoteGateways)
+			if(saved.appInfo.name == remoteGateway.appInfo.name)
+			{
+				remoteGateway.fsm_mode     = saved.fsm_mode;
+				remoteGateway.fsm_included = saved.fsm_included;
+				if(saved.selected_config_alias != "")
+					remoteGateway.selected_config_alias = saved.selected_config_alias;
+				__SUP_COUT_INFO__ << "Applied saved settings to Remote Gateway '"
+				                  << remoteGateway.appInfo.name
+				                  << "': " << remoteGateway.getFsmMode()
+				                  << ", included=" << remoteGateway.fsm_included << __E__;
+				return;
+			}
+	}
+	catch(const std::exception& e)
+	{
+		__SUP_COUT_WARN__ << "Could not apply saved settings to Remote Gateway '"
+		                  << remoteGateway.appInfo.name << "': " << e.what() << __E__;
+	}
+}  //end applySavedRemoteGatewaySettings()
 
 //==============================================================================
 void GatewaySupervisor::saveRemoteGatewaySettings() const
