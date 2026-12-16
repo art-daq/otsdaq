@@ -3,8 +3,9 @@
 #include "otsdaq/TablePlugins/MessageFacilityTable.h"
 
 #include <stdio.h>
-#include <cctype>   // isalnum
-#include <fstream>  // std::fstream
+#include <algorithm>  // std::find
+#include <cctype>     // isalnum
+#include <fstream>    // std::fstream
 #include <iostream>
 using namespace ots;
 
@@ -140,8 +141,20 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		if(!child.second.getNode(COL_WEB_PORT1).isDefaultValue())
 			child.second.getNode(COL_WEB_PORT1).getValue(destFwdPort);
 
-		child.second.getNode(COL_EPICS_SEND).getValue(sendToEpics);
-		if(!child.second.getNode(COL_EPICS_THRESHOLD).isDefaultValue())
+		// the EPICS columns are optional: a table info file from before they were
+		//	added does not have them, then EPICS is not used
+		const std::vector<std::string> columns = child.second.getChildrenNames();
+		if(std::find(columns.begin(), columns.end(), COL_EPICS_SEND) == columns.end())
+		{
+			__COUT_WARN__ << "The " << COL_EPICS_SEND
+			              << " column is missing from the Message Facility table "
+			                 "(old table info file?), so messages are not sent to EPICS."
+			              << __E__;
+			sendToEpics = false;
+		}
+		else
+			child.second.getNode(COL_EPICS_SEND).getValue(sendToEpics);
+		if(sendToEpics && !child.second.getNode(COL_EPICS_THRESHOLD).isDefaultValue())
 		{
 			// the choices of the table, as MessageFacility thresholds
 			const std::string choice =
@@ -159,9 +172,9 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 				__SS_THROW__;
 			}
 		}
-		if(!child.second.getNode(COL_EPICS_PV).isDefaultValue())
+		if(sendToEpics && !child.second.getNode(COL_EPICS_PV).isDefaultValue())
 			child.second.getNode(COL_EPICS_PV).getValue(epicsPV);
-		if(!child.second.getNode(COL_EPICS_INTERVAL).isDefaultValue())
+		if(sendToEpics && !child.second.getNode(COL_EPICS_INTERVAL).isDefaultValue())
 			child.second.getNode(COL_EPICS_INTERVAL).getValue(epicsInterval);
 
 		if(useQT)
