@@ -24,7 +24,13 @@
 # Edits, applied in order (values raw; the script URI-encodes them):
 #   <Table>/<UID>/<Column>=<value>          set a cell (editNodeType=value)
 #   <Table>/<UID>/<Column>@<type>=<value>   other editNodeType, e.g. link-UID with value
-#                                           <tableName>,<uid> or link-GroupID <table>,<groupID>
+#                                           <tableName>,<uid>, or link-GroupID with value
+#                                           <table>,<groupID>,<memberUID>[,<memberUID>...]
+#                                           (the script inserts the linked table's current
+#                                           version after <groupID>, as the server expects
+#                                           <table>,<groupID>,<version>,<members>; the members
+#                                           are the WHOLE group: rows not listed are removed
+#                                           from it, so at least one member is required)
 #   +<Table>/<UID>                          add a row with that UID (table-newRow); set its
 #                                           cells with following edits
 #   new:<Table>=<c1>,<c2>,...[;<row2>...]   create the FIRST version of a table that has none
@@ -173,7 +179,16 @@ for e in "$@"; do
         if [ "$type" = value ]; then nv=$(urlencode "$val")
         else # link-UID/link-GroupID (<table>,<id>) and table-newGroupRow (<linkIndex>,<groupID>,<uid>):
              # the server splits on raw commas, so encode each field, not the commas
-             nv=""; IFS=, read -r -a parts <<< "$val"
+             IFS=, read -r -a parts <<< "$val"
+             if [ "$type" = link-GroupID ]; then
+                 # the server reads <table>,<groupID>,<version>,<member>...: without the version it
+                 #	reads past the end of the value and loads an arbitrary stored version of the
+                 #	table; without members it removes every row from the group
+                 [ ${#parts[@]} -ge 3 ] || { echo "ERROR: link-GroupID needs <table>,<groupID>,<memberUID>[,...] (got '$val'): the members are the whole group."; exit 1; }
+                 [ -n "${VER[${parts[0]}]}" ] || { echo "ERROR: linked table ${parts[0]} is not in the group (add it with add:${parts[0]})."; exit 1; }
+                 parts=("${parts[0]}" "${parts[1]}" "${VER[${parts[0]}]}" "${parts[@]:2}")
+             fi
+             nv=""
              for p in "${parts[@]}"; do nv+="${nv:+,}$(urlencode "$p")"; done; fi
         echo "- $t/$uid/$col = $val${type:+ ($type)}"
         r=$(cfg saveTreeNodeEdit targetTable="$t" targetTableVersion="${VER[$t]}" targetUID="$uid" \
@@ -182,6 +197,7 @@ for e in "$@"; do
     v=$(echo "$r" | grep -oP "savedVersion value='\K[^']+" || true)
     if [ -n "$v" ]; then VER[$t]=$v; EDITED[$t]=1
     elif echo "$r" | grep -q "is the same as the current value"; then echo "  (already that value)"
+    elif ! echo "$r" | grep -q "<Error"; then echo "  (no change: already that value)" # e.g. a link-GroupID that is already set: no version saved, no error
     else echo "ERROR: $(xml_error "$r")"; exit 1; fi
 done
 

@@ -4397,6 +4397,9 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					       "<groupName>,<groupKey>,<comment>...],<author> - all fields "
 					       "URI-encoded; saves and activates a new Backbone"
 					    << "\n"
+					    << "LaunchSubsystem,<subsystem>[,<subsystem>...] - relaunches "
+					       "the named remote subsystems of this Gateway in normal mode"
+					    << "\n"
 					    << "FiniteStateMachineName,Command,Parameter(s)"
 					    << "\n";
 
@@ -5286,6 +5289,19 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					sock.acknowledge(out.str(), false /* verbose */);
 					continue;
 				}
+				if(buffer.find("LaunchSubsystem,") == 0)
+				{
+					// LaunchSubsystem,<subsystem>[,<subsystem>...]
+					//	relaunch the named remote subsystems in normal mode
+					//	(same as the web request gatewayLaunchOTSInstance)
+					std::string targetSubsystemCsvList =
+					    buffer.substr(std::string("LaunchSubsystem,").size());
+					__COUT_WARN__ << "Remote request to launch subsystem(s): "
+					              << targetSubsystemCsvList << __E__;
+					theSupervisor->launchRemoteSubsystemInstances(targetSubsystemCsvList);
+					sock.acknowledge("Done", false /* verbose */);
+					continue;
+				}  //end LaunchSubsystem
 				if(buffer.find("ResetConsoleCounts") == 0)
 				{
 					__COUT__ << "Remote request to reset Console Counts..." << __E__;
@@ -13177,6 +13193,12 @@ void GatewaySupervisor::setSupervisorPropertyDefaults()
 	    "getCurrentState "
 	    " | getAppStatus | getRemoteSubsystems | getRemoteSubsystemStatus");
 
+	// requests that a read-only user account may send (reads that change nothing)
+	//	(stateMachinePreferences only reads for a read-only user; its set option is ignored)
+	CorePropertySupervisorBase::setSupervisorProperty(
+	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.ReadOnlyAllowedRequestTypes,
+	    "get* | get | subsystemLaunchRunType | stateMachinePreferences");
+
 }  // end setSupervisorPropertyDefaults()
 
 //==============================================================================
@@ -13389,7 +13411,8 @@ try
 			std::string       set              = CgiDataUtilities::getData(cgiIn, "set");
 			const std::string DEFAULT_FSM_VIEW = "Default_FSM_View";
 			const std::string DEFAULT_FSM_NAME = "Default_FSM_Name";
-			if(set == "1")
+			if(set == "1" &&
+			   !userInfo.isReadOnlyUser())  // a read-only user account changes nothing
 			{
 				if(CgiDataUtilities::getData(cgiIn, DEFAULT_FSM_VIEW) != "")
 					theWebUsers_.setGenericPreference(
@@ -15679,97 +15702,7 @@ try
 			    CgiDataUtilities::getData(cgiIn, "targetSubsystem");
 			__SUP_COUTV__(targetSubsystemCsvList);
 
-			// split CSV list of target subsystem names
-			std::vector<std::string> targetSubsystems;
-			{
-				std::istringstream targetSubsystemStream(targetSubsystemCsvList);
-				std::string        targetSubsystemToken;
-				while(std::getline(targetSubsystemStream, targetSubsystemToken, ','))
-					if(targetSubsystemToken.size())
-						targetSubsystems.push_back(targetSubsystemToken);
-			}
-
-			if(targetSubsystems.empty())
-			{
-				__SUP_SS__ << "No target subsystem(s) specified in request!" << __E__;
-				__SUP_SS_THROW__;
-			}
-
-			__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
-			         << " target subsystem(s) to reboot..." << __E__;
-
-			__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..."
-			         << __E__;
-
-			std::vector<std::string>    notFoundSubsystems;
-			std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
-
-			__COUT__ << "gatewayLaunchOTSInstance: mutex acquired" << __E__;
-
-			for(const auto& targetSubsystem : targetSubsystems)
-			{
-				bool found = false;
-
-				for(auto& remoteGatewayApp : remoteGatewayApps_)
-					if(targetSubsystem == remoteGatewayApp.appInfo.name)
-					{
-						found = true;
-
-						std::stringstream commandSs;
-						commandSs << "LAUNCH_INSTANCE";
-						commandSs << ";" << remoteGatewayApp.instanceUser;
-						commandSs << ";" << remoteGatewayApp.instanceHost;
-						size_t i = remoteGatewayApp.instancePath.rfind('/');
-						if(i != std::string::npos)
-							commandSs << ";"
-							          << remoteGatewayApp.instancePath.substr(0, i);
-						else
-							commandSs << ";" << remoteGatewayApp.instancePath;
-						commandSs << ";"
-						          << "Normal";
-						commandSs << ";" << remoteGatewayApp.setupType;
-						commandSs << ";" << remoteGatewayApp.instancePath;
-						__SUP_COUTV__(commandSs.str());
-
-						__COUT__ << "gatewayLaunchOTSInstance: about to call "
-						            "launchStartOneServerCommand"
-						         << " for subsystem '" << targetSubsystem
-						         << "' targeting context '" << getContextUID() << "'"
-						         << __E__;
-
-						GatewaySupervisor::launchStartOneServerCommand(
-						    commandSs.str(),
-						    CorePropertySupervisorBase::theConfigurationManager_,
-						    getContextUID());
-
-						__COUT__
-						    << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
-						       "returned"
-						    << " for subsystem '" << targetSubsystem << "'" << __E__;
-
-						remoteGatewayApp.command          = "Reboot";
-						remoteGatewayApp.appInfo.status   = "Rebooting... ";
-						remoteGatewayApp.appInfo.progress = 1;
-						remoteGatewayApp.relaunchTime     = time(0);
-					}
-
-				if(!found)
-					notFoundSubsystems.push_back(targetSubsystem);
-			}
-
-			__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, "
-			         << notFoundSubsystems.size() << " not found" << __E__;
-
-			if(!notFoundSubsystems.empty())
-			{
-				__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
-				for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
-				    ++notFoundIndex)
-					ss << (notFoundIndex ? "', '" : "")
-					   << notFoundSubsystems[notFoundIndex];
-				ss << "' attempted!" << __E__;
-				__SUP_SS_THROW__;
-			}
+			launchRemoteSubsystemInstances(targetSubsystemCsvList);
 		}
 		else if(requestType == "resetUserTooltips")
 		{
@@ -16465,6 +16398,108 @@ std::string GatewaySupervisor::getGlobalFieldsString(
 }  //end getGlobalFieldsString()
 
 //==============================================================================
+/// launchRemoteSubsystemInstances
+///	Relaunches, in normal mode, each remote subsystem named in the CSV list
+///	(names as shown in the remote subsystem list of this Gateway).
+///	Used by the web request gatewayLaunchOTSInstance and the UDP command LaunchSubsystem.
+///	Throws if the list is empty or a name is not found.
+void GatewaySupervisor::launchRemoteSubsystemInstances(
+    const std::string& targetSubsystemCsvList)
+{
+	// split CSV list of target subsystem names
+	std::vector<std::string> targetSubsystems;
+	{
+		std::istringstream targetSubsystemStream(targetSubsystemCsvList);
+		std::string        targetSubsystemToken;
+		while(std::getline(targetSubsystemStream, targetSubsystemToken, ','))
+			if(targetSubsystemToken.size())
+				targetSubsystems.push_back(targetSubsystemToken);
+	}
+
+	if(targetSubsystems.empty())
+	{
+		__SUP_SS__ << "No target subsystem(s) specified in request!" << __E__;
+		__SUP_SS_THROW__;
+	}
+
+	__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
+	         << " target subsystem(s) to reboot..." << __E__;
+
+	__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..."
+	         << __E__;
+
+	std::vector<std::string>    notFoundSubsystems;
+	std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
+
+	__COUT__ << "gatewayLaunchOTSInstance: mutex acquired" << __E__;
+
+	for(const auto& targetSubsystem : targetSubsystems)
+	{
+		bool found = false;
+
+		for(auto& remoteGatewayApp : remoteGatewayApps_)
+			if(targetSubsystem == remoteGatewayApp.appInfo.name)
+			{
+				found = true;
+
+				std::stringstream commandSs;
+				commandSs << "LAUNCH_INSTANCE";
+				commandSs << ";" << remoteGatewayApp.instanceUser;
+				commandSs << ";" << remoteGatewayApp.instanceHost;
+				size_t i = remoteGatewayApp.instancePath.rfind('/');
+				if(i != std::string::npos)
+					commandSs << ";"
+					          << remoteGatewayApp.instancePath.substr(0, i);
+				else
+					commandSs << ";" << remoteGatewayApp.instancePath;
+				commandSs << ";"
+				          << "Normal";
+				commandSs << ";" << remoteGatewayApp.setupType;
+				commandSs << ";" << remoteGatewayApp.instancePath;
+				__SUP_COUTV__(commandSs.str());
+
+				__COUT__ << "gatewayLaunchOTSInstance: about to call "
+				            "launchStartOneServerCommand"
+				         << " for subsystem '" << targetSubsystem
+				         << "' targeting context '" << getContextUID() << "'"
+				         << __E__;
+
+				GatewaySupervisor::launchStartOneServerCommand(
+				    commandSs.str(),
+				    CorePropertySupervisorBase::theConfigurationManager_,
+				    getContextUID());
+
+				__COUT__
+				    << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
+				       "returned"
+				    << " for subsystem '" << targetSubsystem << "'" << __E__;
+
+				remoteGatewayApp.command          = "Reboot";
+				remoteGatewayApp.appInfo.status   = "Rebooting... ";
+				remoteGatewayApp.appInfo.progress = 1;
+				remoteGatewayApp.relaunchTime     = time(0);
+			}
+
+		if(!found)
+			notFoundSubsystems.push_back(targetSubsystem);
+	}
+
+	__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, "
+	         << notFoundSubsystems.size() << " not found" << __E__;
+
+	if(!notFoundSubsystems.empty())
+	{
+		__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
+		for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
+		    ++notFoundIndex)
+			ss << (notFoundIndex ? "', '" : "")
+			   << notFoundSubsystems[notFoundIndex];
+		ss << "' attempted!" << __E__;
+		__SUP_SS_THROW__;
+	}
+}  // end launchRemoteSubsystemInstances()
+
+//==============================================================================
 /// launchStartOneServerCommand
 ///	static function (so WizardSupervisor can use it)
 ///	throws exception if command fails to start a server
@@ -16810,7 +16845,9 @@ xoap::MessageReference GatewaySupervisor::supervisorCookieCheck(
 		// Mirror the auto-take logic from xmlRequestOnGateway: if request requires the
 		// lock and no user currently holds it, auto-take on behalf of the remote
 		// supervisor.
-		if(requireLock && userWithLock == "" && uid != WebUsers::NOT_FOUND_IN_DATABASE)
+		//	(a read-only user account can never hold the lock)
+		if(requireLock && userWithLock == "" && uid != WebUsers::NOT_FOUND_IN_DATABASE &&
+		   !theWebUsers_.isReadOnlyUserId(uid))
 		{
 			std::string username = theWebUsers_.getUsersUsername(uid);
 			__COUT__ << "Auto-taking lock for user '" << username
