@@ -109,6 +109,24 @@ ots_mpd_install_output_filter() {
 		   sed s/\ to\ \".*\"//g | \
 		   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
 }
+# Drop the compiler notes for '#pragma message: This header is deprecated' (e.g. the old TRACE trace.h and tracemf.h
+#	headers), together with their "In file included from" chain and the source and ^~~~ lines under them.
+#	The include chain lines are held until the next line shows whether they belong to such a note; any other message
+#	(errors, warnings) is printed unchanged with its include chain.
+ots_mpd_drop_deprecated_header_notes() {
+	awk '
+		/^In file included from / || (heldIncludeLines != "" && /^ +from /) { heldIncludeLines = heldIncludeLines $0 "\n"; next }
+		/#pragma message: This header is deprecated/ { heldIncludeLines = ""; skippingNoteSource = 1; next }
+		skippingNoteSource && /^ *[0-9]* *[|]/ { next }
+		{
+			skippingNoteSource = 0
+			if (heldIncludeLines != "") { printf "%s", heldIncludeLines; heldIncludeLines = "" }
+			print
+			fflush()
+		}
+		END { if (heldIncludeLines != "") printf "%s", heldIncludeLines }
+	'
+}
 # Output of 'spack mpd build' for mb, ml, mz: shorter paths, compiler errors marked, and the
 #	"source .../trace_functions.sh" lines (printed by the trace spack recipe), the 'cmake --build' command line and blank
 #	lines dropped (before the error markers, which add blank lines of their own); each line is shown once, as it
@@ -117,6 +135,7 @@ ots_mpd_build_output_filter() {
 	grep --line-buffered -v "^source .*/trace_functions\.sh$" | \
 		   grep --line-buffered -v "cmake --build " | \
 		   grep --line-buffered -v "^[[:space:]]*$" | \
+		   ots_mpd_drop_deprecated_header_notes | \
 		   sed -u s/$escaped_srcs//g | \
 		   sed -u s/__spack_path_placeholder__//g | \
 		   sed -u s/\\\[padded-to-255-chars\\\]//g | \
