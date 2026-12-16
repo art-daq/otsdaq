@@ -5,7 +5,24 @@
 # project is created (generator=ninja). Older Spack (0.28 area) still needs '-G Ninja'. The version is the first word of
 # 'spack --version', e.g. "1.1.0 (<commit>)" versus "1.0.0.dev0 (<commit>)".
 ots_spack_is_1_1() {
-	[[ "$(spack --version 2>/dev/null)" == 1.1.* ]]
+	if ots_incremental_method_is_lean; then
+		# every 'spack' command takes seconds to start, so look the version up once per terminal
+		[ -n "$otsSpackVersionText" ] || otsSpackVersionText="$(spack --version 2>/dev/null)"
+		[[ "$otsSpackVersionText" == 1.1.* ]]
+	else
+		[[ "$(spack --version 2>/dev/null)" == 1.1.* ]]
+	fi
+}
+# OTS_INCREMENTAL_METHOD chooses how mb / ml do their work, to compare time and behavior (temporary switch):
+#	spack-mpd       (default) 'spack mpd install --incremental', all the usual spack commands around it
+#	spack-mpd-lean  the same install, but the spack version is looked up once per terminal and the project is selected
+#	                once per build (fewer spack start-ups)
+#	direct-cmake    the install step runs 'cmake --install' for each package directly, with no spack command
+ots_incremental_method() {
+	echo "${OTS_INCREMENTAL_METHOD:-spack-mpd}"
+}
+ots_incremental_method_is_lean() {
+	[ "$(ots_incremental_method)" == "spack-mpd-lean" ] || [ "$(ots_incremental_method)" == "direct-cmake" ]
 }
 ots_mpd_generator_option() {
 	if ots_spack_is_1_1; then echo ""; else echo "-G Ninja"; fi
@@ -22,6 +39,15 @@ ots_mpd_select_project() {
 #	and the install step must not be run in its place)
 ots_mpd_build_failed() {
 	echo "$build_output" | grep -q -e "ninja: build stopped: subcommand failed." -e "==> Error"
+}
+
+# the build compiled nothing if ninja found everything up to date; then the install step (about two minutes, the same
+#	work every time) is skipped, unless the last 'spack mpd install' did not finish (its marker file is still there)
+ots_mpd_install_pending_marker() {
+	echo "$Base/build/.ots_mpd_install_pending"
+}
+ots_mpd_build_did_nothing() {
+	echo "$build_output" | grep -q "ninja: no work to do." && [ ! -e "$(ots_mpd_install_pending_marker)" ]
 }
 
 # setup compile aliases (for more spack debug info, use spack -d install -j$CETPKG_J 2>&1)
@@ -58,56 +84,137 @@ rel_lock() {
 Base=$SCRIPT_DIR
 escaped_srcs=$(printf '%s\n' "$OTS_SOURCE/" | sed 's/[\/&]/\\&/g')
 
-# With spack-mpd, each package in srcs/ has its own Spack install prefix (<package>_INSTALL_PREFIX in
-#	srcs/CMakePresets.json). The install target of the top-level build directory does not use them: it installs all
-#	packages into one prefix (the CMAKE_INSTALL_PREFIX of the last package in srcs/CMakeLists.txt). Libraries are found in
-#	both places (through the Spack views and the RPATH of the libraries), so after a build both must have the same
-#	libraries; otherwise a new library is loaded with old versions of the libraries it depends on (e.g. xdaq.exe stops
-#	with "symbol lookup error ... undefined symbol"). So also install each package into its own prefix, with the same
-#	command as 'spack mpd install' (only files that changed are copied). Call after the top-level install.
-ots_mpd_install_package_prefixes() {
-	# mz_uc runs 'spack mpd install' right after its mz, which installs into the same package prefixes
-	[ "$ots_package_prefix_install_by_mpd" == 1 ] && return 0
-	local presets="$OTS_SOURCE/CMakePresets.json"
-	[ -f "$presets" ] || return 0 # not a spack-mpd area with package prefixes
-	command -v python3 > /dev/null || { echo "python3 not found: skipping the install into the package prefixes."; return 0; }
-
-	echo "install into the package prefixes of $presets"
-	local pkg prefix
-	python3 -c '
-import json, os, sys
-variables = json.load(open(sys.argv[1]))["configurePresets"][0]["cacheVariables"]
-for name, value in variables.items():
-    if not name.endswith("_INSTALL_PREFIX") or not value:
-        continue
-    pkg = name[: -len("_INSTALL_PREFIX")]
-    if os.path.exists(os.path.join(sys.argv[2], pkg, "cmake_install.cmake")):
-        print(pkg + "\t" + value)
-' "$presets" "$Base/build" | while IFS=$'\t' read -r pkg prefix; do
-		# a prefix Spack has not installed yet (e.g. new hashes after 'spack mpd refresh' in mz_uc) is not loaded from, and
-		#	'spack mpd install' would remove a directory it does not know about, so do not create it here
-		if [ ! -d "$prefix" ]; then
-			echo "  skipping $pkg: Spack has not installed its prefix yet"
-			continue
+# 'spack mpd install --incremental' only exists in newer spack-mpd; look once per terminal
+ots_mpd_install_has_incremental() {
+	if [ -z "$otsMpdInstallHasIncremental" ]; then
+		if spack mpd install --help 2>/dev/null | grep -q -e "--incremental"; then
+			otsMpdInstallHasIncremental=1
+		else
+			otsMpdInstallHasIncremental=0
 		fi
-		cmake --install "$Base/build/$pkg" --prefix "$prefix" | sed s/$escaped_srcs//g | \
-			   grep -v "Up-to-date:" | \
-			   grep -v "Install configuration:" | \
-			   grep -v "\/\.\/README\.md" | \
-			   grep -v "\/\.\/LICENSE" | \
-			   grep -v "Set\ non-toolchain\ portion\ of" | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/\ to\ \".*\"//g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
-		# the install status is lost in the filters above; a failed install leaves this prefix with old libraries
-		if [ ${PIPESTATUS[0]} -ne 0 ]; then
-			echo -e "\033[0;31mERROR: install of $pkg into its package prefix failed; its libraries there are old" \
-				"(run mz_uc, or 'cmake --install $Base/build/$pkg --prefix $prefix', to see the error).\033[0m"
-		fi
-	done
+	fi
+	[ "$otsMpdInstallHasIncremental" == 1 ]
 }
-#  alias  mb='date; start_time=$(date +%s); spack find | grep gcc; spack mpd build -G Ninja -j$CETPKG_J 2>&1 | sed s/$escaped_srcs//g | sed s/__spack_path_placeholder__//g | sed s/\\\[padded-to-255-chars\\\]//g | sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g; pushd $Base/build; ninja install | sed s/$escaped_srcs//g; popd; end_time=$(date +%s); date; delta_time=$((end_time - start_time)); fractional_minutes=$(echo "scale=1; $delta_time / 60" | bc); echo "Full time: $delta_time seconds or $fractional_minutes minutes"'
+ots_mpd_install_output_filter() {
+	sed s/$escaped_srcs//g | \
+		   grep -v "Up-to-date:" | \
+		   grep -v "\/\.\/README\.md" | \
+		   grep -v "\/\.\/LICENSE" | \
+		   grep -v "Set\ non-toolchain\ portion\ of" | \
+		   grep -v "cmake --install " | \
+		   grep -v "^[[:space:]]*$" | \
+		   grep -v "^source .*/trace_functions\.sh$" | \
+		   sed s/__spack_path_placeholder__//g | \
+		   sed s/\\\[padded-to-255-chars\\\]//g | \
+		   sed s/\ to\ \".*\"//g | \
+		   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
+}
+# Output of 'spack mpd build' for mb, ml, mz: shorter paths, compiler errors marked, and the
+#	"source .../trace_functions.sh" lines (printed by the trace spack recipe), the 'cmake --build' command line and blank
+#	lines dropped (before the error markers, which add blank lines of their own); each line is shown once, as it
+#	arrives, and also saved to the file given as first parameter for the checks after the build
+ots_mpd_build_output_filter() {
+	grep --line-buffered -v "^source .*/trace_functions\.sh$" | \
+		   grep --line-buffered -v "cmake --build " | \
+		   grep --line-buffered -v "^[[:space:]]*$" | \
+		   sed -u s/$escaped_srcs//g | \
+		   sed -u s/__spack_path_placeholder__//g | \
+		   sed -u s/\\\[padded-to-255-chars\\\]//g | \
+		   sed -u s/required\ from\ here/\\n\\nrequired\ from\ here\ \<=============\\n\\n/g | \
+		   sed -u s/note\:\ in\ expansion\ of\ /note\:\ in\ expansion\ of\ \<=============\\n/g | \
+		   sed -u s/undefined\ reference/\\n\\nundefined\ reference\ \<=============\ /g | \
+		   sed -u s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g | \
+		   tee "$1"
+}
+# Comparison method 'direct-cmake': run the install step of each package into its own Spack install prefix with the
+#	cmake the build was configured with, and no spack command. It does not fall back to a full install and does not
+#	make view links for brand-new files, as 'spack mpd install --incremental' does.
+ots_mpd_install_direct() {
+	local configuredCmake="$(grep "^CMAKE_COMMAND:" "$Base/build/CMakeCache.txt" 2>/dev/null | cut -d= -f2-)"
+	[ -x "$configuredCmake" ] || configuredCmake="cmake"
+	local presetLine packageName installPrefix
+	while IFS= read -r presetLine; do
+		packageName="$(echo "$presetLine" | sed 's/^ *"\(.*\)_INSTALL_PREFIX": *".*$/\1/')"
+		installPrefix="$(echo "$presetLine" | sed 's/^.*_INSTALL_PREFIX": *"\(.*\)",\{0,1\} *$/\1/')"
+		if [ ! -f "$Base/build/$packageName/cmake_install.cmake" ] || [ ! -d "$installPrefix" ]; then
+			echo "Package $packageName has no build or no install folder ($installPrefix); run 'mi' for a full install."
+			return 1
+		fi
+		echo "Installing $packageName"
+		"$configuredCmake" --install "$Base/build/$packageName" --prefix "$installPrefix" || return $?
+	done < <(grep '_INSTALL_PREFIX": *"' "$OTS_SOURCE/CMakePresets.json")
+	return 0
+}
+
+# Install the built packages with 'spack mpd install': each package in srcs/ goes into its own Spack install prefix
+#	(<package>_INSTALL_PREFIX in srcs/CMakePresets.json) and is registered with Spack, so the environment view links to
+#	it. The install target of the top-level build directory is not used: it installs all packages into one prefix (that
+#	of the last package in srcs/CMakeLists.txt), which leaves stray copies of other packages' libraries there, and the
+#	view can then link a library to such an old stray copy instead of its own package prefix.
+#
+# First parameter "incremental" (mb, ml): 'spack mpd install --incremental' only copies the built files into the package
+#	prefixes and skips registering the packages with Spack, which is needed only after a clean build or new package
+#	hashes (spack-mpd does the full install by itself if a package prefix is not prepared yet). Without it: full install.
+# Second parameter "projectAlreadySelected": the caller selected the project just before the build.
+ots_mpd_install() {
+	local installMode="${1:-full}"
+	local projectAlreadySelected="$2"
+	local installStatus
+	if [ "$installMode" == "incremental" ] && [ -e "$(ots_mpd_install_pending_marker)" ]; then
+		echo "The last install did not finish; doing a full install."
+		installMode="full"
+	fi
+	if [ "$installMode" == "incremental" ] && [ "$(ots_incremental_method)" != "direct-cmake" ] && \
+		   ! ots_mpd_install_has_incremental; then
+		echo "This spack-mpd has no 'spack mpd install --incremental'; doing a full install."
+		installMode="full"
+	fi
+	touch "$(ots_mpd_install_pending_marker)"
+	if [ "$installMode" == "incremental" ] && [ "$(ots_incremental_method)" == "direct-cmake" ]; then
+		otsMpdInstallDescription="cmake --install for each package (direct-cmake)"
+		echo "$otsMpdInstallDescription for $Base"
+		ots_mpd_install_direct 2>&1 | ots_mpd_install_output_filter
+		installStatus=${PIPESTATUS[0]}
+	else
+		local installOption=""
+		otsMpdInstallDescription="spack mpd install"
+		if [ "$installMode" == "incremental" ]; then
+			installOption="--incremental"
+			otsMpdInstallDescription="spack mpd install --incremental ($(ots_incremental_method))"
+		fi
+		echo "$otsMpdInstallDescription for $Base"
+		if [ "$projectAlreadySelected" != "projectAlreadySelected" ] || ! ots_incremental_method_is_lean; then
+			ots_mpd_select_project
+		fi
+		( cd "$Base" && stdbuf -oL spack mpd install $installOption 2>&1 ) | ots_mpd_install_output_filter
+		# the install status is lost in the filters; a failed install leaves the package prefixes with old libraries
+		installStatus=${PIPESTATUS[0]}
+	fi
+	if [ $installStatus -ne 0 ]; then
+		echo -e "\033[0;31mERROR: '$otsMpdInstallDescription' failed (status $installStatus); the installed libraries are old" \
+			"(run 'spack mpd install' in $Base to see the error).\033[0m"
+	else
+		rm -f "$(ots_mpd_install_pending_marker)"
+	fi
+	return $installStatus
+}
+# full install by hand
+unalias mi 2>/dev/null
+mi() {
+	date;
+	get_lock && {
+	ots_mpd_install
+	date;
+	rel_lock;
+	} || { echo status=$?;
+	echo -e "$(date +%d%h%y.%T) setup_ots.sh:${LINENO} | \t ERROR! Another user appears to be compiling. Only one user is allowed to compile at a time in each source area.."; }
+} #end mi
+
+# seconds spent in each stage of mb / ml, to compare the methods of OTS_INCREMENTAL_METHOD
+ots_mpd_print_stage_times() {
+	echo "Stage times: select project $((buildStartTime - start_time)) s, build $((installStartTime - buildStartTime)) s," \
+		"install $((end_time - installStartTime)) s ($otsMpdInstallDescription)"
+}
 unalias mb 2>/dev/null
 mb() {
 	date;
@@ -122,40 +229,23 @@ mb() {
 
 	# Run spack mpd build with tee to process output via sed, display, and save to a temp file
 	ots_mpd_select_project
-	stdbuf -oL spack mpd build $(ots_mpd_generator_option) -j$CETPKG_J 2>&1 | \
-		tee >(sed s/$escaped_srcs//g | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/required\ from\ here/\\n\\nrequired\ from\ here\ \<=============\\n\\n/g | \
-			   sed s/note\:\ in\ expansion\ of\ /note\:\ in\ expansion\ of\ \<=============\\n/g | \
-			   sed s/undefined\ reference/\\n\\nundefined\ reference\ \<=============\ /g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g | \
-			   tee "$temp_file")
+	buildStartTime=$(date +%s);
+	PYTHONUNBUFFERED=1 stdbuf -oL spack mpd build $(ots_mpd_generator_option) -j$CETPKG_J 2>&1 | ots_mpd_build_output_filter "$temp_file"
 
 	# Read temp file into variable for further checks
 	build_output=$(cat "$temp_file")
 	rm "$temp_file"  # Clean up the temporary file
 
+	installStartTime=$(date +%s);
+	otsMpdInstallDescription="skipped"
 	# Check if the build failed based on specific error message
 	if ots_mpd_build_failed; then
-		echo "Build failed! Skipping ninja install."
+		echo "Build failed! Skipping spack mpd install."
+	elif ots_mpd_build_did_nothing; then
+		echo "Nothing was compiled. Skipping spack mpd install."
 	else
 		# Only run install if build succeeded
-		echo "install at $Base/build"
-		pushd $Base/build;
-		# install with the ninja that CMake configured the build with: another ninja on the PATH (e.g. /usr/bin/ninja 1.10)
-		#	does not accept the build log of the Spack ninja (1.13) and recompiles everything
-		cmake --build . --target install | sed s/$escaped_srcs//g | \
-			   grep -v "Up-to-date:" | \
-			   grep -v "\/\.\/README\.md" | \
-			   grep -v "\/\.\/LICENSE" | \
-			   grep -v "Set\ non-toolchain\ portion\ of" | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/\ to\ \".*\"//g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
-		popd;
-		ots_mpd_install_package_prefixes
+		ots_mpd_install incremental projectAlreadySelected
 
 		#only run warn check if build succeeded
 		if [ $CHECK_GIT_REPO_STATUS == 1 ]; then
@@ -171,6 +261,7 @@ mb() {
 	delta_time=$((end_time - start_time));
 	fractional_minutes=$(echo "scale=1; $delta_time / 60" | bc);
 	echo "Full time: $delta_time seconds or $fractional_minutes minutes";
+	ots_mpd_print_stage_times
 	rel_lock;
 	trap - RETURN
 	trap - SIGINT
@@ -178,7 +269,6 @@ mb() {
 	echo -e "$(date +%d%h%y.%T) setup_ots.sh:${LINENO} | \t ERROR! Another user appears to be compiling. Only one user is allowed to compile at a time in each source area.."; }
 } #end mb
 
-#  alias  ml='date; start_time=$(date +%s); spack find | grep gcc; spack mpd build -G Ninja -j$CETPKG_J 2>&1 | sed s/$escaped_srcs//g | sed s/__spack_path_placeholder__//g | sed s/\\\[padded-to-255-chars\\\]//g | sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g | tee m.txt; pushd $Base/build; ninja install | sed s/$escaped_srcs//g; popd; end_time=$(date +%s); date; delta_time=$((end_time - start_time)); fractional_minutes=$(echo "scale=1; $delta_time / 60" | bc); echo "Full time: $delta_time seconds or $fractional_minutes minutes"; less m.txt'
 unalias ml 2>/dev/null
 ml() {
 	date;
@@ -193,37 +283,23 @@ ml() {
 
 	# Run spack mpd build with tee to process output via sed, display, and save to a temp file
 	ots_mpd_select_project
-	stdbuf -oL spack mpd build $(ots_mpd_generator_option) -j$CETPKG_J 2>&1 | \
-		tee >(sed s/$escaped_srcs//g | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/required\ from\ here/\\n\\nrequired\ from\ here\ \<=============\\n\\n/g | \
-			   sed s/undefined\ reference/\\n\\nundefined\ reference\ \<=============\ /g | \
-			   sed s/note\:\ in\ expansion\ of\ /note\:\ in\ expansion\ of\ \<=============\\n/g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g | \
-			   tee "$temp_file")
+	buildStartTime=$(date +%s);
+	PYTHONUNBUFFERED=1 stdbuf -oL spack mpd build $(ots_mpd_generator_option) -j$CETPKG_J 2>&1 | ots_mpd_build_output_filter "$temp_file"
 
 	# Read temp file into variable for further checks
 	build_output=$(cat "$temp_file")
 	# rm "$temp_file"  # Clean up the temporary file
 
+	installStartTime=$(date +%s);
+	otsMpdInstallDescription="skipped"
 	# Check if the build failed based on specific error message
 	if ots_mpd_build_failed; then
-		echo "Build failed! Skipping ninja install."
+		echo "Build failed! Skipping spack mpd install."
+	elif ots_mpd_build_did_nothing; then
+		echo "Nothing was compiled. Skipping spack mpd install."
 	else
 		# Only run install if build succeeded
-		pushd $Base/build;
-		cmake --build . --target install | sed s/$escaped_srcs//g | \
-			   grep -v "Up-to-date:" | \
-			   grep -v "\/\.\/README\.md" | \
-			   grep -v "\/\.\/LICENSE" | \
-			   grep -v "Set\ non-toolchain\ portion\ of" | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/\ to\ \".*\"//g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
-		popd;
-		ots_mpd_install_package_prefixes
+		ots_mpd_install incremental projectAlreadySelected
 	fi
 
 	end_time=$(date +%s);
@@ -231,6 +307,7 @@ ml() {
 	delta_time=$((end_time - start_time));
 	fractional_minutes=$(echo "scale=1; $delta_time / 60" | bc);
 	echo "Full time: $delta_time seconds or $fractional_minutes minutes"
+	ots_mpd_print_stage_times
 	less $temp_file
 	rm "$temp_file"  # Clean up the temporary file
 	rel_lock;
@@ -240,7 +317,6 @@ ml() {
 	echo -e "$(date +%d%h%y.%T) setup_ots.sh:${LINENO} | \t ERROR! Another user appears to be compiling. Only one user is allowed to compile at a time in each source area.."; }
 } #end ml
 
-# alias  mz='date; start_time=$(date +%s); spack find | grep gcc; spack mpd build -G Ninja --clean -j$CETPKG_J 2>&1 | sed s/$escaped_srcs//g | sed s/__spack_path_placeholder__//g; pushd $Base/build; ninja install | sed s/$escaped_srcs//g; popd; end_time=$(date +%s); date; delta_time=$((end_time - start_time)); fractional_minutes=$(echo "scale=1; $delta_time / 60" | bc); echo "Full time: $delta_time seconds or $fractional_minutes minutes"'
 unalias mz 2>/dev/null
 mz() {
 	date;
@@ -256,15 +332,9 @@ mz() {
 
 	# Run spack mpd build with tee to process output via sed, display, and save to a temp file
 	ots_mpd_select_project
-	stdbuf -oL spack mpd build $(ots_mpd_generator_option) --clean -j$CETPKG_J 2>&1 | \
-		tee >(sed s/$escaped_srcs//g | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/required\ from\ here/\\n\\nrequired\ from\ here\ \<=============\\n\\n/g | \
-			   sed s/undefined\ reference/\\n\\nundefined\ reference\ \<=============\ /g | \
-			   sed s/note\:\ in\ expansion\ of\ /note\:\ in\ expansion\ of\ \<=============\\n/g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g | \
-			   tee "$temp_file")
+	# clear the project build area first, as the otsdaq-demo quick-start mz does
+	( cd "$Base" && spack mpd z )
+	PYTHONUNBUFFERED=1 stdbuf -oL spack mpd build $(ots_mpd_generator_option) --clean -j$CETPKG_J 2>&1 | ots_mpd_build_output_filter "$temp_file"
 
 	# Read temp file into variable for further checks
 	build_output=$(cat "$temp_file")
@@ -272,21 +342,10 @@ mz() {
 
 	# Check if the build failed based on specific error message
 	if ots_mpd_build_failed; then
-		echo "Build failed! Skipping ninja install."
+		echo "Build failed! Skipping spack mpd install."
 	else
 		# Only run install if build succeeded
-		pushd $Base/build;
-		cmake --build . --target install | sed s/$escaped_srcs//g | \
-			   grep -v "Up-to-date:" | \
-			   grep -v "\/\.\/README\.md" | \
-			   grep -v "\/\.\/LICENSE" | \
-			   grep -v "Set\ non-toolchain\ portion\ of" | \
-			   sed s/__spack_path_placeholder__//g | \
-			   sed s/\\\[padded-to-255-chars\\\]//g | \
-			   sed s/\ to\ \".*\"//g | \
-			   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
-		popd;
-		ots_mpd_install_package_prefixes
+		ots_mpd_install
 	fi
 
 	end_time=$(date +%s);
@@ -323,27 +382,16 @@ mz_uc() {
 		return 1
 	fi
 
-	# Spack 1.1: 'spack mpd install' below installs into the package prefixes, so mz does not copy there first
-	local ots_package_prefix_install_by_mpd=0
-	if ots_spack_is_1_1; then ots_package_prefix_install_by_mpd=1; fi
-
 	spack mpd refresh --force && \
 	spack env activate tdaq-develop && \
 	mz
+	# the refresh can give the packages new hashes (e.g. after adding a package to srcs/); mz installs with
+	#	'spack mpd install', which registers the new installs with Spack so the environment view links to them
 	local mzUcStatus=$?
-
-	# Spack 1.1: the refresh can give the packages new hashes (e.g. after adding a package to srcs/), and 'ninja install'
-	#	does not register the new installs with Spack, so the environment view would lose them (e.g. ots and WebGUI);
-	#	'spack mpd install' registers them (as the quick-start install does after its build)
-	if [ $mzUcStatus -eq 0 ] && ots_spack_is_1_1 && ! ots_mpd_build_failed; then
-		spack mpd install
-		mzUcStatus=$?
-	fi
 	cd "$startDirectory"
 	return $mzUcStatus
 } #end mz_uc
 export -f mz_uc
-# alias mz_uc='(echo "must be in new terminal!" || spack env deactivate) || (spack mpd select tdaq-develop && spack mpd refresh && spack env activate tdaq-develop && mz)'
 
 alias ots_diff="git --no-pager diff --ignore-all-space --color=always | less -R" #to see git changes without consuming console scroll space
 alias ots_warn='UpdateOTS.sh --warn 1>/dev/null' #to see local git changes on demand
@@ -354,6 +402,7 @@ echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t      setup_ot
 echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t     ---------------"
 echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t            mb                             ### for incremental build"
 echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t            mz                             ### for clean build"
+echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t            mi                             ### for full install (register packages with Spack) without building"
 echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t            ml                             ### for incremental build into less for searchable errors, in order from the top"
 echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t            mz_package                     ### for clean build after modifying spack packages"
 echo -e "$(date +%d%h%y.%T) ots_compile_aliases.sh:${LINENO} |  \t            mz_uc                          ### for clean build after updating adding/removing repos in srcs/ area"
