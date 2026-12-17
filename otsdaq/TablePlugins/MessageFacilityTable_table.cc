@@ -140,8 +140,22 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		if(!child.second.getNode(COL_WEB_PORT1).isDefaultValue())
 			child.second.getNode(COL_WEB_PORT1).getValue(destFwdPort);
 
-		child.second.getNode(COL_EPICS_SEND).getValue(sendToEpics);
-		if(!child.second.getNode(COL_EPICS_THRESHOLD).isDefaultValue())
+		// The EPICS columns are optional: for backwards compatibility with older table definitions,
+		//	and for deployments not using EPICS, a missing column just means do not send to EPICS.
+		bool epicsColumnsExist = true;
+		try
+		{
+			child.second.getNode(COL_EPICS_SEND).getValue(sendToEpics);
+		}
+		catch(const std::runtime_error& epicsColumnError)
+		{
+			epicsColumnsExist = false;
+			sendToEpics       = false;
+			__COUT__ << "The Message Facility table has no column '" << COL_EPICS_SEND
+			         << "', so messages will not be sent to EPICS." << __E__;
+		}
+		if(epicsColumnsExist &&
+		   !child.second.getNode(COL_EPICS_THRESHOLD).isDefaultValue())
 		{
 			// the choices of the table, as MessageFacility thresholds
 			const std::string choice =
@@ -159,9 +173,10 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 				__SS_THROW__;
 			}
 		}
-		if(!child.second.getNode(COL_EPICS_PV).isDefaultValue())
+		if(epicsColumnsExist && !child.second.getNode(COL_EPICS_PV).isDefaultValue())
 			child.second.getNode(COL_EPICS_PV).getValue(epicsPV);
-		if(!child.second.getNode(COL_EPICS_INTERVAL).isDefaultValue())
+		if(epicsColumnsExist &&
+		   !child.second.getNode(COL_EPICS_INTERVAL).isDefaultValue())
 			child.second.getNode(COL_EPICS_INTERVAL).getValue(epicsInterval);
 
 		if(useQT)
