@@ -157,7 +157,7 @@ FESupervisor::FESupervisor(xdaq::ApplicationStub* stub)
 				__SUP_COUT__ << "Configuring state machine i " << i << __E__;
 
 				// if one state machine is doing a sub-iteration, then target that one
-				if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+				if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 				   i != subIterationWorkStateMachineIndex_)
 					continue;  // skip those not in the sub-iteration
 
@@ -176,7 +176,7 @@ FESupervisor::FESupervisor(xdaq::ApplicationStub* stub)
 			postStateMachineExecutionLoop();
 
 			//ony indicate alive after configure
-			CorePropertySupervisorBase::indicateOtsAlive(0);
+			CorePropertySupervisorBase::indicateOtsAlive(nullptr);
 		}
 		catch(const std::runtime_error& e)
 		{
@@ -735,7 +735,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 				tmpHex[0] = addressStr[addressStr.size() - 1 - i - 1];
 				tmpHex[1] = addressStr[addressStr.size() - 1 - i];
 				sscanf(tmpHex, "%hhX", (unsigned char*)&address[i / 2]);
-				printf("%2.2X", (unsigned char)address[i / 2]);
+				printf("%2.2X", static_cast<unsigned char>(address[i / 2]));
 			}
 			// finish and fill with 0s
 			for(; i / 2 <
@@ -743,7 +743,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 			    i += 2)
 			{
 				address[i / 2] = 0;
-				printf("%2.2X", (unsigned char)address[i / 2]);
+				printf("%2.2X", static_cast<unsigned char>(address[i / 2]));
 			}
 
 			std::cout << __E__;
@@ -767,7 +767,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 				tmpHex[0] = dataStr[dataStr.size() - 1 - i - 1];
 				tmpHex[1] = dataStr[dataStr.size() - 1 - i];
 				sscanf(tmpHex, "%hhX", (unsigned char*)&data[i / 2]);
-				printf("%2.2X", (unsigned char)data[i / 2]);
+				printf("%2.2X", static_cast<unsigned char>(data[i / 2]));
 			}
 			// finish and fill with 0s
 			for(; i / 2 <
@@ -775,7 +775,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 			    i += 2)
 			{
 				data[i / 2] = 0;
-				printf("%2.2X", (unsigned char)data[i / 2]);
+				printf("%2.2X", static_cast<unsigned char>(data[i / 2]));
 			}
 
 			std::cout << __E__;
@@ -850,7 +850,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 				tmpHex[0] = addressStr[addressStr.size() - 1 - i - 1];
 				tmpHex[1] = addressStr[addressStr.size() - 1 - i];
 				sscanf(tmpHex, "%hhX", (unsigned char*)&address[i / 2]);
-				printf("%2.2X", (unsigned char)address[i / 2]);
+				printf("%2.2X", static_cast<unsigned char>(address[i / 2]));
 			}
 			// finish and fill with 0s
 			for(; i / 2 <
@@ -858,7 +858,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 			    i += 2)
 			{
 				address[i / 2] = 0;
-				printf("%2.2X", (unsigned char)address[i / 2]);
+				printf("%2.2X", static_cast<unsigned char>(address[i / 2]));
 			}
 
 			std::cout << __E__;
@@ -914,7 +914,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 			//	(i.e. a cast to unsigned long long should acquire expected value)
 			for(unsigned int i = 0; i < dataSz; ++i)
 			{
-				sprintf(&hexResult[i * 2], "%2.2X", (unsigned char)data[dataSz - 1 - i]);
+				sprintf(&hexResult[i * 2], "%2.2X", static_cast<unsigned char>(data[dataSz - 1 - i]));
 			}
 
 			__SUP_COUT__ << "hexResult[" << strlen(hexResult)
@@ -1085,7 +1085,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 					if(asyncMacroTaskIDCounter_ == 0)
 						task->taskID = ++asyncMacroTaskIDCounter_;
 					task->interfaceID = interfaceID;
-					task->startTime   = time(0);
+					task->startTime   = time(nullptr);
 					asyncMacroTasks_.push_back(task);
 				}
 
@@ -1125,7 +1125,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 						{
 							std::lock_guard<std::mutex> lock(asyncMacroMutex_);
 							task->outputArgs = outputArgs;
-							task->doneTime   = time(0);
+							task->doneTime   = time(nullptr);
 							task->done       = true;
 						}
 					}
@@ -1145,7 +1145,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 						    std::to_string(getApplicationDescriptor()->getLocalId()) +
 						    " the FE Macro named '" + interfaceID +
 						    "' failed. Here is the error:\n\n" + e.what();
-						task->doneTime = time(0);
+						task->doneTime = time(nullptr);
 						task->done     = true;
 					}
 					catch(...)
@@ -1164,7 +1164,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 						    std::to_string(getApplicationDescriptor()->getLocalId()) +
 						    " the FE Macro named '" + interfaceID +
 						    "' failed due to an unknown error.";
-						task->doneTime = time(0);
+						task->doneTime = time(nullptr);
 						task->done     = true;
 					}
 				}).detach();
@@ -1305,7 +1305,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 					if(asyncMacroTaskIDCounter_ == 0)
 						task->taskID = ++asyncMacroTaskIDCounter_;
 					task->interfaceID = interfaceID;
-					task->startTime   = time(0);
+					task->startTime   = time(nullptr);
 					asyncMacroTasks_.push_back(task);
 				}
 
@@ -1344,7 +1344,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 						{
 							std::lock_guard<std::mutex> lock(asyncMacroMutex_);
 							task->outputArgs = outputArgs;
-							task->doneTime   = time(0);
+							task->doneTime   = time(nullptr);
 							task->done       = true;
 						}
 					}
@@ -1365,7 +1365,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 						    " the MacroMaker Macro named '" + macroName +
 						    "' with target FE '" + interfaceID +
 						    "' failed. Here is the error:\n\n" + e.what();
-						task->doneTime = time(0);
+						task->doneTime = time(nullptr);
 						task->done     = true;
 					}
 					catch(...)
@@ -1385,7 +1385,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 						    " the MacroMaker Macro named '" + macroName +
 						    "' with target FE '" + interfaceID +
 						    "' failed due to an unknown error.";
-						task->doneTime = time(0);
+						task->doneTime = time(nullptr);
 						task->done     = true;
 					}
 				}).detach();
@@ -1495,7 +1495,7 @@ xoap::MessageReference FESupervisor::macroMakerSupervisorRequest(
 			std::lock_guard<std::mutex> lock(asyncMacroMutex_);
 
 			// Cleanup old completed tasks (>5 minutes after completion)
-			time_t now = time(0);
+			time_t now = time(nullptr);
 			for(size_t i = 0; i < asyncMacroTasks_.size();)
 			{
 				auto& t = asyncMacroTasks_[i];
@@ -1644,7 +1644,7 @@ xoap::MessageReference FESupervisor::workLoopStatusRequest(
 ///		FEVInterfacesManager in its vector of state machines
 FEVInterfacesManager* FESupervisor::extractFEInterfacesManager()
 {
-	theFEInterfacesManager_ = 0;
+	theFEInterfacesManager_ = nullptr;
 
 	for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 	{
@@ -1807,9 +1807,9 @@ void FESupervisor::transitionHalting(toolbox::Event::Reference event)
 	// Wait for any in-flight async macro tasks before tearing down FE interfaces
 	{
 		const int    timeoutSeconds = 30;
-		const time_t deadline       = time(0) + timeoutSeconds;
+		const time_t deadline       = time(nullptr) + timeoutSeconds;
 		bool         hasOutstanding = true;
-		while(hasOutstanding && time(0) < deadline)
+		while(hasOutstanding && time(nullptr) < deadline)
 		{
 			{
 				std::lock_guard<std::mutex> lock(asyncMacroMutex_);

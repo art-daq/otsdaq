@@ -202,7 +202,7 @@ void ConfigurationTree::getValueAsBitMap(ConfigurationTree::BitMap<T>& bitmap) c
 						// __SS_ONLY_THROW__;
 					}
 				}
-				else if(startInt == (unsigned int)-1)  // need to find start of number
+				else if(startInt == static_cast<unsigned int>(-1))  // need to find start of number
 				{
 					if(bitmapString[i] == ']')  // found end of row, instead of start of
 					                            // number, assume row ended

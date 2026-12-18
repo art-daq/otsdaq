@@ -42,8 +42,8 @@ void OtsDataSaverConsumer::writePacketHeader(const std::string& data)
 		             << " sequence id: " << seqId << " last: " << lastSeqId_ << __E__;
 		if(!(lastSeqId_ + 1 == seqId || (lastSeqId_ == 255 && seqId == 0)))
 		{
-			__CFG_COUT__ << "?????? NOOOO Missing Packets: " << (unsigned int)lastSeqId_
-			             << " v " << (unsigned int)seqId << __E__;
+			__CFG_COUT__ << "?????? NOOOO Missing Packets: " << static_cast<unsigned int>(lastSeqId_)
+			             << " v " << static_cast<unsigned int>(seqId) << __E__;
 		}
 		lastSeqId_ = seqId;
 	}

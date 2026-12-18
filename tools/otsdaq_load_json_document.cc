@@ -83,14 +83,14 @@ void LoadJSON_Document(int argc, char* argv[])
 
 int main(int argc, char* argv[])
 {
-	if(getenv("OTSDAQ_LOG_FHICL") == NULL)
+	if(getenv("OTSDAQ_LOG_FHICL") == nullptr)
 		setenv("OTSDAQ_LOG_FHICL",
 		       (std::string(__ENV__("USER_DATA")) +
 		        "/MessageFacilityConfigurations/MessageFacilityWithCout.fcl")
 		           .c_str(),
 		       1);
 
-	if(getenv("OTSDAQ_LOG_ROOT") == NULL)
+	if(getenv("OTSDAQ_LOG_ROOT") == nullptr)
 		setenv(
 		    "OTSDAQ_LOG_ROOT", (std::string(__ENV__("USER_DATA")) + "/Logs").c_str(), 1);
 

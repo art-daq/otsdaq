@@ -113,7 +113,7 @@ void Socket::initialize(unsigned int socketReceiveBufferSize)
 		__COUTT__ << "]\tBinding port: " << port.str() << std::endl;
 		socketAddress_.sin_port = htons(p);  // short, network byte order
 
-		if((status = getaddrinfo(NULL, port.str().c_str(), &hints, &res)) != 0)
+		if((status = getaddrinfo(nullptr, port.str().c_str(), &hints, &res)) != 0)
 		{
 			__COUTT__ << "]\tGetaddrinfo error status: " << status << std::endl;
 			continue;

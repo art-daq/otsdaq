@@ -144,7 +144,7 @@ int TransmitterSocket::send(Socket&                      toSocket,
 	          buffer.size() * sizeof(uint32_t),
 	          0,
 	          (struct sockaddr*)&(toSocket.getSocketAddress()),
-	          sizeof(sockaddr_in)) < (int)(buffer.size() * sizeof(uint32_t)))
+	          sizeof(sockaddr_in)) < static_cast<int>(buffer.size() * sizeof(uint32_t)))
 	{
 		__SS__ << "Error writing buffer for port " << ntohs(socketAddress_.sin_port)
 		       << ". Was this tx socket initialized with Socket::Initialize()?" << __E__;

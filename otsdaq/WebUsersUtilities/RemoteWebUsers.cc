@@ -133,7 +133,7 @@ bool RemoteWebUsers::xmlRequestToGateway(cgicc::Cgicc&              cgi,
 			std::lock_guard<std::mutex> cacheLock(cookieCheckCacheMutex_);
 			auto cacheIt = cookieCheckCache_.find(userInfo.cookieCode_);
 			if(cacheIt != cookieCheckCache_.end() &&
-			   (time(0) - cacheIt->second.cacheTime) < COOKIE_CHECK_CACHE_TTL)
+			   (time(nullptr) - cacheIt->second.cacheTime) < COOKIE_CHECK_CACHE_TTL)
 			{
 				if(!(userInfo.requireLock_ && cacheIt->second.userWithLock.empty()))
 				{
@@ -191,7 +191,7 @@ bool RemoteWebUsers::xmlRequestToGateway(cgicc::Cgicc&              cgi,
 		if(userInfo.cookieCode_.length() == WebUsers::COOKIE_CODE_LENGTH)
 		{
 			std::lock_guard<std::mutex> cacheLock(cookieCheckCacheMutex_);
-			cookieCheckCache_[originalCookieCode] = {time(0),
+			cookieCheckCache_[originalCookieCode] = {time(nullptr),
 			                                         userInfo.cookieCode_,
 			                                         parameters.getValue("Permissions"),
 			                                         userInfo.username_,
@@ -201,7 +201,7 @@ bool RemoteWebUsers::xmlRequestToGateway(cgicc::Cgicc&              cgi,
 			// Prune stale entries (bounded by active users, typically < 20)
 			if(cookieCheckCache_.size() > 10)
 			{
-				time_t now = time(0);
+				time_t now = time(nullptr);
 				for(auto it = cookieCheckCache_.begin(); it != cookieCheckCache_.end();)
 				{
 					if(now - it->second.cacheTime > 2 * COOKIE_CHECK_CACHE_TTL)
@@ -237,7 +237,7 @@ HANDLE_ACCESS_FAILURE:
 ///	if server responds with
 std::string RemoteWebUsers::getActiveUserList()
 {
-	if(time(0) - ActiveUserLastUpdateTime_ >
+	if(time(nullptr) - ActiveUserLastUpdateTime_ >
 	   ACTIVE_USERS_UPDATE_THRESHOLD)  // need to update
 	{
 		__COUTS__(2) << "Need to update active user list" << std::endl;
@@ -248,7 +248,7 @@ std::string RemoteWebUsers::getActiveUserList()
 		SOAPParameters retParameters("UserList");
 		SOAPUtilities::receive(retMsg, retParameters);
 
-		ActiveUserLastUpdateTime_ = time(0);
+		ActiveUserLastUpdateTime_ = time(nullptr);
 		return (ActiveUserList_ = retParameters.getValue("UserList"));
 	}
 	else
@@ -310,7 +310,7 @@ void RemoteWebUsers::getLastTableGroups(
 	for(size_t i = 0; i < groupNames.size(); ++i)
 	{
 		theGroups[groupActions[i]] = std::make_tuple(
-		    groupNames[i], strtol(groupKeys[i].c_str(), 0, 0), groupTimes[i]);
+		    groupNames[i], strtol(groupKeys[i].c_str(), nullptr, 0), groupTimes[i]);
 	}
 
 	__COUTT__ << "Done with getLastTableGroups()" << __E__;
@@ -350,7 +350,7 @@ std::pair<std::string /*group name*/, TableGroupKey> RemoteWebUsers::getLastTabl
 	// else we have an action match
 
 	theGroup.first   = retParameters.getValue("GroupName");
-	theGroup.second  = strtol(retParameters.getValue("GroupKey").c_str(), 0, 0);
+	theGroup.second  = strtol(retParameters.getValue("GroupKey").c_str(), nullptr, 0);
 	actionTimeString = retParameters.getValue("GroupActionTime");
 	return theGroup;
 }  // end getLastTableGroup()

@@ -20,10 +20,10 @@ time_t            ConfigurationTree::LAST_NODE_DUMP_TIME     = 0;
 
 //==============================================================================
 ConfigurationTree::ConfigurationTree()
-    : configMgr_(0)
-    , table_(0)
+    : configMgr_(nullptr)
+    , table_(nullptr)
     , groupId_("")
-    , linkParentTable_(0)
+    , linkParentTable_(nullptr)
     , linkColName_("")
     , linkColValue_("")
     , linkBackRow_(0)
@@ -33,7 +33,7 @@ ConfigurationTree::ConfigurationTree()
     , childLinkIndex_("")
     , row_(0)
     , col_(0)
-    , tableView_(0)
+    , tableView_(nullptr)
 {
 	//__COUT__ << __E__;
 	//__COUT__ << "EMPTY CONSTRUCTOR ConfigManager: " << configMgr_ << " configuration: "
@@ -46,7 +46,7 @@ ConfigurationTree::ConfigurationTree(const ConfigurationManager* const& configMg
     : ConfigurationTree(configMgr,
                         table,
                         "" /*groupId_*/,
-                        0 /*linkParentTable_*/,
+                        nullptr /*linkParentTable_*/,
                         "" /*linkColName_*/,
                         "" /*linkColValue_*/,
                         TableView::INVALID /*linkBackRow_*/,
@@ -89,7 +89,7 @@ ConfigurationTree::ConfigurationTree(const ConfigurationManager* const& configMg
     , childLinkIndex_(childLinkIndex)
     , row_(row)
     , col_(col)
-    , tableView_(0)
+    , tableView_(nullptr)
 {
 	if(!configMgr_)
 	{
@@ -379,7 +379,7 @@ void ConfigurationTree::getValueAsBitMap(
 						continue;
 					}
 				}
-				else if(startInt == (unsigned int)-1)  // need to find start of number
+				else if(startInt == static_cast<unsigned int>(-1))  // need to find start of number
 				{
 					if(bitmapString[i] == ']')  // found end of row, instead of start of
 					                            // number, assume row ended
@@ -1344,7 +1344,7 @@ ConfigurationTree ConfigurationTree::recursiveGetNode(
 			        configMgr_,
 			        table_,
 			        "",  // no new groupId string, not a link
-			        0 /*linkParentTable_*/,
+			        nullptr /*linkParentTable_*/,
 			        "",  // link node name, not a link
 			        "",  // link node value, not a link
 			        TableView::INVALID /*linkBackRow_*/,
@@ -1430,7 +1430,7 @@ ConfigurationTree ConfigurationTree::recursiveGetNode(
 					//do not recurse further
 					return ConfigurationTree(
 					    configMgr_,
-					    0,
+					    nullptr,
 					    "",
 					    table_,  // linkParentTable_
 					    nodeName,
@@ -1499,7 +1499,7 @@ ConfigurationTree ConfigurationTree::recursiveGetNode(
 					// do not recurse further
 					return ConfigurationTree(
 					    configMgr_,
-					    0,
+					    nullptr,
 					    tableView_->getDataView()[row_][linkPair.second],  // groupID
 					    table_,  // linkParentTable_
 					    nodeName,
@@ -1545,7 +1545,7 @@ ConfigurationTree ConfigurationTree::recursiveGetNode(
 				return ConfigurationTree(configMgr_,
 				                         table_,
 				                         "",
-				                         0 /*linkParentTable_*/,
+				                         nullptr /*linkParentTable_*/,
 				                         "",
 				                         "",
 				                         TableView::INVALID /*linkBackRow_*/,
@@ -1626,18 +1626,18 @@ std::string ConfigurationTree::nodeDump(bool forcePrintout) const
 {
 	//block cascading node dumps for a couple seconds
 	//	so that user can see the lowest level failure more easily
-	if(!forcePrintout && time(0) - ConfigurationTree::LAST_NODE_DUMP_TIME < 3)
+	if(!forcePrintout && time(nullptr) - ConfigurationTree::LAST_NODE_DUMP_TIME < 3)
 	{
 		__COUTS__(20) << "Blocking cascading node dumps... "
 		                 "ConfigurationTree::LAST_NODE_DUMP_TIME = "
 		              << ConfigurationTree::LAST_NODE_DUMP_TIME << __E__;
 		return "";
 	}
-	ConfigurationTree::LAST_NODE_DUMP_TIME = time(0);
+	ConfigurationTree::LAST_NODE_DUMP_TIME = time(nullptr);
 
 	__SS__ << __E__ << __E__;
 
-	ss << "Row=" << (int)row_ << ", Col=" << (int)col_ << ", TablePointer=" << table_
+	ss << "Row=" << static_cast<int>(row_) << ", Col=" << static_cast<int>(col_) << ", TablePointer=" << table_
 	   << __E__;
 
 	// stack trace can seg fault on demangle call!... ?
@@ -2019,7 +2019,7 @@ std::vector<ConfigurationTree::RecordField> ConfigurationTree::getCommonFields(
 
 	}  // end record loop
 
-	__COUT__ << "======================= check for count = " << (int)recordList.size()
+	__COUT__ << "======================= check for count = " << static_cast<int>(recordList.size())
 	         << __E__;
 
 	// loop through all field candidates
@@ -2030,7 +2030,7 @@ std::vector<ConfigurationTree::RecordField> ConfigurationTree::getCommonFields(
 		              << fieldCandidateList[i].columnName_ << " = " << fieldCount[i]
 		              << __E__;
 		if(recordList.size() != 0 && fieldCount[i] != -1 &&
-		   fieldCount[i] != (int)recordList.size())
+		   fieldCount[i] != static_cast<int>(recordList.size()))
 		{
 			__COUTS__(11) << "Erasing " << fieldCandidateList[i].relativePath_
 			              << fieldCandidateList[i].columnName_ << __E__;

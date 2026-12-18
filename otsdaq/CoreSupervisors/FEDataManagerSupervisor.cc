@@ -186,7 +186,7 @@ void FEDataManagerSupervisor::transitionResuming(toolbox::Event::Reference e)
 ///		DataManager in its vector of state machines
 DataManager* FEDataManagerSupervisor::extractDataManager()
 {
-	theDataManager_ = 0;
+	theDataManager_ = nullptr;
 
 	for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 	{

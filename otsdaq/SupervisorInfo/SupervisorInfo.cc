@@ -16,9 +16,9 @@ void SupervisorInfo::setStatus(const std::string& status,
 	/// Note: be careful accessing status_ in multithreaded code (need higher level lock, a la getSupervisorInfoMutex)
 	if(status != SupervisorInfo::APP_STATUS_UNKNOWN)
 	{
-		lastStatusTime_ = time(0);
+		lastStatusTime_ = time(nullptr);
 		if(status_ != status)
-			lastStatusChangeTime_ = time(0);
+			lastStatusChangeTime_ = time(nullptr);
 	}
 	status_   = status;
 	progress_ = progress;
@@ -42,9 +42,9 @@ void SupervisorInfo::setSubappStatus(const std::string& name,
 	   SupervisorInfo::
 	       APP_STATUS_UNKNOWN)  // if unknown, then do not consider it a status update
 	{
-		subapps_.at(name).lastStatusTime = time(0);
+		subapps_.at(name).lastStatusTime = time(nullptr);
 		if(subapps_.at(name).status != status)
-			subapps_.at(name).lastStatusChangeTime = time(0);
+			subapps_.at(name).lastStatusChangeTime = time(nullptr);
 	}
 	subapps_.at(name).status   = status;
 	subapps_.at(name).progress = progress;
@@ -141,7 +141,7 @@ void SupervisorInfo::emplaceAvailableSpace(
 	if(availableSpaceKB > 0)  //only insert valid values
 	{
 		__GEN_COUTVS__(40, availableSpaceKB);
-		time_t now = time(0);
+		time_t now = time(nullptr);
 		//newer values at front
 		availableSpaceDeque.emplace_front(now, availableSpaceKB);  // to position 0
 

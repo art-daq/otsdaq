@@ -54,7 +54,7 @@ bool TCPClientBase::connect(int retry, unsigned int sleepMilliSeconds)
 	serverSocketAddress.sin_addr.s_addr = inet_addr(fServerIP.c_str());
 
 	int totalTries = retry;
-	while(!fConnected && (unsigned int)retry-- > 0)
+	while(!fConnected && static_cast<unsigned int>(retry--) > 0)
 	{
 		__COUT__ << __PRETTY_FUNCTION__ << "Trying to connect with socket ID "
 		         << getSocketId() << std::endl;
@@ -66,12 +66,12 @@ bool TCPClientBase::connect(int retry, unsigned int sleepMilliSeconds)
 		         << std::endl;
 		if(status == -1)
 		{
-			if((unsigned int)retry > 0)
+			if(static_cast<unsigned int>(retry) > 0)
 			{
 				__COUT__ << __PRETTY_FUNCTION__ << "WARNING: Can't connect to "
 				         << serverName << ". The server might still be down...Sleeping "
 				         << sleepMilliSeconds << "ms and then retry "
-				         << (unsigned int)retry << " more times." << std::endl;
+				         << static_cast<unsigned int>(retry) << " more times." << std::endl;
 				std::this_thread::sleep_for(std::chrono::milliseconds(sleepMilliSeconds));
 				continue;
 			}
@@ -152,7 +152,7 @@ void TCPClientBase::resolveServer(std::string& serverIP)
 	else
 	{
 		struct hostent* resolvedHost = ::gethostbyname(serverIP.c_str());
-		if(resolvedHost == NULL)
+		if(resolvedHost == nullptr)
 		{
 			throw std::runtime_error(serverIP + " is unavailable and can't be resolved!");
 			abort();

@@ -762,7 +762,7 @@ try
 		size_t lo = -1, hi = -1;
 		for(auto& keyInOrder : sortedKeys)
 		{
-			if(lo == size_t(-1))  //establish start of potential span
+			if(lo == static_cast<size_t>(-1))  //establish start of potential span
 			{
 				hi = lo = keyInOrder.key();
 				continue;
@@ -783,7 +783,7 @@ try
 			hi = lo = keyInOrder.key();
 		}
 
-		if(lo != size_t(-1))  //check if last one to do!
+		if(lo != static_cast<size_t>(-1))  //check if last one to do!
 		{
 			if(lo == hi)  //single value
 				xmlOut.addNumberElementToData("HistoricalTableGroupKey", lo);
@@ -798,7 +798,7 @@ try
 		size_t lo = -1, hi = -1;
 		for(auto& keyInOrder : sortedKeys)
 		{
-			if(lo == size_t(-1))  //establish start of potential span
+			if(lo == static_cast<size_t>(-1))  //establish start of potential span
 			{
 				hi = lo = keyInOrder.version();
 				continue;
@@ -820,7 +820,7 @@ try
 			hi = lo = keyInOrder.version();
 		}
 
-		if(lo != size_t(-1))  //check if last one to do!
+		if(lo != static_cast<size_t>(-1))  //check if last one to do!
 		{
 			if(lo == hi)  //single value
 				xmlOut.addNumberElementToParent("TableExistingVersion", lo, configEl);
@@ -912,7 +912,7 @@ try
 			    << __E__;
 			//if no active tables, attempt to init active groups (it should prevent confusing warnings to users complaining about a partially loaded configuration)
 			std::string tmpAccumulateWarnings;
-			cfgMgr->init(0 /*accumulatedErrors*/,
+			cfgMgr->init(nullptr /*accumulatedErrors*/,
 			             false /*initForWriteAccess*/,
 			             &tmpAccumulateWarnings);
 			__COUTT__ << "Now Active tables: "
@@ -949,8 +949,8 @@ try
 		                       groupKey,
 		                       false /*doActivate*/,
 		                       &memberMap,
-		                       0 /*progressBar*/,
-		                       ignoreWarnings ? 0 : /*accumulateTreeErrors*/
+		                       nullptr /*progressBar*/,
+		                       ignoreWarnings ? nullptr : /*accumulateTreeErrors*/
 		                           &accumulateTreeErrors,
 		                       &groupComment,
 		                       &groupAuthor,
@@ -1543,7 +1543,7 @@ ConfigurationSupervisorBase::setGroupAliasesInActiveBackbone(
 			continue;
 		}
 
-		unsigned int aliasRow = (unsigned int)-1;
+		unsigned int aliasRow = static_cast<unsigned int>(-1);
 		try
 		{
 			aliasRow = groupAliasesView->findRow(aliasColumn, aliasEdit.alias);
@@ -1553,7 +1553,7 @@ ConfigurationSupervisorBase::setGroupAliasesInActiveBackbone(
 		}
 
 		bool thisAliasChanged = false;
-		if(aliasRow == (unsigned int)-1)
+		if(aliasRow == static_cast<unsigned int>(-1))
 		{
 			aliasRow = groupAliasesView->addRow();
 			groupAliasesView->setValue(aliasEdit.alias, aliasRow, aliasColumn);
@@ -1581,7 +1581,7 @@ ConfigurationSupervisorBase::setGroupAliasesInActiveBackbone(
 		if(thisAliasChanged)
 		{
 			groupAliasesView->setValue(author, aliasRow, authorColumn);
-			groupAliasesView->setValue(time(0), aliasRow, timeColumn);
+			groupAliasesView->setValue(time(nullptr), aliasRow, timeColumn);
 			anyAliasChanged = true;
 		}
 

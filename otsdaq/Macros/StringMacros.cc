@@ -279,7 +279,7 @@ std::string StringMacros::encodeURIComponent(const std::string& sourceStr)
 			retStr += c;
 		else
 		{
-			sprintf(encodeStr, "%%%2.2X", (uint8_t)c);
+			sprintf(encodeStr, "%%%2.2X", static_cast<uint8_t>(c));
 			retStr += encodeStr;
 		}
 	return retStr;
@@ -337,25 +337,25 @@ std::string StringMacros::escapeString(std::string inString,
 		if(inString[i] != ' ')
 		{
 			__COUTS__(TLVL_EscapeString)
-			    << i << ". " << inString[i] << ":" << (int)inString[i] << std::endl;
+			    << i << ". " << inString[i] << ":" << static_cast<int>(inString[i]) << std::endl;
 
 			// remove new lines and unprintable characters
 			if(inString[i] == '\r' || inString[i] == '\n' ||  // remove new line chars
 			   inString[i] == '\t' ||                         // remove tabs
 			   inString[i] < 32 ||  // remove un-printable characters (they mess up xml
 			                        // interpretation)
-			   (inString[i] > char(126) &&
-			    inString[i] < char(161)))  // this is aggravated by the bug in
+			   (inString[i] > static_cast<char>(126) &&
+			    inString[i] < static_cast<char>(161)))  // this is aggravated by the bug in
 			                               // MFextensions (though Eric says he fixed on
 			                               // 8/24/2016)  Note: greater than 255 should be
 			                               // impossible if by byte (but there are html
 			                               // chracters in 300s and 8000s)
 			{
 				//handle UTF-8 encoded characters
-				if(i + 2 < inString.size() && inString[i] == char(0xE2) &&
-				   inString[i + 1] == char(0x80) &&
+				if(i + 2 < inString.size() && inString[i] == static_cast<char>(0xE2) &&
+				   inString[i + 1] == static_cast<char>(0x80) &&
 				   inString[i + 2] ==
-				       char(0x93))  // longer dash endash is 3-bytes 0xE2 0x80 0x93
+				       static_cast<char>(0x93))  // longer dash endash is 3-bytes 0xE2 0x80 0x93
 				{
 					//encode "--" as &#8211;
 					inString.insert(i,
@@ -391,7 +391,7 @@ std::string StringMacros::escapeString(std::string inString,
 				{
 					if(allowWhiteSpace)
 					{
-						if(0)
+						if(false)
 						{
 							// tab = 8 spaces
 							sprintf(htmlTmp,
@@ -486,10 +486,10 @@ std::string StringMacros::escapeString(std::string inString,
 				}
 			}
 			else if(
-			    (unsigned char)inString[i] >=
+			    static_cast<unsigned char>(inString[i]) >=
 			    161)  // printable special characters (unsigned: char is unsigned on ARM)
 			{
-				sprintf(htmlTmp, "&#%3.3d", (unsigned char)inString[i]);
+				sprintf(htmlTmp, "&#%3.3d", static_cast<unsigned char>(inString[i]));
 				inString.insert(i, std::string(htmlTmp));  // insert html number sequence
 				inString.replace(i + 5, 1, 1, ';');  // replace special character with ;
 				i += 5;                              // skip to next char to check
@@ -505,7 +505,7 @@ std::string StringMacros::escapeString(std::string inString,
 				continue;  // dont do anything for first white space
 
 			// for second white space add 2, and 1 from then
-			if(0 && i - 2 == ws)
+			if(false && i - 2 == ws)
 			{
 				inString.insert(i, "&#160;");  // insert html space
 				i += 6;                        // skip to point at space again
@@ -526,7 +526,7 @@ std::string StringMacros::escapeString(std::string inString,
 		return inString;
 	// else trim trailing white space
 
-	if(ws == (unsigned int)-1)
+	if(ws == static_cast<unsigned int>(-1))
 		return "";                      // empty std::string since all white space
 	return inString.substr(0, ws + 1);  // trim right white space
 }  // end escapeString()
@@ -566,10 +566,10 @@ std::string StringMacros::escapeJSONStringEntities(const std::string& str)
 		default:
 			// any other control character is not allowed inside a JSON string, e.g. the
 			//	escape character of terminal color codes: write it as \u00XX
-			if((unsigned char)str[i] < 0x20)
+			if(static_cast<unsigned char>(str[i]) < 0x20)
 			{
 				char hex[8];
-				snprintf(hex, sizeof(hex), "\\u%04x", (unsigned char)str[i]);
+				snprintf(hex, sizeof(hex), "\\u%04x", static_cast<unsigned char>(str[i]));
 				retStr += hex;
 			}
 			else
@@ -1012,7 +1012,7 @@ bool StringMacros::getNumber(const std::string& s, bool& retValue)
 ///	of known fixed size: Thu Aug 23 14:55:02 2001 CST
 std::string StringMacros::getTimestampString(const std::string& linuxTimeInSeconds)
 {
-	time_t timestamp(strtol(linuxTimeInSeconds.c_str(), 0, 10));
+	time_t timestamp(strtol(linuxTimeInSeconds.c_str(), nullptr, 10));
 	return getTimestampString(timestamp);
 }  // end getTimestampString()
 
@@ -1196,7 +1196,7 @@ void StringMacros::getVectorFromString(const std::string&        inputString,
 		//__COUTV__(lastDelimiter);
 	}
 
-	if(1)  // i != j) //last element check (for case when no concluding ' ' or delimiter)
+	if(true)  // i != j) //last element check (for case when no concluding ' ' or delimiter)
 	{
 		//__COUT__ << "Last element found: " <<
 		//		inputString.substr(i,j-i) << std::endl;
@@ -1405,7 +1405,7 @@ std::string StringMacros::mapToString(const std::map<std::string, uint8_t>& mapT
 			first = false;
 		else
 			ss << primaryDelimeter;
-		ss << mapPair.first << secondaryDelimeter << (unsigned int)mapPair.second;
+		ss << mapPair.first << secondaryDelimeter << static_cast<unsigned int>(mapPair.second);
 	}
 	return ss.str();
 }  // end mapToString()
@@ -1423,7 +1423,7 @@ std::string StringMacros::setToString(const std::set<uint8_t>& setToReturn,
 			first = false;
 		else
 			ss << delimeter;
-		ss << (unsigned int)setValue;
+		ss << static_cast<unsigned int>(setValue);
 	}
 	return ss.str();
 }  // end setToString()
@@ -1443,7 +1443,7 @@ std::string StringMacros::vectorToString(const std::vector<uint8_t>& setToReturn
 			first = false;
 		else
 			ss << delimeter;
-		ss << (unsigned int)setValue;
+		ss << static_cast<unsigned int>(setValue);
 	}
 	return ss.str();
 }  // end vectorToString()
@@ -1514,10 +1514,10 @@ bool StringMacros::extractCommonChunks(const std::vector<std::string>& haystack,
 	// look for end matching segment
 	for(unsigned int n = 1; n < haystack.size(); ++n)
 		for(int i = haystack[0].length() - 1, j = haystack[n].length() - 1;
-		    i >= (int)wildcardBounds.first && j >= (int)wildcardBounds.first;
+		    i >= static_cast<int>(wildcardBounds.first) && j >= static_cast<int>(wildcardBounds.first);
 		    --i, --j)
 		{
-			if(i > (int)wildcardBounds.second)  // looking for hi side
+			if(i > static_cast<int>(wildcardBounds.second))  // looking for hi side
 			{
 				if(haystack[0][i] != haystack[n][j])
 				{
@@ -1535,11 +1535,11 @@ bool StringMacros::extractCommonChunks(const std::vector<std::string>& haystack,
 	// add first common chunk
 	commonChunksToReturn.push_back(haystack[0].substr(0, wildcardBounds.first));
 
-	if(wildcardBounds.first != (unsigned int)-1)  // potentially more chunks if not end
+	if(wildcardBounds.first != static_cast<unsigned int>(-1))  // potentially more chunks if not end
 	{
 		//  - use start and end to determine if there is more than one *
 		for(int i = (wildcardBounds.first + wildcardBounds.second) / 2 + 1;
-		    i < (int)wildcardBounds.second;
+		    i < static_cast<int>(wildcardBounds.second);
 		    ++i)
 			if(haystack[0][wildcardBounds.first] == haystack[0][i] &&
 			   haystack[0].substr(wildcardBounds.first, wildcardBounds.second - i) ==
@@ -1713,7 +1713,7 @@ bool StringMacros::extractCommonChunks(const std::vector<std::string>& haystack,
 
 					break;
 				}
-				else if(0 /*skip validation in favor of speed*/ &&
+				else if(false /*skip validation in favor of speed*/ &&
 				        wildcard != haystack[n].substr(i, k - i))
 				{
 					__SS__ << "Invalid wildcard! for name[" << n << "] = " << haystack[n]
@@ -2022,7 +2022,7 @@ std::string StringMacros::stackTrace()
 
 	// skip first stack frame (points here)
 	// char syscom[256];
-	for(unsigned int i = 1; i < size && messages != NULL; ++i)
+	for(unsigned int i = 1; i < size && messages != nullptr; ++i)
 	{
 		// mangled name needs to be converted to get nice name and line number
 		// line number not working... FIXME
@@ -2035,7 +2035,7 @@ std::string StringMacros::stackTrace()
 
 		// continue;
 
-		char *mangled_name = 0, *offset_begin = 0, *offset_end = 0;
+		char *mangled_name = nullptr, *offset_begin = nullptr, *offset_end = nullptr;
 
 		// find parentheses and +address offset surrounding mangled name
 		for(char* p = messages[i]; *p; ++p)
@@ -2063,7 +2063,7 @@ std::string StringMacros::stackTrace()
 			*offset_end++   = '\0';
 
 			int   status;
-			char* real_name = abi::__cxa_demangle(mangled_name, 0, 0, &status);
+			char* real_name = abi::__cxa_demangle(mangled_name, nullptr, nullptr, &status);
 
 			// if demangling is successful, output the demangled function name
 			if(status == 0)
@@ -2146,7 +2146,7 @@ std::string StringMacros::extractXmlField(const std::string& xml,
 			__COUTS__(40) << "find: ---- '<" << field << " findpos=" << findpos
 			              << "findpos " << findpos << " " << xml[findpos] << " "
 			              << xml[findpos + 1 + field.size()] << " "
-			              << (int)xml[findpos + 1 + field.size()] << __E__;
+			              << static_cast<int>(xml[findpos + 1 + field.size()]) << __E__;
 
 			findpos +=
 			    1 +
@@ -2185,7 +2185,7 @@ std::string StringMacros::extractXmlField(const std::string& xml,
 		              << "' w/quote = " << quoteType << __E__;
 		for(size_t i = lo - valueField.size(); i < lo + 10 && i < xml.size(); ++i)
 			__COUTS__(40) << "xml[" << i << "] " << xml[i] << " vs " << quoteType << " ? "
-			              << (int)xml[i] << " vs " << (int)quoteType[0] << __E__;
+			              << static_cast<int>(xml[i]) << " vs " << static_cast<int>(quoteType[0]) << __E__;
 	}
 
 	if((hi = xml.find(
@@ -2232,7 +2232,7 @@ std::string StringMacros::rextractXmlField(const std::string& xml,
 		{
 			__COUTS__(40) << "rfind: ---- '<" << field << " findpos=" << findpos << " "
 			              << xml[findpos] << " " << xml[findpos + 1 + field.size()] << " "
-			              << (int)xml[findpos + 1 + field.size()] << __E__;
+			              << static_cast<int>(xml[findpos + 1 + field.size()]) << __E__;
 
 			findpos += 1 + field.size();
 
@@ -2268,7 +2268,7 @@ std::string StringMacros::rextractXmlField(const std::string& xml,
 		__COUTS__(40) << "Neighbors?" << __E__;
 		for(size_t i = findpos; i < lo + 10 && i < xml.size(); ++i)
 			__COUTS__(40) << "xml[" << i << "] " << xml[i] << " vs " << quoteType << " ? "
-			              << (int)xml[i] << " vs " << (int)quoteType[0] << __E__;
+			              << static_cast<int>(xml[i]) << " vs " << static_cast<int>(quoteType[0]) << __E__;
 	}
 
 	if((hi = xml.find(
@@ -2317,7 +2317,7 @@ std::string StringMacros::demangleTypeName(const char* name)
 
 	// enable c++11 by passing the flag -std=c++11 to g++
 	std::unique_ptr<char, void (*)(void*)> res{
-	    abi::__cxa_demangle(name, NULL, NULL, &status), std::free};
+	    abi::__cxa_demangle(name, nullptr, nullptr, &status), std::free};
 
 	return (status == 0) ? res.get() : name;
 }  // end demangleTypeName()

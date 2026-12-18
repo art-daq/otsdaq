@@ -26,7 +26,7 @@ TCPServerBase::TCPServerBase(unsigned int serverPort, unsigned int maxNumberOfCl
 {
 	// 0 or -1 means no restrictions on the number of clients
 	if(fMaxNumberOfClients == 0)
-		fMaxNumberOfClients = (unsigned)-1;
+		fMaxNumberOfClients = static_cast<unsigned>(-1);
 	// CANNOT GO IN THE CONSTRUCTOR OR IT MIGHT START BEFORE THE CHILD CLASS CONSTRUCTOR IS FULLY CONSTRUCTED
 	// THIS MIGHT RESULT IN THE CALL OF THE VIRTUAL TCPServerBase::acceptConnections
 	// startAccept();
@@ -179,7 +179,7 @@ int TCPServerBase::accept(bool blocking)
 		{
 			FD_ZERO(&fdSet);
 			FD_SET(getSocketId(), &fdSet);
-			select(getSocketId() + 1, &fdSet, 0, 0, &timeout);
+			select(getSocketId() + 1, &fdSet, nullptr, nullptr, &timeout);
 
 			if(FD_ISSET(getSocketId(), &fdSet))
 			{

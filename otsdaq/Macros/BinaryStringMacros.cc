@@ -20,7 +20,7 @@ std::string BinaryStringMacros::binaryStringToHexString(
 
 	for(unsigned int i = 0; i < numberOfBytes; ++i)
 	{
-		sprintf(hexstr, "%02X", (unsigned char)((const char*)binaryBuffer)[i]);
+		sprintf(hexstr, "%02X", static_cast<unsigned char>((static_cast<const char*>(binaryBuffer))[i]));
 		if(i)
 			dest += resultDelimiter;
 		dest += hexstr;
@@ -67,13 +67,13 @@ std::string BinaryStringMacros::binaryNumberToHexString(
 		{
 			sprintf(hexstr,
 			        "%02X",
-			        (unsigned char)((const char*)binaryBuffer)[7 - k + j * 8]);
+			        static_cast<unsigned char>((static_cast<const char*>(binaryBuffer))[7 - k + j * 8]));
 			dest += hexstr;
 		}
 	}
 	for(unsigned int k = numberOfBytes - 1; k >= j; --k)
 	{
-		sprintf(hexstr, "%02X", (unsigned char)((const char*)binaryBuffer)[k]);
+		sprintf(hexstr, "%02X", static_cast<unsigned char>((static_cast<const char*>(binaryBuffer))[k]));
 		dest += hexstr;
 		if(k == 0)
 			break;  // to handle unsigned numbers when j is 0
@@ -149,8 +149,8 @@ void BinaryStringMacros::extractValueFromBinaryString(const void*  binaryBufferV
 		__SS_THROW__;
 	}
 
-	unsigned char*       value        = (unsigned char*)valueVoid;
-	const unsigned char* binaryBuffer = (const unsigned char*)binaryBufferVoid;
+	unsigned char*       value        = static_cast<unsigned char*>(valueVoid);
+	const unsigned char* binaryBuffer = static_cast<const unsigned char*>(binaryBufferVoid);
 	unsigned int         byteOffset   = bitIndex / 8;
 	unsigned int         bitOffset    = bitIndex % 8;
 	unsigned int         bitsLeft     = valueNumberOfBits;
@@ -180,7 +180,7 @@ void BinaryStringMacros::extractValueFromBinaryString(const void*  binaryBufferV
 		}
 		else  // only a partial byte left
 		{
-			unsigned char keepMask = ((unsigned char)(-1)) >> (8 - bitsLeft);
+			unsigned char keepMask = (static_cast<unsigned char>(-1)) >> (8 - bitsLeft);
 			value[valuei] &= keepMask;
 			bitsLeft = 0;
 		}

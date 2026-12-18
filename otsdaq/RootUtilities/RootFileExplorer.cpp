@@ -30,7 +30,7 @@ RootFileExplorer::RootFileExplorer(
  isALeaf_[true]  = "true"        ;
  isALeaf_[false] = "false"       ;
  rootFile_       = rootFile      ;
- anchorNodeLast_ = NULL          ;
+ anchorNodeLast_ = nullptr          ;
  hierarchyPaths_.clear() ;
 
 }
@@ -59,7 +59,7 @@ xercesc::DOMDocument * RootFileExplorer::initialize(bool liveDQMFlag)
    theDocument_ = theImplementation_->createDocument(
 													 xercesc::XMLString::transcode("http://www.w3.org/2001/XMLSchema-instance"),
 													 xercesc::XMLString::transcode(rootTagName_.c_str()),
-													 0
+													 nullptr
 													);
   }
   catch(const xercesc::OutOfMemoryException&)
@@ -101,7 +101,7 @@ xercesc::DOMDocument * RootFileExplorer::initialize(bool liveDQMFlag)
   STDLINE(ss_.str(),string(ACCyan)+string(ACReverse)) ;
   STDLINE(rootFile_->GetName(),string(ACCyan)+string(ACReverse)) ;
 
-  this->makeLiveDQMBinaryTree(rootFile_,0,"",NULL) ;
+  this->makeLiveDQMBinaryTree(rootFile_,0,"",nullptr) ;
  }
  else
  {
@@ -117,7 +117,7 @@ xercesc::DOMDocument * RootFileExplorer::initialize(bool liveDQMFlag)
 
   rootElement_ = theDocument_->getDocumentElement();
 
-  this->makeDirectoryBinaryTree(rootFile_,0,NULL) ;
+  this->makeDirectoryBinaryTree(rootFile_,0,nullptr) ;
  }
 
  return theDocument_ ;
@@ -174,15 +174,15 @@ xercesc::DOMElement * RootFileExplorer::populateBinaryTreeNode(xercesc::DOMEleme
 	xercesc::DOMText    * fFoldersPathVal = theDocument_->createTextNode(xercesc::XMLString::transcode(fFoldersPath_.c_str()));
 	fFoldersPath->appendChild(fFoldersPathVal);
 
-	xercesc::DOMElement * fDisplayName     = NULL ;
-	xercesc::DOMElement * fFileName        = NULL ;
-	xercesc::DOMElement * fRFoldersPath    = NULL ;
-	xercesc::DOMElement * fHistName        = NULL ;
+	xercesc::DOMElement * fDisplayName     = nullptr ;
+	xercesc::DOMElement * fFileName        = nullptr ;
+	xercesc::DOMElement * fRFoldersPath    = nullptr ;
+	xercesc::DOMElement * fHistName        = nullptr ;
 
-	xercesc::DOMText    * fDisplayNameVal  = NULL ;
-	xercesc::DOMText    * fFileNameVal     = NULL ;
-	xercesc::DOMText    * fRFoldersPathVal = NULL ;
-	xercesc::DOMText    * fHistNameVal     = NULL ;
+	xercesc::DOMText    * fDisplayNameVal  = nullptr ;
+	xercesc::DOMText    * fFileNameVal     = nullptr ;
+	xercesc::DOMText    * fRFoldersPathVal = nullptr ;
+	xercesc::DOMText    * fHistNameVal     = nullptr ;
 
 	fDisplayName     = theDocument_->createElement( xercesc::XMLString::transcode("fDisplayName"        ));
 	fRFoldersPath    = theDocument_->createElement( xercesc::XMLString::transcode("fRFoldersPath"       ));
@@ -252,7 +252,7 @@ void RootFileExplorer::makeLiveDQMBinaryTree(TDirectory          * currentDir,
 /// xercesc::DOMElement * node  = NULL ;
  if( !anchorNode) anchorNode = rootElement_ ;
  currentDir = currentDir->GetDirectory(subDirName.c_str()) ;
- if(currentDir != 0)
+ if(currentDir != nullptr)
  {
 ///  STDLINE(currentDir->GetName(),string(ACCyan)+string(ACReverse)) ;
   TObject* obj;
@@ -274,7 +274,7 @@ void RootFileExplorer::makeLiveDQMBinaryTree(TDirectory          * currentDir,
 	hierarchyPaths_.push_back(objName) ;
 	fRFoldersPath_ = "" ;
 	fHistName_     = ""  ;
-	for(int i=0; i<(int)hierarchyPaths_.size(); ++i) {fRFoldersPath_ += hierarchyPaths_[i];}
+	for(int i=0; i<static_cast<int>(hierarchyPaths_.size()); ++i) {fRFoldersPath_ += hierarchyPaths_[i];}
 	computeRFoldersPath() ;
 	previousAncestor_ = currentDir->GetName() ;
 	anchorNodeLast_   = this->populateBinaryTreeNode(anchorNode, string(obj->GetName()), false) ;
@@ -310,10 +310,10 @@ void RootFileExplorer::makeDirectoryBinaryTree(TDirectory          * currentDire
 	if( !anchorNode      ) anchorNode      = rootElement_ ;
 	if( !anchorNodeLast_ ) anchorNodeLast_ = anchorNode   ;
 
-	TKey * keyH = NULL ;
+	TKey * keyH = nullptr ;
 	TIter hList(currentDirectory->GetListOfKeys());
 ///    STDLINE(currentDirectory->GetName(),string(ACCyan)+string(ACReverse)) ;
-	while((keyH = (TKey*)hList()))
+	while((keyH = static_cast<TKey*>(hList())))
 	{
 		std::string objName = keyH->GetName() ;
 		ss_.str("") ; ss_ << "Exploring " << objName << " level: " << level << " COUNTER: " << ++counter_;
@@ -354,7 +354,7 @@ void RootFileExplorer::makeDirectoryBinaryTree(TDirectory          * currentDire
 void RootFileExplorer::computeRFoldersPath(void)
 {
  fRFoldersPath_ = "" ;
- for(int i=0; i<(int)hierarchyPaths_.size(); ++i)
+ for(int i=0; i<static_cast<int>(hierarchyPaths_.size()); ++i)
  {
   fRFoldersPath_ += hierarchyPaths_[i] + "/";
  }
@@ -364,7 +364,7 @@ void RootFileExplorer::dumpHierarchyPaths(string what)
 {
  ss_.str("") ; ss_ << what << " - hierarchyPaths_.size(): " << hierarchyPaths_.size() ;
  STDLINE(ss_.str(),"") ;
- for(int i=0; i<(int)hierarchyPaths_.size(); i++)
+ for(int i=0; i<static_cast<int>(hierarchyPaths_.size()); i++)
  {
   ss_.str("") ; ss_ << i << "] " << hierarchyPaths_[i] ;
   STDLINE(ss_.str(),"") ;
@@ -375,10 +375,10 @@ std::string RootFileExplorer::computeHierarchyPaths(void)
 {
  this->dumpHierarchyPaths("Computing...") ;
  std::string name = "" ;
- for(int i=0; i<(int)hierarchyPaths_.size(); i++)
+ for(int i=0; i<static_cast<int>(hierarchyPaths_.size()); i++)
  {
   name += hierarchyPaths_[i] ;
-  if( i != (int)hierarchyPaths_.size() - 1 ) name += string("/") ;
+  if( i != static_cast<int>(hierarchyPaths_.size()) - 1 ) name += string("/") ;
  }
  return name ;
 }

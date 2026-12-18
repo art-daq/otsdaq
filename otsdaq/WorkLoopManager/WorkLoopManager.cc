@@ -68,7 +68,7 @@ HttpXmlDocument WorkLoopManager::processRequest(std::string workLoopName,
 	workLoops_[requestNumber].progress     = 0;
 	workLoops_[requestNumber].done         = false;
 	workLoops_[requestNumber].workLoopName = workLoopName;
-	if(message != 0)
+	if(message != nullptr)
 		workLoops_[requestNumber].message = *message;
 	try
 	{
@@ -163,7 +163,7 @@ bool WorkLoopManager::getRequestResult(cgicc::Cgicc& cgi, HttpXmlDocument& xmlDo
 {
 	std::stringstream reportStream;
 	std::string       requestNumberString = cgi.getElement("RequestNumber")->getValue();
-	RequestNumber     requestNumber       = strtoull(requestNumberString.c_str(), 0, 10);
+	RequestNumber     requestNumber       = strtoull(requestNumberString.c_str(), nullptr, 10);
 
 	__COUT__ << "Request: " << requestName_ << " RequestNumber=" << requestNumberString
 	         << " assigned # " << requestNumber << std::endl;
@@ -225,7 +225,7 @@ bool WorkLoopManager::removeWorkLoop(RequestNumber requestNumber)
 		return false;
 	}
 
-	if(workLoops_[requestNumber].workLoop == 0)
+	if(workLoops_[requestNumber].workLoop == nullptr)
 	{
 		__COUT__ << "WorkLoop " << requestNumber << " was not created at all!"
 		         << std::endl;
@@ -352,7 +352,7 @@ WorkLoopManager::RequestNumber WorkLoopManager::getWorkLoopRequestNumber(
     std::string workLoopName)
 {
 	workLoopName = workLoopName.substr(0, workLoopName.find('-'));
-	return strtoull(workLoopName.c_str(), 0, 10);
+	return strtoull(workLoopName.c_str(), nullptr, 10);
 }
 
 //==============================================================================

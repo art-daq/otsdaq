@@ -101,5 +101,5 @@ TObject* DQMHistosBase::get(std::string name)
 {
 	if(theFile_ != nullptr)
 		return theFile_->Get(name.c_str());
-	return 0;
+	return nullptr;
 }

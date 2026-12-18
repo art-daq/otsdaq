@@ -36,7 +36,7 @@ void BinaryStringMacros::insertValueInBinaryString(std::string& binaryBuffer,
 	{
 		// special handling for bit shift on every byte
 
-		unsigned char keepMask = ((unsigned char)(-1)) >> bitIndex;
+		unsigned char keepMask = (static_cast<unsigned char>(-1)) >> bitIndex;
 
 		// first byte is a mix of what's there and value
 		binaryBuffer[byteIndex] = (binaryBuffer[byteIndex] & keepMask) |

@@ -13,7 +13,7 @@ class VStateMachine
 	/// Subsystem-iteration index sent by a Gateway that has no top-level above it and no
 	/// remote subsystems below it. Plugins treat it as "every subsystem-iteration is mine",
 	/// so nobody idles a pass waiting for another subsystem that does not exist.
-	static const unsigned int SUBSYSTEM_ITERATION_STANDALONE = (unsigned int)-1;
+	static const unsigned int SUBSYSTEM_ITERATION_STANDALONE = static_cast<unsigned int>(-1);
 
 	VStateMachine(const std::string& name)
 	    : subsystemIterationIndex_(0)

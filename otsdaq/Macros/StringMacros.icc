@@ -220,11 +220,11 @@ bool StringMacros::getNumber(const std::string& s, T& retValue)
 			// at this point, this number is confirmed to be a number of some sort
 			// so convert to temporary number
 			if(typeid(double) == typeid(retValue))
-				tmpValue = strtod(number.c_str(), 0);
+				tmpValue = strtod(number.c_str(), nullptr);
 			else if(typeid(float) == typeid(retValue))
 				tmpValue = strtof(number.c_str(), 0);
 			else  //integer/other types
-				tmpValue = (T)strtol(number.c_str(), 0, 10);
+				tmpValue = (T)strtol(number.c_str(), nullptr, 10);
 		}
 		else  //just try!
 		{
@@ -240,7 +240,7 @@ bool StringMacros::getNumber(const std::string& s, T& retValue)
 				tmpValue = (T)strtol(
 				    number.substr(1).c_str(), 0, 2);  // skip first 'b' character
 			else
-				tmpValue = (T)strtol(number.c_str(), 0, 10);
+				tmpValue = static_cast<T>(strtol(number.c_str(), nullptr, 10));
 		}
 
 		// apply operation
@@ -253,7 +253,7 @@ bool StringMacros::getNumber(const std::string& s, T& retValue)
 		}
 		else  // there is some sort of op
 		{
-			if(0 && i == 1)  // display what we are dealing with
+			if(false && i == 1)  // display what we are dealing with
 			{
 				__COUTV__(StringMacros::vectorToString(numbers));
 				__COUTV__(StringMacros::vectorToString(ops));
@@ -451,7 +451,7 @@ std::string StringMacros::mapToString(const std::map<std::string, T>& mapToRetur
                                       const std::string& primaryDelimeter /*= ", "*/,
                                       const std::string& secondaryDelimeter /*= ": "*/)
 {
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -474,7 +474,7 @@ std::string StringMacros::mapToString(
 {
 	// this is a pretty specific map format (comes from the merge function in TableBase)
 
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -498,7 +498,7 @@ std::string StringMacros::mapToString(
     const std::string& secondaryDelimeter /*= ": "*/)
 {
 	// this is a pretty specific map format (comes from the merge function in TableBase)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -522,7 +522,7 @@ std::string StringMacros::mapToString(
 {
 	// this is a pretty specific map format (comes from the get aliases functions in
 	// ConfigurationManager)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -546,7 +546,7 @@ std::string StringMacros::mapToString(
 {
 	// this is a pretty specific map format (comes from the get aliases functions in
 	// ConfigurationManager)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -571,7 +571,7 @@ std::string StringMacros::mapToString(
     const std::string&                        secondaryDelimeter /*= ": "*/)
 {
 	// this is a somewhat specific map format (one usage is in CodeEditor)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -595,7 +595,7 @@ std::string StringMacros::mapToString(
     const std::string&                           secondaryDelimeter /*= ": "*/)
 {
 	// this is a somewhat specific map format (one usage is similar to that in CodeEditor)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -617,7 +617,7 @@ std::string StringMacros::mapToString(const std::map<S, T>& mapToReturn,
                                       const std::string&    primaryDelimeter /*= ", "*/,
                                       const std::string&    secondaryDelimeter /*= ": "*/)
 {
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& mapPair : mapToReturn)
 	{
@@ -636,7 +636,7 @@ template<class T>
 std::string StringMacros::setToString(const std::set<T>& setToReturn,
                                       const std::string& delimeter /*= ", "*/)
 {
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& setValue : setToReturn)
 	{
@@ -657,7 +657,7 @@ std::string StringMacros::setToString(const std::set<std::pair<S, T>>& setToRetu
                                       const std::string& secondaryDelimeter /*= ":"*/)
 {
 	// this is a somewhat specific vector format (one usage is in FE Macro arguments)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	for(auto& setPair : setToReturn)
 	{
@@ -676,7 +676,7 @@ template<class T>
 std::string StringMacros::vectorToString(const std::vector<T>& setToReturn,
                                          const std::string&    delimeter /*= ", "*/)
 {
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	if(delimeter == "\n")
 		ss << "\n";  //add initial new line if new line delimiting
@@ -699,7 +699,7 @@ std::string StringMacros::vectorToString(const std::vector<std::pair<S, T>>& set
                                          const std::string& secondaryDelimeter /*= ":"*/)
 {
 	// this is a somewhat specific vector format (one usage is in FE Macro arguments)
-	std::stringstream ss;
+	std::stringstream ss; // NOLINT
 	bool              first = true;
 	if(primaryDelimeter == "\n")
 		ss << "\n";  //add initial new line if new line delimiting

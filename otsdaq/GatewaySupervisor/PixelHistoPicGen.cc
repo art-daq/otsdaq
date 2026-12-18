@@ -32,8 +32,8 @@ PixelHistoPicGen::PixelHistoPicGen()
 {
 	std::string mthn = "[PixelHistoPicGen::PixelHistoPicGen()]\t";
 
-	readImg_   = 0;
-	clickMask_ = 0;
+	readImg_   = nullptr;
+	clickMask_ = nullptr;
 
 	firstTurtle = true;
 }
@@ -51,7 +51,7 @@ PixelHistoPicGen::~PixelHistoPicGen()
 			delete[] readImg_[x];
 		}
 		delete[] readImg_;
-		readImg_ = 0;
+		readImg_ = nullptr;
 	}
 }
 
@@ -171,7 +171,7 @@ void PixelHistoPicGen::readBmpToReadImg(const string& filename)
 			delete[] readImg_[x];
 		}
 		delete[] readImg_;
-		readImg_ = 0;
+		readImg_ = nullptr;
 	}
 
 	//allocate
@@ -249,36 +249,36 @@ void PixelHistoPicGen::writeImgToBmp(string filename)
 	bmpTemp = IMG_FILE_SIZE;
 
 	//BMP Header
-	file << char(0x42) << char(0x4d);  //"BM"
+	file << static_cast<char>(0x42) << static_cast<char>(0x4d);  //"BM"
 	for(int i = 0; i < 4; ++i)
 	{  //file size in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	}
-	file << char(0x00) << char(0x00) << char(0x00)
-	     << char(0x00);  //0x00000000; //reserved bytes
-	file << char(0x36) << char(0x00) << char(0x00)
-	     << char(0x00);  //0x36000000; //offset to data
-	file << char(0x28) << char(0x00) << char(0x00)
-	     << char(0x00);  //0x28000000; //size of DIB header
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //0x00000000; //reserved bytes
+	file << static_cast<char>(0x36) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //0x36000000; //offset to data
+	file << static_cast<char>(0x28) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //0x28000000; //size of DIB header
 	for(int i = 0, bmpTemp = IMG_WIDTH; i < 4; ++i)
 	{  //img pixel width in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	}
 	for(int i = 0, bmpTemp = IMG_HEIGHT; i < 4; ++i)
 	{  //img pixel height in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	}
-	file << char(0x01) << char(0x00) << char(0x18) << char(0x00) << char(0x00)
-	     << char(0x00) << char(0x00) << char(0x00);  //details and 24-bit depth
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x18) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //details and 24-bit depth
 	for(int i = 0, bmpTemp = IMG_RAW_SIZE; i < 4; ++i)
 	{  //file raw data size in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	}
 
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00) << char(0x00)
-	     << char(0x00) << char(0x00) << char(0x00) << char(0x00) << char(0x00)
-	     << char(0x00) << char(0x00) << char(0x00) << char(0x00) << char(0x00)
-	     << char(0x00);  //finish header details
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //finish header details
 
 	//BMP Data
 
@@ -328,8 +328,8 @@ void PixelHistoPicGen::drawFillRect(int   x,
 
 	float rt[2] = {up[1], -up[0]};  //get rt from up vector
 
-	float px = (float)x;
-	float py = (float)y;
+	float px = static_cast<float>(x);
+	float py = static_cast<float>(y);
 	float tpx, tpy;
 
 	for(int i = 0; i < w * 2; ++i)
@@ -338,7 +338,7 @@ void PixelHistoPicGen::drawFillRect(int   x,
 		tpy = py;
 		for(float j = 0; j < h * 2; ++j)
 		{
-			setImgPixel((int)px, (int)py, r, g, b);
+			setImgPixel(static_cast<int>(px), static_cast<int>(py), r, g, b);
 			px += up[0] / 2.0f;
 			py += up[1] / 2.0f;
 		}
@@ -616,52 +616,52 @@ void PixelHistoPicGen::writeTurtleToBmp(const char* fn)
 	unsigned int bmpTemp;
 
 	//BMP Header
-	file << char(0x42) << char(0x4d);  //"BM"
+	file << static_cast<char>(0x42) << static_cast<char>(0x4d);  //"BM"
 	bmpTemp = TUR_IMG_FILE_SIZE;
 	for(int i = 0; i < 4; ++i)  //file size in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //reserved bytes
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //reserved bytes
 	unsigned int dibHeaderSize = TUR_IMG_HEADER_SIZE + 14;
 	for(int i = 0; i < 4; ++i)  //DIB header size
-		file << (unsigned char)(((char*)(&dibHeaderSize))[i]);
+		file << static_cast<unsigned char>(((char*)(&dibHeaderSize))[i]);
 	bmpTemp = TUR_IMG_HEADER_SIZE;
 	for(int i = 0; i < 4; ++i)  //offset to data
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	bmpTemp = TUR_IMG_WIDTH;
 	for(int i = 0; i < 4; ++i)  //img pixel width in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	bmpTemp = TUR_IMG_HEIGHT;
 	for(int i = 0; i < 4; ++i)  //img pixel height in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
-	file << char(0x01) << char(0x00) << char(0x20)
-	     << char(0x00);  //color planes and bits per pixel
-	file << char(0x03) << char(0x00) << char(0x00) << char(0x00);  //compression method
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x20)
+	     << static_cast<char>(0x00);  //color planes and bits per pixel
+	file << static_cast<char>(0x03) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //compression method
 	bmpTemp = TUR_IMG_RAW_SIZE;
 	for(int i = 0; i < 4; ++i)  //file raw data size in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
-	file << char(0xD6) << char(0x0D) << char(0x00)
-	     << char(0x00);  //horiz resol in pixels per meter
-	file << char(0xD6) << char(0x0D) << char(0x00)
-	     << char(0x00);  //vert resol in pixels per meter
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //colors used
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //important colors
-	file << char(0x00) << char(0x00) << char(0xFF) << char(0x00);  //red mask
-	file << char(0x00) << char(0xFF) << char(0x00) << char(0x00);  //green mask
-	file << char(0xFF) << char(0x00) << char(0x00) << char(0x00);  //blue mask
-	file << char(0x00) << char(0x00) << char(0x00) << char(0xFF);  //alpha mask
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //color space
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //red X
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //red Y
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //red Z
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //green X
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //green Y
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //green Z
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //blue X
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //blue Y
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //blue Z
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //gamma red
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //gamma green
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //gamma blue
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
+	file << static_cast<char>(0xD6) << static_cast<char>(0x0D) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //horiz resol in pixels per meter
+	file << static_cast<char>(0xD6) << static_cast<char>(0x0D) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //vert resol in pixels per meter
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //colors used
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //important colors
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0xFF) << static_cast<char>(0x00);  //red mask
+	file << static_cast<char>(0x00) << static_cast<char>(0xFF) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green mask
+	file << static_cast<char>(0xFF) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue mask
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0xFF);  //alpha mask
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //color space
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //red X
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //red Y
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //red Z
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green X
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green Y
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green Z
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue X
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue Y
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue Z
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //gamma red
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //gamma green
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //gamma blue
 
 	//BMP Data
 
@@ -679,7 +679,7 @@ void PixelHistoPicGen::writeTurtleToBmp(const char* fn)
 		}
 		//pad bytes
 		for(int p = 0; p < bytesToPad; ++p)
-			file << char(0x00);
+			file << static_cast<char>(0x00);
 	}
 
 	file.close();
@@ -701,52 +701,52 @@ void PixelHistoPicGen::writeAuxToBmp(char* fn)
 	unsigned int bmpTemp;
 
 	//BMP Header
-	file << char(0x42) << char(0x4d);  //"BM"
+	file << static_cast<char>(0x42) << static_cast<char>(0x4d);  //"BM"
 	bmpTemp = AUX_IMG_FILE_SIZE;
 	for(int i = 0; i < 4; ++i)  //file size in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //reserved bytes
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //reserved bytes
 	unsigned int dibHeaderSize = AUX_IMG_HEADER_SIZE + 14;
 	for(int i = 0; i < 4; ++i)  //DIB header size
-		file << (unsigned char)(((char*)(&dibHeaderSize))[i]);
+		file << static_cast<unsigned char>(((char*)(&dibHeaderSize))[i]);
 	bmpTemp = AUX_IMG_HEADER_SIZE;
 	for(int i = 0; i < 4; ++i)  //offset to data
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	bmpTemp = AUX_IMG_WIDTH;
 	for(int i = 0; i < 4; ++i)  //img pixel width in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
 	bmpTemp = AUX_IMG_HEIGHT;
 	for(int i = 0; i < 4; ++i)  //img pixel height in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
-	file << char(0x01) << char(0x00) << char(0x20)
-	     << char(0x00);  //color planes and bits per pixel
-	file << char(0x03) << char(0x00) << char(0x00) << char(0x00);  //compression method
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x20)
+	     << static_cast<char>(0x00);  //color planes and bits per pixel
+	file << static_cast<char>(0x03) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //compression method
 	bmpTemp = AUX_IMG_RAW_SIZE;
 	for(int i = 0; i < 4; ++i)  //file raw data size in little-endian
-		file << (unsigned char)(((char*)(&bmpTemp))[i]);
-	file << char(0xD6) << char(0x0D) << char(0x00)
-	     << char(0x00);  //horiz resol in pixels per meter
-	file << char(0xD6) << char(0x0D) << char(0x00)
-	     << char(0x00);  //vert resol in pixels per meter
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //colors used
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //important colors
-	file << char(0x00) << char(0x00) << char(0xFF) << char(0x00);  //red mask
-	file << char(0x00) << char(0xFF) << char(0x00) << char(0x00);  //green mask
-	file << char(0xFF) << char(0x00) << char(0x00) << char(0x00);  //blue mask
-	file << char(0x00) << char(0x00) << char(0x00) << char(0xFF);  //alpha mask
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //color space
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //red X
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //red Y
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //red Z
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //green X
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //green Y
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //green Z
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //blue X
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //blue Y
-	file << char(0x01) << char(0x00) << char(0x00) << char(0x00);  //blue Z
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //gamma red
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //gamma green
-	file << char(0x00) << char(0x00) << char(0x00) << char(0x00);  //gamma blue
+		file << static_cast<unsigned char>(((char*)(&bmpTemp))[i]);
+	file << static_cast<char>(0xD6) << static_cast<char>(0x0D) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //horiz resol in pixels per meter
+	file << static_cast<char>(0xD6) << static_cast<char>(0x0D) << static_cast<char>(0x00)
+	     << static_cast<char>(0x00);  //vert resol in pixels per meter
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //colors used
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //important colors
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0xFF) << static_cast<char>(0x00);  //red mask
+	file << static_cast<char>(0x00) << static_cast<char>(0xFF) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green mask
+	file << static_cast<char>(0xFF) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue mask
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0xFF);  //alpha mask
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //color space
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //red X
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //red Y
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //red Z
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green X
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green Y
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //green Z
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue X
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue Y
+	file << static_cast<char>(0x01) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //blue Z
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //gamma red
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //gamma green
+	file << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00) << static_cast<char>(0x00);  //gamma blue
 
 	//BMP Data
 
@@ -764,7 +764,7 @@ void PixelHistoPicGen::writeAuxToBmp(char* fn)
 		}
 		//pad bytes
 		for(int p = 0; p < bytesToPad; ++p)
-			file << char(0x00);
+			file << static_cast<char>(0x00);
 	}
 
 	file.close();
@@ -791,9 +791,9 @@ void PixelHistoPicGen::drawFillRectAux(int   x,
 
 	float rt[2] = {up[1], -up[0]};  //get rt from up vector
 
-	float px = (float)x - up[0] * 0.5 * w -
+	float px = static_cast<float>(x) - up[0] * 0.5 * w -
 	           rt[0] * 0.5 * w;  //subtract to get to bottom left corner
-	float py = (float)y - up[1] * 0.5 * h - rt[1] * 0.5 * h;
+	float py = static_cast<float>(y) - up[1] * 0.5 * h - rt[1] * 0.5 * h;
 	float tpx, tpy;
 
 	for(int i = 0; i < w * 2; ++i)
@@ -802,7 +802,7 @@ void PixelHistoPicGen::drawFillRectAux(int   x,
 		tpy = py;
 		for(float j = 0; j < h * 2; ++j)
 		{
-			setAuxPixel((int)px, (int)py, r, g, b);
+			setAuxPixel(static_cast<int>(px), static_cast<int>(py), r, g, b);
 			px += up[0] / 2.0f;
 			py += up[1] / 2.0f;
 		}

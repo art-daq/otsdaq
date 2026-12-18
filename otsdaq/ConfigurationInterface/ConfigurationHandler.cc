@@ -38,24 +38,24 @@ using namespace ots;
 
 /// The tag values must be given after the XML platform is initialized so they are defined
 /// in initPlatform
-XMLCh* ConfigurationHandler::rootTag_               = 0;
-XMLCh* ConfigurationHandler::headerTag_             = 0;
-XMLCh* ConfigurationHandler::typeTag_               = 0;
-XMLCh* ConfigurationHandler::extensionTableNameTag_ = 0;
-XMLCh* ConfigurationHandler::nameTag_               = 0;
-XMLCh* ConfigurationHandler::runTag_                = 0;
-XMLCh* ConfigurationHandler::runTypeTag_            = 0;
-XMLCh* ConfigurationHandler::runNumberTag_          = 0;
-XMLCh* ConfigurationHandler::runBeginTimestampTag_  = 0;
-XMLCh* ConfigurationHandler::locationTag_           = 0;
-XMLCh* ConfigurationHandler::datasetTag_            = 0;
-XMLCh* ConfigurationHandler::versionTag_            = 0;
-XMLCh* ConfigurationHandler::commentDescriptionTag_ = 0;
-XMLCh* ConfigurationHandler::createdByUserTag_      = 0;
-XMLCh* ConfigurationHandler::partTag_               = 0;
-XMLCh* ConfigurationHandler::nameLabelTag_          = 0;
-XMLCh* ConfigurationHandler::kindOfPartTag_         = 0;
-XMLCh* ConfigurationHandler::dataTag_               = 0;
+XMLCh* ConfigurationHandler::rootTag_               = nullptr;
+XMLCh* ConfigurationHandler::headerTag_             = nullptr;
+XMLCh* ConfigurationHandler::typeTag_               = nullptr;
+XMLCh* ConfigurationHandler::extensionTableNameTag_ = nullptr;
+XMLCh* ConfigurationHandler::nameTag_               = nullptr;
+XMLCh* ConfigurationHandler::runTag_                = nullptr;
+XMLCh* ConfigurationHandler::runTypeTag_            = nullptr;
+XMLCh* ConfigurationHandler::runNumberTag_          = nullptr;
+XMLCh* ConfigurationHandler::runBeginTimestampTag_  = nullptr;
+XMLCh* ConfigurationHandler::locationTag_           = nullptr;
+XMLCh* ConfigurationHandler::datasetTag_            = nullptr;
+XMLCh* ConfigurationHandler::versionTag_            = nullptr;
+XMLCh* ConfigurationHandler::commentDescriptionTag_ = nullptr;
+XMLCh* ConfigurationHandler::createdByUserTag_      = nullptr;
+XMLCh* ConfigurationHandler::partTag_               = nullptr;
+XMLCh* ConfigurationHandler::nameLabelTag_          = nullptr;
+XMLCh* ConfigurationHandler::kindOfPartTag_         = nullptr;
+XMLCh* ConfigurationHandler::dataTag_               = nullptr;
 
 //==============================================================================
 ConfigurationHandler::ConfigurationHandler(void) {}
@@ -143,7 +143,7 @@ bool ConfigurationHandler::validateNode(XMLCh*             tagName,
                                         xercesc::DOMNode*  node,
                                         const std::string& expectedValue)
 {
-	if(node->getFirstChild() == 0)
+	if(node->getFirstChild() == nullptr)
 	{
 		__COUT__ << "Tag " << XML_TO_CHAR(tagName) << " doesn't have a value!"
 		         << std::endl;
@@ -349,7 +349,7 @@ void ConfigurationHandler::readXML(TableBase& table, TableVersion version)
 		//  </PART>
 		xercesc::DOMNode* versionNode = getNode(versionTag_, datasetElement, 0);
 
-		if(versionNode->getFirstChild() == 0)  // if version tag is missing
+		if(versionNode->getFirstChild() == nullptr)  // if version tag is missing
 		{
 			throw(std::runtime_error(
 			    std::string("Missing version tag: ") +
@@ -375,13 +375,13 @@ void ConfigurationHandler::readXML(TableBase& table, TableVersion version)
 
 		xercesc::DOMNode* commentDescriptionNode =
 		    getNode(commentDescriptionTag_, datasetElement, 0);
-		if(commentDescriptionNode->getFirstChild() != 0)
+		if(commentDescriptionNode->getFirstChild() != nullptr)
 			table.getViewP()->setComment(
 			    XML_TO_CHAR(commentDescriptionNode->getFirstChild()->getNodeValue()));
 
 		xercesc::DOMNode* createdByUserNode =
 		    getNode(createdByUserTag_, datasetElement, 0);
-		if(createdByUserNode->getFirstChild() != 0)
+		if(createdByUserNode->getFirstChild() != nullptr)
 			table.getViewP()->setAuthor(
 			    XML_TO_CHAR(createdByUserNode->getFirstChild()->getNodeValue()));
 
@@ -497,15 +497,15 @@ std::string ConfigurationHandler::writeXML(const TableBase& table)
 
 	xercesc::DOMImplementation* implementation =
 	    xercesc::DOMImplementationRegistry::getDOMImplementation(CONVERT_TO_XML("Core"));
-	if(implementation != 0)
+	if(implementation != nullptr)
 	{
 		try
 		{
 			//<ROOT>
 			xercesc::DOMDocument* document =
-			    implementation->createDocument(0,         // root element namespace URI.
+			    implementation->createDocument(nullptr,         // root element namespace URI.
 			                                   rootTag_,  // root element name
-			                                   0);        // document type object (DTD).
+			                                   nullptr);        // document type object (DTD).
 
 			xercesc::DOMElement* rootElement = document->getDocumentElement();
 			rootElement->setAttribute(

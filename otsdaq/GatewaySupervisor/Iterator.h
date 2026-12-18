@@ -66,7 +66,7 @@ class Iterator
 		    , doPauseAction_(false)
 		    , doHaltAction_(false)
 		    , doResumeAction_(false)
-		    , commandIndex_((unsigned int)-1)
+		    , commandIndex_(static_cast<unsigned int>(-1))
 		{
 		}
 

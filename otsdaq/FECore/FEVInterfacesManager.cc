@@ -284,7 +284,7 @@ void FEVInterfacesManager::configure(void)
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
 	{
 		// if one state machine is doing a sub-iteration, then target that one
-		if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+		if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 		   i != subIterationWorkStateMachineIndex_)
 			continue;  // skip those not in the sub-iteration
 
@@ -360,7 +360,7 @@ void FEVInterfacesManager::halt(void)
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
 	{
 		// if one state machine is doing a sub-iteration, then target that one
-		if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+		if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 		   i != subIterationWorkStateMachineIndex_)
 			continue;  // skip those not in the sub-iteration
 
@@ -436,7 +436,7 @@ void FEVInterfacesManager::pause(void)
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
 	{
 		// if one state machine is doing a sub-iteration, then target that one
-		if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+		if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 		   i != subIterationWorkStateMachineIndex_)
 			continue;  // skip those not in the sub-iteration
 
@@ -475,7 +475,7 @@ void FEVInterfacesManager::resume(void)
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
 	{
 		// if one state machine is doing a sub-iteration, then target that one
-		if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+		if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 		   i != subIterationWorkStateMachineIndex_)
 			continue;  // skip those not in the sub-iteration
 
@@ -516,7 +516,7 @@ void FEVInterfacesManager::start(std::string runNumber)
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
 	{
 		// if one state machine is doing a sub-iteration, then target that one
-		if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+		if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 		   i != subIterationWorkStateMachineIndex_)
 			continue;  // skip those not in the sub-iteration
 
@@ -557,7 +557,7 @@ void FEVInterfacesManager::stop(void)
 	for(unsigned int i = 0; i < theFENamesByPriority_.size(); ++i)
 	{
 		// if one state machine is doing a sub-iteration, then target that one
-		if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+		if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 		   i != subIterationWorkStateMachineIndex_)
 			continue;  // skip those not in the sub-iteration
 
@@ -760,7 +760,7 @@ void FEVInterfacesManager::startMacroMultiDimensional(const std::string& request
 
 			    //-------------------------------
 			    // create output file pointer
-			    FILE* outputFilePointer = 0;
+			    FILE* outputFilePointer = nullptr;
 			    if(enableSavingOutput)
 			    {
 				    // blank (or unset table column) path means $OTSDAQ_DATA, as the
@@ -771,7 +771,7 @@ void FEVInterfacesManager::startMacroMultiDimensional(const std::string& request
 				       basePath == TableViewColumnInfo::DATATYPE_STRING_ALT_DEFAULT)
 					    basePath = std::string(__ENV__("OTSDAQ_DATA"));
 				    std::string filename = basePath + "/" + outputFileRadix + macroName +
-				                           "_" + std::to_string(time(0)) + ".txt";
+				                           "_" + std::to_string(time(nullptr)) + ".txt";
 				    __GEN_COUT__ << "Opening file... " << filename << __E__;
 
 				    outputFilePointer = fopen(filename.c_str(), "w");
@@ -837,7 +837,7 @@ void FEVInterfacesManager::startMacroMultiDimensional(const std::string& request
 				        std::pair<std::string /*name*/, uint64_t /*value*/>(outputArgName,
 				                                                            0));
 
-			    if(0)  // example
+			    if(false)  // example
 			    {
 				    // inputArgsStr = "2,fisrD:3:2,fD2:4:1;4,myOtherArg:5:2,sD:10f:1.3";
 
@@ -932,8 +932,8 @@ void FEVInterfacesManager::startMacroMultiDimensional(const std::string& request
 						    {
 							    // handle as double
 
-							    double startValue = strtod(argPieces[1].c_str(), 0);
-							    double stepSize   = strtod(argPieces[2].c_str(), 0);
+							    double startValue = strtod(argPieces[1].c_str(), nullptr);
+							    double stepSize   = strtod(argPieces[2].c_str(), nullptr);
 
 							    __GEN_COUTV__(startValue);
 							    __GEN_COUTV__(stepSize);
@@ -1347,7 +1347,7 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 
 			    //-------------------------------
 			    // create output file pointer
-			    FILE* outputFilePointer = 0;
+			    FILE* outputFilePointer = nullptr;
 			    if(enableSavingOutput)
 			    {
 				    // blank (or unset table column) path means $OTSDAQ_DATA, as the
@@ -1358,7 +1358,7 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 				       basePath == TableViewColumnInfo::DATATYPE_STRING_ALT_DEFAULT)
 					    basePath = std::string(__ENV__("OTSDAQ_DATA"));
 				    std::string filename = basePath + "/" + outputFileRadix +
-				                           feMacroName + "_" + std::to_string(time(0)) +
+				                           feMacroName + "_" + std::to_string(time(nullptr)) +
 				                           ".txt";
 				    __GEN_COUT__ << "Opening file... " << filename << __E__;
 
@@ -1430,7 +1430,7 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 				            feMacro.namesOfOutputArguments_[i],
 				            ""));
 
-			    if(0)  // example
+			    if(false)  // example
 			    {
 				    // inputArgsStr = "2,fisrD:3:2,fD2:4:1;4,myOtherArg:5:2,sD:10f:1.3";
 
@@ -1554,8 +1554,8 @@ void FEVInterfacesManager::startFEMacroMultiDimensional(
 							    // handle as double
 							    //__GEN_COUT__ << "Double found" << __E__;
 
-							    double startValue = strtod(argPieces[1].c_str(), 0);
-							    double stepSize   = strtod(argPieces[2].c_str(), 0);
+							    double startValue = strtod(argPieces[1].c_str(), nullptr);
+							    double stepSize   = strtod(argPieces[2].c_str(), nullptr);
 
 							    __GEN_COUTV__(startValue);
 							    __GEN_COUTV__(stepSize);
@@ -2664,7 +2664,7 @@ void FEVInterfacesManager::preStateMachineExecutionLoop(void)
 		             << VStateMachine::getSubsystemIterationIndexString() << " Iteration "
 		             << VStateMachine::getIterationIndex() << "."
 		             << VStateMachine::getSubIterationIndex() << "("
-		             << (int)subIterationWorkStateMachineIndex_ << ")" << __E__;
+		             << static_cast<int>(subIterationWorkStateMachineIndex_) << ")" << __E__;
 
 		// a new subsystem-iteration re-arms the FEs that asked for it
 		if(VStateMachine::getSubsystemIterationIndex() !=

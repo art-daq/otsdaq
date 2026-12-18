@@ -259,7 +259,7 @@ class WorkLoopManager;
 			const bool* operator[](unsigned int i) const { return iterationsDone_[i]; }
 			unsigned int size(unsigned int i = -1)
 			{
-				if (i == (unsigned int)-1)
+				if (i == static_cast<unsigned int>(-1))
 					return iterationsDone_.size();
 				return arraySizes_[i];
 			}

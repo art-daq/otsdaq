@@ -43,10 +43,10 @@ class WebUsers
 	{
 		SESSION_ID_LENGTH     		= 512,
 		COOKIE_CODE_LENGTH    		= 512,
-		NOT_FOUND_IN_DATABASE 		= uint64_t(-1),
-		ACCOUNT_INACTIVE 			= uint64_t(-2),
-		ACCOUNT_BLACKLISTED 		= uint64_t(-3),
-		ACCOUNT_ERROR_THRESHOLD 	= uint64_t(-5),
+		NOT_FOUND_IN_DATABASE 		= static_cast<uint64_t>(-1),
+		ACCOUNT_INACTIVE 			= static_cast<uint64_t>(-2),
+		ACCOUNT_BLACKLISTED 		= static_cast<uint64_t>(-3),
+		ACCOUNT_ERROR_THRESHOLD 	= static_cast<uint64_t>(-5),
 		USERNAME_LENGTH       		= 3,
 		DISPLAY_NAME_LENGTH   		= 4,
 	};
@@ -62,7 +62,7 @@ class WebUsers
 	using permissionLevel_t = uint8_t;
 	enum
 	{
-		PERMISSION_LEVEL_ADMIN 		= WebUsers::permissionLevel_t(-1),  ///< max permission level!
+		PERMISSION_LEVEL_ADMIN 		= static_cast<WebUsers::permissionLevel_t>(-1),  ///< max permission level!
 		PERMISSION_LEVEL_EXPERT   	= 100,
 		PERMISSION_LEVEL_USER     	= 10,
 		PERMISSION_LEVEL_NOVICE   	= 1,
@@ -132,7 +132,7 @@ class WebUsers
 				return "";
 
 			char charTimeStr[10];
-			sprintf(charTimeStr, "%5.5d", int(lastModifierTime_ & 0xffff));
+			sprintf(charTimeStr, "%5.5d", static_cast<int>(lastModifierTime_ & 0xffff));
 			return charTimeStr;
 		} //end getNewAccountCode()
 

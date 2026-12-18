@@ -38,7 +38,7 @@ void Iterator::startPlanLog(const std::string& planName)
 		logDirectory = getenv("OTSDAQ_LOG_DIR");
 	else
 		logDirectory = std::string(__ENV__("USER_DATA")) + "/Logs";
-	const time_t now = time(0);
+	const time_t now = time(nullptr);
 	char         timestamp[32];
 	strftime(timestamp, sizeof(timestamp), "%Y%m%d-%H%M%S", localtime(&now));
 	planLogFilename = logDirectory + "/IteratorPlanLog." + timestamp + ".txt";
@@ -201,7 +201,7 @@ try
 	    WebUsers::DEFAULT_ITERATOR_USERNAME);  // this is a restricted username
 	// theConfigurationManager.init();
 	theConfigurationManager.getAllTableInfo(true /* refresh */,  // to prep all info
-	                                        0 /* accumulatedWarnings */,
+	                                        nullptr /* accumulatedWarnings */,
 	                                        "" /* errorFilterName */,
 	                                        false /* getGroupKeys */,
 	                                        false /* getGroupInfo */,
@@ -217,7 +217,7 @@ try
 
 	try
 	{
-		while(1)
+		while(true)
 		{
 			// Process:
 			//	- always "listen" for commands
@@ -276,7 +276,7 @@ try
 							__COUT_WARN__ << "Could not open Iterator history file: "
 							              << ITERATOR_PLAN_HISTORY_FILENAME << __E__;
 
-						if(theIteratorStruct.commandIndex_ == (unsigned int)-1)
+						if(theIteratorStruct.commandIndex_ == static_cast<unsigned int>(-1))
 						{
 							__COUT__ << "Starting plan '" << theIteratorStruct.activePlan_
 							         << ".'" << __E__;
@@ -329,7 +329,7 @@ try
 						        .type_;
 					else
 						iterator->activeCommandType_ = "";
-					iterator->activeCommandStartTime_ = time(0);  // reset on any change
+					iterator->activeCommandStartTime_ = time(nullptr);  // reset on any change
 
 					if(theIteratorStruct.commandIndex_ <
 					   theIteratorStruct.commandIterations_.size())
@@ -508,7 +508,7 @@ try
 				   theIteratorStruct.activePlan_ !=
 				       "")  // important, because after errors, still "running" until halt
 				{
-					if(theIteratorStruct.commandIndex_ == (unsigned int)-1)
+					if(theIteratorStruct.commandIndex_ == static_cast<unsigned int>(-1))
 					{
 						// initialize the running plan
 						// commandIndex_ stays -1 until loading succeeds, so a failure
@@ -603,7 +603,7 @@ try
 							                .type_
 							         << __E__;
 
-							theIteratorStruct.commandLogStartTime_ = time(0);
+							theIteratorStruct.commandLogStartTime_ = time(nullptr);
 							// REPEAT_LABEL moves commandIndex_; keep the dispatched one for the log
 							theIteratorStruct.commandLogIndex_ =
 							    theIteratorStruct.commandIndex_;
@@ -672,7 +672,7 @@ try
 							            .type_ +
 							        " took " +
 							        std::to_string(
-							            time(0) -
+							            time(nullptr) -
 							            theIteratorStruct.commandLogStartTime_) +
 							        " s");
 							++theIteratorStruct.commandIndex_;
@@ -706,7 +706,7 @@ try
 				        describeCommand(&theIteratorStruct,
 				                        theIteratorStruct.commandLogIndex_) +
 				        " after " +
-				        std::to_string(time(0) - theIteratorStruct.commandLogStartTime_) +
+				        std::to_string(time(nullptr) - theIteratorStruct.commandLogStartTime_) +
 				        " s : " + e.what());
 
 				// retry will call startCommand again; undo this attempt's pass count
@@ -737,7 +737,7 @@ try
 				        describeCommand(&theIteratorStruct,
 				                        theIteratorStruct.commandLogIndex_) +
 				        " after " +
-				        std::to_string(time(0) - theIteratorStruct.commandLogStartTime_) +
+				        std::to_string(time(nullptr) - theIteratorStruct.commandLogStartTime_) +
 				        " s : unknown exception");
 
 				// retry will call startCommand again; undo this attempt's pass count
@@ -1375,8 +1375,8 @@ bool Iterator::haltIterator(Iterator*               iterator,
 	}
 	else if(currentState == "Running")
 		errorStr = theSupervisor->attemptStateMachineTransition(
-		    0,
-		    0,
+		    nullptr,
+		    nullptr,
 		    RunControlStateMachine::ABORT_TRANSITION_NAME,
 		    fsmName,
 		    WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -1384,8 +1384,8 @@ bool Iterator::haltIterator(Iterator*               iterator,
 		    fsmCommandParameters);
 	else
 		errorStr = theSupervisor->attemptStateMachineTransition(
-		    0,
-		    0,
+		    nullptr,
+		    nullptr,
 		    RunControlStateMachine::HALT_TRANSITION_NAME,
 		    fsmName,
 		    WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -1600,8 +1600,8 @@ void Iterator::startCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 	if(currentState == RunControlStateMachine::CONFIGURED_STATE_NAME)
 		errorStr =
 		    iteratorStruct->theIterator_->theSupervisor_->attemptStateMachineTransition(
-		        0,
-		        0,
+		        nullptr,
+		        nullptr,
 		        RunControlStateMachine::START_TRANSITION_NAME,
 		        iteratorStruct->fsmName_,
 		        WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -1735,8 +1735,8 @@ void Iterator::startCommandConfigureAlias(IteratorWorkLoopStruct* iteratorStruct
 	if(currentState == RunControlStateMachine::INITIAL_STATE_NAME)
 		errorStr =
 		    iteratorStruct->theIterator_->theSupervisor_->attemptStateMachineTransition(
-		        0,
-		        0,
+		        nullptr,
+		        nullptr,
 		        RunControlStateMachine::INIT_TRANSITION_NAME,
 		        iteratorStruct->fsmName_,
 		        WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -1745,8 +1745,8 @@ void Iterator::startCommandConfigureAlias(IteratorWorkLoopStruct* iteratorStruct
 	else if(currentState == RunControlStateMachine::HALTED_STATE_NAME)
 		errorStr =
 		    iteratorStruct->theIterator_->theSupervisor_->attemptStateMachineTransition(
-		        0,
-		        0,
+		        nullptr,
+		        nullptr,
 		        RunControlStateMachine::CONFIGURE_TRANSITION_NAME,
 		        iteratorStruct->fsmName_,
 		        WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -1763,8 +1763,8 @@ void Iterator::startCommandConfigureAlias(IteratorWorkLoopStruct* iteratorStruct
 		else
 			errorStr = iteratorStruct->theIterator_->theSupervisor_
 			               ->attemptStateMachineTransition(
-			                   0,
-			                   0,
+			                   nullptr,
+			                   nullptr,
 			                   RunControlStateMachine::HALT_TRANSITION_NAME,
 			                   iteratorStruct->fsmName_,
 			                   WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -1812,8 +1812,8 @@ void Iterator::startCommandFSMTransition(IteratorWorkLoopStruct* iteratorStruct,
 
 	errorStr =
 	    iteratorStruct->theIterator_->theSupervisor_->attemptStateMachineTransition(
-	        0,
-	        0,
+	        nullptr,
+	        nullptr,
 	        transitionCommand,
 	        iteratorStruct->fsmName_,
 	        WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2132,8 +2132,8 @@ void Iterator::startCommandModifyActive(IteratorWorkLoopStruct* iteratorStruct)
 	                                 startValueStr.find('.') != std::string::npos))
 	{
 		// handle as double
-		double startValue = strtod(startValueStr.c_str(), 0);
-		double stepSize   = strtod(stepSizeStr.c_str(), 0);
+		double startValue = strtod(startValueStr.c_str(), nullptr);
+		double stepSize   = strtod(stepSizeStr.c_str(), nullptr);
 
 		__COUT__ << "startValue " << startValue << std::endl;
 		__COUT__ << "stepSize " << stepSize << std::endl;
@@ -2210,8 +2210,8 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 		else if(currentState == "Running")  // launch transition to pause
 			errorStr = iteratorStruct->theIterator_->theSupervisor_
 			               ->attemptStateMachineTransition(
-			                   0,
-			                   0,
+			                   nullptr,
+			                   nullptr,
 			                   "Pause",
 			                   iteratorStruct->fsmName_,
 			                   WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2254,8 +2254,8 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 		        currentState == RunControlStateMachine::PAUSED_STATE_NAME)
 			errorStr = iteratorStruct->theIterator_->theSupervisor_
 			               ->attemptStateMachineTransition(
-			                   0,
-			                   0,
+			                   nullptr,
+			                   nullptr,
 			                   RunControlStateMachine::ABORT_TRANSITION_NAME,
 			                   iteratorStruct->fsmName_,
 			                   WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2265,8 +2265,8 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 		                            CONFIGURED_STATE_NAME)  // launch transition to halt
 			errorStr = iteratorStruct->theIterator_->theSupervisor_
 			               ->attemptStateMachineTransition(
-			                   0,
-			                   0,
+			                   nullptr,
+			                   nullptr,
 			                   RunControlStateMachine::HALT_TRANSITION_NAME,
 			                   iteratorStruct->fsmName_,
 			                   WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2297,8 +2297,8 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 		if(currentState == "Paused")  // launch transition to running
 			errorStr = iteratorStruct->theIterator_->theSupervisor_
 			               ->attemptStateMachineTransition(
-			                   0,
-			                   0,
+			                   nullptr,
+			                   nullptr,
 			                   RunControlStateMachine::RESUME_TRANSITION_NAME,
 			                   iteratorStruct->fsmName_,
 			                   WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2398,8 +2398,8 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 
 				errorStr = iteratorStruct->theIterator_->theSupervisor_
 				               ->attemptStateMachineTransition(
-				                   0,
-				                   0,
+				                   nullptr,
+				                   nullptr,
 				                   "Stop",
 				                   iteratorStruct->fsmName_,
 				                   WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2431,7 +2431,7 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 			if(remainingDurationInSeconds == iteratorStruct->originalDurationInSeconds_)
 			{
 				iteratorStruct->theIterator_->activeCommandStartTime_ =
-				    time(0);  // reset on any change
+				    time(nullptr);  // reset on any change
 				__COUT__ << "Starting run duration of " << remainingDurationInSeconds
 				         << " [s] at time = "
 				         << iteratorStruct->theIterator_->activeCommandStartTime_ << " "
@@ -2457,8 +2457,8 @@ bool Iterator::checkCommandRun(IteratorWorkLoopStruct* iteratorStruct)
 			errorStr =
 			    iteratorStruct->theIterator_->theSupervisor_
 			        ->attemptStateMachineTransition(
-			            0,
-			            0,
+			            nullptr,
+			            nullptr,
 			            "Stop",
 			            iteratorStruct->fsmName_,
 			            WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2513,7 +2513,7 @@ bool Iterator::checkCommandWait(IteratorWorkLoopStruct* iteratorStruct)
 	// If this is the first check, reset the command start time for the display
 	if(remainingDurationInSeconds == iteratorStruct->originalDurationInSeconds_)
 	{
-		iteratorStruct->theIterator_->activeCommandStartTime_ = time(0);
+		iteratorStruct->theIterator_->activeCommandStartTime_ = time(nullptr);
 		__COUT__ << "Starting wait duration of " << remainingDurationInSeconds
 		         << " [s] at time = "
 		         << iteratorStruct->theIterator_->activeCommandStartTime_ << " "
@@ -2591,8 +2591,8 @@ bool Iterator::checkCommandConfigure(IteratorWorkLoopStruct* iteratorStruct)
 	if(currentState == RunControlStateMachine::HALTED_STATE_NAME)
 		errorStr =
 		    iteratorStruct->theIterator_->theSupervisor_->attemptStateMachineTransition(
-		        0,
-		        0,
+		        nullptr,
+		        nullptr,
 		        "Configure",
 		        iteratorStruct->fsmName_,
 		        WebUsers::DEFAULT_ITERATOR_USERNAME /*fsmWindowName*/,
@@ -2711,7 +2711,7 @@ std::vector<IterateTable::Command> Iterator::generateIterationPlan(
 	//	Stop run numberOfRuns
 	//	loop
 
-	if(durationSeconds == (uint64_t)-1)
+	if(durationSeconds == static_cast<uint64_t>(-1))
 		numberOfRuns = 1;
 	__COUTV__(durationSeconds);
 	__COUTV__(numberOfRuns);
@@ -2741,7 +2741,7 @@ std::vector<IterateTable::Command> Iterator::generateIterationPlan(
 		        "0"));
 	}
 
-	if(durationSeconds == (uint64_t)-1)
+	if(durationSeconds == static_cast<uint64_t>(-1))
 	{
 		__COUT__ << "Open ended run..." << __E__;
 
@@ -3235,7 +3235,7 @@ void Iterator::getIterationPlanStatus(HttpXmlDocument& xmldoc)
 	xmldoc.addNumberElementToData("current_number_of_commands", activeNumberOfCommands_);
 	xmldoc.addTextElementToData("current_command_type", activeCommandType_);
 	xmldoc.addNumberElementToData("current_command_duration",
-	                              time(0) - activeCommandStartTime_);
+	                              time(nullptr) - activeCommandStartTime_);
 	xmldoc.addNumberElementToData("current_command_iteration", activeCommandIteration_);
 	for(const auto& depthIteration : depthIterationStack_)
 		xmldoc.addNumberElementToData("depth_iteration", depthIteration);
@@ -3317,7 +3317,7 @@ void Iterator::queueRemoteGatewayCommand(IteratorWorkLoopStruct* iteratorStruct,
 	remoteApp.fsmName          = iteratorStruct->fsmName_;
 	remoteApp.appInfo.status   = "Launching " + statusLabel;
 	remoteApp.appInfo.progress = 0;
-	remoteApp.commandSentTime  = time(0);
+	remoteApp.commandSentTime  = time(nullptr);
 
 	__COUT__ << "Remote command '" << command << "' queued for subsystem '"
 	         << remoteApp.appInfo.name << "'" << __E__;
@@ -3630,8 +3630,8 @@ Iterator::MacroLoopSpec Iterator::parseMacroLoopSpec(const std::string& inputArg
 				         (step.back() == 'f' || step.find('.') != std::string::npos)))
 				{
 					arg.type  = MacroLoopSpec::Arg::DOUBLE;
-					arg.dInit = strtod(init.c_str(), 0);
-					arg.dStep = strtod(step.c_str(), 0);
+					arg.dInit = strtod(init.c_str(), nullptr);
+					arg.dStep = strtod(step.c_str(), nullptr);
 				}
 				else
 				{
@@ -3745,9 +3745,9 @@ std::vector<std::pair<std::string, std::string>> Iterator::macroLoopIteration(
 				continue;  // lower dimension wins
 			std::string value =
 			    arg.type == MacroLoopSpec::Arg::LONG
-			        ? std::to_string(arg.lInit + arg.lStep * (long)counters[d])
+			        ? std::to_string(arg.lInit + arg.lStep * static_cast<long>(counters[d]))
 			    : arg.type == MacroLoopSpec::Arg::DOUBLE
-			        ? std::to_string(arg.dInit + arg.dStep * (double)counters[d])
+			        ? std::to_string(arg.dInit + arg.dStep * static_cast<double>(counters[d]))
 			        : arg.sVal;
 			argsIn.emplace_back(arg.name, value);
 		}
@@ -3855,14 +3855,14 @@ std::string Iterator::applyStepIndexToMacroArgs(IteratorWorkLoopStruct* iterator
 			    (init.back() == 'f' || init.find('.') != std::string::npos)) ||
 			   (step.size() &&
 			    (step.back() == 'f' || step.find('.') != std::string::npos)))
-				newInit = std::to_string(strtod(init.c_str(), 0) +
-				                         strtod(step.c_str(), 0) * stepIndex);
+				newInit = std::to_string(strtod(init.c_str(), nullptr) +
+				                         strtod(step.c_str(), nullptr) * stepIndex);
 			else
 			{
 				long initValue = 0, stepValue = 0;
 				StringMacros::getNumber(init, initValue);
 				StringMacros::getNumber(step, stepValue);
-				newInit = std::to_string(initValue + stepValue * (long)stepIndex);
+				newInit = std::to_string(initValue + stepValue * static_cast<long>(stepIndex));
 			}
 
 			__COUT_INFO__ << "Macro arg '" << name << "' pass " << stepIndex

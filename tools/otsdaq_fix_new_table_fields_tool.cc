@@ -124,7 +124,7 @@ void FixNewTableFields(int argc, char* argv[])
 	std::string activeIterateGroupName  = "";
 	std::string activeConfigGroupName   = "";
 
-	std::string nowTime = std::to_string(time(0));
+	std::string nowTime = std::to_string(time(nullptr));
 
 	std::string thenTime = "";
 	if(pathToSwapIn != "")  // get target then time
@@ -224,7 +224,7 @@ void FixNewTableFields(int argc, char* argv[])
 	if(pathToSwapIn != "")
 	{
 		DIR* dp;
-		if((dp = opendir(pathToSwapIn.c_str())) == 0)
+		if((dp = opendir(pathToSwapIn.c_str())) == nullptr)
 		{
 			__COUT__ << "ERROR:(" << errno << ").  Can't open directory: " << pathToSwapIn
 			         << __E__;
@@ -314,13 +314,13 @@ void FixNewTableFields(int argc, char* argv[])
 			                       groupPair.first.second,
 			                       false /*doActivate*/,
 			                       &memberMap /*memberMap*/,
-			                       0 /*progressBar*/,
+			                       nullptr /*progressBar*/,
 			                       &accumulateErrors,
 			                       &groupComment,
-			                       0,  //&groupAuthor,
-			                       0,  //&groupCreateTime,
+			                       nullptr,  //&groupAuthor,
+			                       nullptr,  //&groupCreateTime,
 			                       false /*doNotLoadMember*/,
-			                       0 /*groupTypeString*/,
+			                       nullptr /*groupTypeString*/,
 			                       &groupAliases);
 		}
 		catch(std::runtime_error& e)
@@ -472,7 +472,7 @@ void FixNewTableFields(int argc, char* argv[])
 			        "table fields \n\t and was created at this time \n\t %lu \t %s\n\n\n",
 			        currentDir.c_str(),
 			        moveToDir.c_str(),
-			        time(0),
+			        time(nullptr),
 			        buffer);
 
 			fclose(fp);
@@ -499,7 +499,7 @@ void FixNewTableFields(int argc, char* argv[])
 			        "This database %s \n\t was forced to new table fields \n\t at this "
 			        "time \n\t %lu \t %s\n\n\n",
 			        currentDir.c_str(),
-			        time(0),
+			        time(nullptr),
 			        buffer);
 
 			fclose(fp);
@@ -546,7 +546,7 @@ void FixNewTableFields(int argc, char* argv[])
 		                       activeGroupKeys[activeBackboneGroupName].second,
 		                       true /*doActivate*/,
 		                       &memberMap,
-		                       0 /*progressBar*/,
+		                       nullptr /*progressBar*/,
 		                       &accumulateErrors,
 		                       &groupComment);
 
@@ -698,7 +698,7 @@ void FixNewTableFields(int argc, char* argv[])
 		    activeBackboneGroupName /*groupName*/,
 		    memberMap,
 		    groupComment,
-		    0 /*groupAliases*/);  // Do we need groupAliases for backbone here?
+		    nullptr /*groupAliases*/);  // Do we need groupAliases for backbone here?
 
 		activeGroupKeys[activeBackboneGroupName].second = TableGroupKey(newGroupKey);
 

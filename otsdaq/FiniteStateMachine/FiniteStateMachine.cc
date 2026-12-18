@@ -71,7 +71,7 @@ std::string FiniteStateMachine::getCurrentStateName(void)
 ///	returns 0 if invalid (i.e. stateEntranceTime_ is not set - stateEntranceTime_ is
 /// initialized to 0)
 time_t FiniteStateMachine::getTimeInState(void) const
-{ return stateEntranceTime_ ? (time(0) - stateEntranceTime_) : 0; }
+{ return stateEntranceTime_ ? (time(nullptr) - stateEntranceTime_) : 0; }
 
 //==============================================================================
 std::string FiniteStateMachine::getCurrentTransitionName(const std::string& transition)
@@ -253,7 +253,7 @@ bool FiniteStateMachine::execTransition(const std::string&            transition
 				__GEN_COUT_ERR__ << error.str() << __E__;
 			}
 			inTransition_      = false;
-			stateEntranceTime_ = time(0);
+			stateEntranceTime_ = time(nullptr);
 			return true;
 		}
 		//		//XCEPT_RAISE (toolbox::fsm::exception::Exception, transition);
@@ -343,7 +343,7 @@ bool FiniteStateMachine::execTransition(const std::string&            transition
 	}
 
 	inTransition_      = false;
-	stateEntranceTime_ = time(0);
+	stateEntranceTime_ = time(nullptr);
 	return transitionSuccessful;
 }  // end execTransition()
 
@@ -368,5 +368,5 @@ void FiniteStateMachine::setInitialState(toolbox::fsm::State state)
 {
 	toolbox::fsm::FiniteStateMachine::setInitialState(state);
 	provenanceState_   = state;
-	stateEntranceTime_ = time(0);
+	stateEntranceTime_ = time(nullptr);
 }  // end setInitialState()

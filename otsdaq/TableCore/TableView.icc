@@ -247,7 +247,7 @@ void TableView::setValue(const T& value, unsigned int row, unsigned int col)
 
 	if(columnsInfo_[col].getDataType() == TableViewColumnInfo::DATATYPE_NUMBER)
 	{
-		std::stringstream ss;
+		std::stringstream ss; // NOLINT
 		ss << value;
 		theDataView_[row][col] = ss.str();
 	}

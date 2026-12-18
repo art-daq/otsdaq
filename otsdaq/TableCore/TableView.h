@@ -36,8 +36,8 @@ class TableView
 	unsigned int 								copyRows					(const std::string& author,
 																			 const TableView&   src,
 																			 unsigned int       srcOffsetRow              = 0,
-																			 unsigned int       srcRowsToCopy             = (unsigned int)-1,
-																			 unsigned int       destOffsetRow             = (unsigned int)-1,
+																			 unsigned int       srcRowsToCopy             = static_cast<unsigned int>(-1),
+																			 unsigned int       destOffsetRow             = static_cast<unsigned int>(-1),
 																			 unsigned char      generateUniqueDataColumns = false, ///< leave as unsigned char rather than
 																			 ///< bool, too many things (e.g. strings)
 																			 ///< evaluate successfully to bool values
@@ -100,7 +100,7 @@ class TableView
 	bool 										isEntryInGroupCol			(const unsigned int&    row,
 																			 const unsigned int&    groupCol,
 																			 const std::string&     groupNeedle,
-																			 std::set<std::string>* groupIDList = 0) const;
+																			 std::set<std::string>* groupIDList = nullptr) const;
 
   public:
 
@@ -171,7 +171,7 @@ public:
 	void 										setURIEncodedComment		(const std::string& uriComment);
 	void 										setAuthor					(const std::string& author);
 	void 										setCreationTime				(time_t t);
-	void 										setLastAccessTime			(time_t t = time(0));
+	void 										setLastAccessTime			(time_t t = time(nullptr));
 	void 										setLooseColumnMatching		(bool setValue);
 	void 										doGetSourceRawData			(bool setValue);
 	const std::string&							getSourceRawData			(void) { return sourceRawData_; }
@@ -196,7 +196,7 @@ public:
 																																///< bool, too many things (e.g. strings)
 																																///< evaluate successfully to bool values
 																			 const std::string&   baseNameAutoUID = "",
-																			 unsigned int 		  rowToAdd = (unsigned int)-1,  ///< returns index of added row, default is last row
+																			 unsigned int 		  rowToAdd = static_cast<unsigned int>(-1),  ///< returns index of added row, default is last row
 																			 std::string 		  childLinkIndex = "", 			///<to allow for handling TableViewColumnInfo::TYPE_UNIQUE_GROUP_DATA
 																			 std::string 		  groupId = "");
 	void 										deleteRow					(int r);

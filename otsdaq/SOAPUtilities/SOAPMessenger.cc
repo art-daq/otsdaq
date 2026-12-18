@@ -152,7 +152,7 @@ std::string SOAPMessenger::sendStatus(XDAQ_CONST_CALL xdaq::ApplicationDescripto
 	try
 	{
 		timeval tv;  // keep track of when the message comes
-		gettimeofday(&tv, NULL);
+		gettimeofday(&tv, nullptr);
 
 		std::stringstream ss;
 		SOAPParameters    parameters;

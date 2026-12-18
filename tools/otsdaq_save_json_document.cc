@@ -36,7 +36,7 @@
 
 using namespace ots;
 
-void SaveJSON_Document(int argc, char* argv[])
+void SaveJSON_Document(int argc, char* argv[]) // NOLINT
 {
 	__COUT__ << "=================================================\n";
 	__COUT__ << "=================================================\n";
@@ -100,7 +100,6 @@ void SaveJSON_Document(int argc, char* argv[])
 	    theInterface_->saveCustomJSON(json, argv[2]);
 	__COUT__ << "Done with JSON doc save as '" << savedDoc.first << "-v"
 	         << savedDoc.second << "'" << __E__;
-	return;
 }  //end SaveJSON_Document()
 
 int main(int argc, char* argv[])

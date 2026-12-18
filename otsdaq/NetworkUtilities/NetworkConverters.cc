@@ -51,8 +51,8 @@ std::string NetworkConverters::unsignedToStringIP(uint32_t value)
 //==============================================================================
 uint32_t NetworkConverters::stringToUnsignedIP(const std::string& value)
 {
-	return ((((uint32_t)value[0]) & 0xff) << 24) + ((((uint32_t)value[1]) & 0xff) << 16) +
-	       ((((uint32_t)value[2]) & 0xff) << 8) + (((uint32_t)value[3]) & 0xff);
+	return (((static_cast<uint32_t>(value[0])) & 0xff) << 24) + (((static_cast<uint32_t>(value[1])) & 0xff) << 16) +
+	       (((static_cast<uint32_t>(value[2])) & 0xff) << 8) + ((static_cast<uint32_t>(value[3])) & 0xff);
 }
 
 //==============================================================================
@@ -80,7 +80,7 @@ std::string NetworkConverters::unsignedToStringPort(uint16_t value)
 
 //==============================================================================
 uint16_t NetworkConverters::stringToUnsignedPort(const std::string& value)
-{ return ((((uint32_t)value[0]) & 0xff) << 8) + (((uint32_t)value[1]) & 0xff); }
+{ return (((static_cast<uint32_t>(value[0])) & 0xff) << 8) + ((static_cast<uint32_t>(value[1])) & 0xff); }
 
 //==============================================================================
 uint16_t NetworkConverters::unsignedToNetworkPort(uint16_t value) { return htons(value); }

@@ -77,7 +77,7 @@ FESlowControlsChannel::FESlowControlsChannel(FEVInterface*      interface,
     , hihiAlarmed_(false)
     , saveFullFileName_(savePath_ + "/" + saveFileRadix_ + "-" +
                         underscoreString(fullChannelName) + "-" +
-                        std::to_string(time(0)) + (saveBinaryFormat_ ? ".dat" : ".txt"))
+                        std::to_string(time(nullptr)) + (saveBinaryFormat_ ? ".dat" : ".txt"))
 {
 	__GEN_COUTV__(dataType);
 	__GEN_COUTV__(interface->getUniversalAddressSize());
@@ -400,7 +400,7 @@ void FESlowControlsChannel::convertStringToBuffer(const std::string& inString,
 
 		{  // print
 			__GEN_SS__ << "0x ";
-			for(int i = (int)buffer.size() - 1; i >= 0; --i)
+			for(int i = static_cast<int>(buffer.size()) - 1; i >= 0; --i)
 				ss << std::hex << (int)((buffer[i] >> 4) & 0xF)
 				   << (int)((buffer[i]) & 0xF) << " " << std::dec;
 			ss << __E__;
@@ -462,7 +462,7 @@ void FESlowControlsChannel::handleSample(const std::string& universalReadValue,
 
 	//////////////////////////////////////////////////
 
-	lastSampleTime_ = time(0);
+	lastSampleTime_ = time(nullptr);
 
 	if(recordChangesOnly_)
 	{
@@ -513,8 +513,8 @@ void FESlowControlsChannel::handleSample(const std::string& universalReadValue,
 
 		txBuffer += fullChannelName;
 
-		txBuffer.push_back((unsigned char)sample_.size());       // size in bytes
-		txBuffer.push_back((unsigned char)sizeOfDataTypeBits_);  // size in bits
+		txBuffer.push_back(static_cast<unsigned char>(sample_.size()));       // size in bytes
+		txBuffer.push_back(static_cast<unsigned char>(sizeOfDataTypeBits_));  // size in bits
 
 		txBuffer += sample_;
 		__GEN_COUT__ << "after txBuffer sz=" << txBuffer.size() << __E__;
@@ -572,10 +572,10 @@ void FESlowControlsChannel::handleSample(const std::string& universalReadValue,
 				       1,
 				       fpAggregate);  // name
 
-				unsigned char tmpChar = (unsigned char)sample_.size();
+				unsigned char tmpChar = static_cast<unsigned char>(sample_.size());
 				fwrite(&tmpChar, 1, 1, fpAggregate);  // size in bytes
 
-				tmpChar = (unsigned char)sizeOfDataTypeBits_;
+				tmpChar = static_cast<unsigned char>(sizeOfDataTypeBits_);
 				fwrite(&tmpChar, 1, 1, fpAggregate);                  // size in bits
 				fwrite(&sample_[0], sample_.size(), 1, fpAggregate);  // value
 			}
@@ -600,10 +600,10 @@ void FESlowControlsChannel::handleSample(const std::string& universalReadValue,
 							       1,
 							       fpAggregate);  // name
 
-							unsigned char tmpChar = (unsigned char)sample_.size();
+							unsigned char tmpChar = static_cast<unsigned char>(sample_.size());
 							fwrite(&tmpChar, 1, 1, fpAggregate);  // size in bytes
 
-							tmpChar = (unsigned char)sizeOfDataTypeBits_;
+							tmpChar = static_cast<unsigned char>(sizeOfDataTypeBits_);
 							fwrite(&tmpChar, 1, 1, fpAggregate);  // size in bits
 							fwrite(&(*alarmValueArray[i - 1])[0],
 							       (*alarmValueArray[i - 1]).size(),
@@ -877,7 +877,7 @@ void FESlowControlsChannel::extractSample()
 		__GEN_COUT__ << "Universal Read: "
 		             << BinaryStringMacros::binaryNumberToHexString(
 		                    universalReadValue, "0x", " ")
-		             << " at t=" << time(0) << __E__;
+		             << " at t=" << time(nullptr) << __E__;
 	}
 
 	sample_.resize(0);  // clear a la sample_ = "";
@@ -1126,8 +1126,8 @@ char FESlowControlsChannel::checkAlarms(std::string& txBuffer)
 				txBuffer += fullChannelName;
 
 				txBuffer.push_back(
-				    (unsigned char)(*alarmValueArray[i]).size());        // size in bytes
-				txBuffer.push_back((unsigned char)sizeOfDataTypeBits_);  // size in bits
+				    static_cast<unsigned char>((*alarmValueArray[i]).size()));        // size in bytes
+				txBuffer.push_back(static_cast<unsigned char>(sizeOfDataTypeBits_));  // size in bits
 
 				txBuffer += (*alarmValueArray[i]);
 				__GEN_COUT__ << "after txBuffer sz=" << txBuffer.size() << __E__;

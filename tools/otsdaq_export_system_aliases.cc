@@ -50,7 +50,7 @@ void ExportActiveSystemAliasTableGroups(int argc, char* argv[])
 	mkdir(exportPath.c_str(), 0755);
 
 	DIR* dp;
-	if((dp = opendir(exportPath.c_str())) == 0)
+	if((dp = opendir(exportPath.c_str())) == nullptr)
 	{
 		__COUT_ERR__ << "ERROR:(" << errno
 		             << ").  Can't open directory for export: " << exportPath
@@ -82,7 +82,7 @@ void ExportActiveSystemAliasTableGroups(int argc, char* argv[])
 	ConfigurationManagerRW  cfgMgrInst("export_admin");
 	ConfigurationManagerRW* cfgMgr = &cfgMgrInst;
 
-	if(0)
+	if(false)
 	{
 		std::string                             accumulatedWarnings;
 		const std::map<std::string, TableInfo>& allTableInfo =
@@ -101,7 +101,7 @@ void ExportActiveSystemAliasTableGroups(int argc, char* argv[])
 		}
 	}
 
-	if(1)
+	if(true)
 	{
 		std::string accumulatedWarnings;
 		cfgMgr->restoreActiveTableGroups(false /*throwErrors*/,
@@ -137,7 +137,7 @@ void ExportActiveSystemAliasTableGroups(int argc, char* argv[])
 	std::string activeIterateGroupName  = "";
 	std::string activeConfigGroupName   = "";
 
-	std::string nowTime = std::to_string(time(0));
+	std::string nowTime = std::to_string(time(nullptr));
 
 	// add active groups to set
 	std::map<std::string, std::pair<std::string, TableGroupKey>> activeGroupsMap =
@@ -260,7 +260,7 @@ void ExportActiveSystemAliasTableGroups(int argc, char* argv[])
 		//check if output directory already exists, and do not overwrite throw error
 		{
 			DIR* dp;
-			if((dp = opendir(groupPath.c_str())) != 0)
+			if((dp = opendir(groupPath.c_str())) != nullptr)
 			{
 				closedir(dp);
 				__COUT__ << "ERROR: Can't export to directory (already exists! Please "
@@ -304,8 +304,8 @@ void ExportActiveSystemAliasTableGroups(int argc, char* argv[])
 			cfgMgr->loadTableGroup(group.first.first,
 			                       group.first.second,
 			                       true /*doActivate*/,
-			                       0,  //&memberMap /*memberMap*/,
-			                       0 /*progressBar*/,
+			                       nullptr,  //&memberMap /*memberMap*/,
+			                       nullptr /*progressBar*/,
 			                       &accumulateErrors,
 			                       &groupComment,
 			                       &groupAuthor,

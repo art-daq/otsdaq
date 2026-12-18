@@ -31,7 +31,7 @@ TableBase::TableBase(const std::string& tableName, std::string* accumulatedExcep
               ? BACKBONE_MEMBER_MAX_VIEWS_IN_CACHE
               : 20)
     , tableName_(tableName)
-    , activeTableView_(0)
+    , activeTableView_(nullptr)
     , mockupTableView_(tableName)
 {
 	// December 2021 started seeing an issue where traceTID is found to be cleared to 0
@@ -147,7 +147,7 @@ TableBase::TableBase(bool specialTable, const std::string& specialTableName)
     : MAX_VIEWS_IN_CACHE(1)  // This is done, so that inheriting table classes could have
                              // varying amounts of cache
     , tableName_(specialTableName)
-    , activeTableView_(0)
+    , activeTableView_(nullptr)
     , mockupTableView_(specialTableName)
 {
 	// December 2021 started seeing an issue where traceTID is found to be cleared to 0
@@ -198,49 +198,49 @@ void TableBase::specialMetaTableConstructor()
 	                        "UnusedUID",
 	                        "UNUSED_UID",
 	                        TableViewColumnInfo::DATATYPE_NUMBER,
-	                        0 /*Default*/,
+	                        nullptr /*Default*/,
 	                        "",
-	                        0 /*Min*/,
-	                        0 /*Max*/,
-	                        0));
+	                        nullptr /*Min*/,
+	                        nullptr /*Max*/,
+	                        nullptr));
 	colInfo->push_back(TableViewColumnInfo(TableViewColumnInfo::TYPE_DATA,
 	                                       "GroupAliases",
 	                                       "GROUP_ALIASES",
 	                                       TableViewColumnInfo::DATATYPE_STRING,
-	                                       0 /*Default*/,
+	                                       nullptr /*Default*/,
 	                                       "",
-	                                       0 /*Min*/,
-	                                       0 /*Max*/,
-	                                       0));
+	                                       nullptr /*Min*/,
+	                                       nullptr /*Max*/,
+	                                       nullptr));
 	colInfo->push_back(TableViewColumnInfo(
 	    TableViewColumnInfo::TYPE_COMMENT,  // just to make init() happy
 	    TableViewColumnInfo::COL_NAME_COMMENT,
 	    "COMMENT_DESCRIPTION",
 	    TableViewColumnInfo::DATATYPE_STRING,
-	    0 /*Default*/,
+	    nullptr /*Default*/,
 	    "",
-	    0 /*Min*/,
-	    0 /*Max*/,
-	    0));
+	    nullptr /*Min*/,
+	    nullptr /*Max*/,
+	    nullptr));
 	colInfo->push_back(TableViewColumnInfo(
 	    TableViewColumnInfo::TYPE_AUTHOR,  // just to make init() happy
 	    "GroupAuthor",
 	    "AUTHOR",
 	    TableViewColumnInfo::DATATYPE_STRING,
-	    0 /*Default*/,
+	    nullptr /*Default*/,
 	    "",
-	    0 /*Min*/,
-	    0 /*Max*/,
-	    0));
+	    nullptr /*Min*/,
+	    nullptr /*Max*/,
+	    nullptr));
 	colInfo->push_back(TableViewColumnInfo(TableViewColumnInfo::TYPE_TIMESTAMP,
 	                                       "GroupCreationTime",
 	                                       "GROUP_CREATION_TIME",
 	                                       TableViewColumnInfo::DATATYPE_TIME,
-	                                       0 /*Default*/,
+	                                       nullptr /*Default*/,
 	                                       "",
-	                                       0 /*Min*/,
-	                                       0 /*Max*/,
-	                                       0));
+	                                       nullptr /*Min*/,
+	                                       nullptr /*Max*/,
+	                                       nullptr));
 	auto tmpVersion = createTemporaryView();
 	setActiveView(tmpVersion);
 	// only need this one and only row for all time
@@ -331,7 +331,7 @@ void TableBase::trimCache(unsigned int trimSize)
 {
 	// delete cached views, if necessary
 
-	if(trimSize == (unsigned int)-1)  // if -1, use MAX_VIEWS_IN_CACHE
+	if(trimSize == static_cast<unsigned int>(-1))  // if -1, use MAX_VIEWS_IN_CACHE
 		trimSize = MAX_VIEWS_IN_CACHE;
 
 	// int i = 0;
@@ -943,7 +943,7 @@ void TableBase::setTableDescription(const std::string& tableDescription)
 //==============================================================================
 /// deactivate
 ///	reset the active view
-void TableBase::deactivate() { activeTableView_ = 0; }
+void TableBase::deactivate() { activeTableView_ = nullptr; }
 
 //==============================================================================
 /// isActive
@@ -1898,11 +1898,11 @@ TableView* TableBase::getTemporaryView(TableVersion temporaryVersion)
 std::string TableBase::convertToCaps(std::string& str, bool isTableName)
 {
 	// append Table to be nice to user
-	unsigned int tablePos = (unsigned int)std::string::npos;
+	unsigned int tablePos = static_cast<unsigned int>(std::string::npos);
 	if(isTableName &&
 	   ((tablePos = str.find("Table")) != str.size() - strlen("Table") ||
 	    tablePos ==
-	        (unsigned int)std::string::npos))  //avoid case when tableName is length 4
+	        static_cast<unsigned int>(std::string::npos)))  //avoid case when tableName is length 4
 		str += "Table";
 
 	// create all caps name and validate
@@ -1925,7 +1925,7 @@ std::string TableBase::convertToCaps(std::string& str, bool isTableName)
 			capsStr += str[c];
 		}
 		else if(str[c] >= 'a' && str[c] <= 'z')
-			capsStr += char(str[c] - 32);  // capitalize
+			capsStr += static_cast<char>(str[c] - 32);  // capitalize
 		else if(str[c] >= '0' && str[c] <= '9')
 			capsStr += str[c];  // allow numbers
 		else                    // error! non-alpha

@@ -26,7 +26,7 @@ using namespace ots;
 
 //==============================================================================
 NetworkDevice::NetworkDevice(std::string IPAddress, unsigned int IPPort)
-    : communicationInterface_(NULL)
+    : communicationInterface_(nullptr)
 {
 	// network stuff
 	deviceAddress_.sin_family = AF_INET;        // use IPv4 host byte order
@@ -75,7 +75,7 @@ int NetworkDevice::initSocket(std::string socketPort)
 	int  toPort            = LastSocketPort;
 
 	if(socketPort != "")
-		fromPort = toPort = strtol(socketPort.c_str(), 0, 10);
+		fromPort = toPort = strtol(socketPort.c_str(), nullptr, 10);
 
 	std::stringstream port;
 
@@ -85,7 +85,7 @@ int NetworkDevice::initSocket(std::string socketPort)
 		port << p;
 		__COUT__ << "Binding port: " << port.str() << std::endl;
 
-		if((status = getaddrinfo(NULL, port.str().c_str(), &hints, &res)) != 0)
+		if((status = getaddrinfo(nullptr, port.str().c_str(), &hints, &res)) != 0)
 		{
 			__COUT__ << "Getaddrinfo error status: " << status << std::endl;
 			continue;
@@ -134,7 +134,7 @@ int NetworkDevice::send(int socketDescriptor, const std::string& buffer)
 	          buffer.size(),
 	          0,
 	          (struct sockaddr*)&(deviceAddress_),
-	          sizeof(deviceAddress_)) < (int)(buffer.size()))
+	          sizeof(deviceAddress_)) < static_cast<int>(buffer.size()))
 	{
 		__COUT__ << "Error writing buffer" << std::endl;
 		return -1;
@@ -151,7 +151,7 @@ int NetworkDevice::receive(int socketDescriptor, std::string& buffer)
 	fd_set fileDescriptor;  // setup set for select()
 	FD_ZERO(&fileDescriptor);
 	FD_SET(socketDescriptor, &fileDescriptor);
-	select(socketDescriptor + 1, &fileDescriptor, 0, 0, &tv);
+	select(socketDescriptor + 1, &fileDescriptor, nullptr, nullptr, &tv);
 
 	if(FD_ISSET(socketDescriptor, &fileDescriptor))
 	{
@@ -193,7 +193,7 @@ int NetworkDevice::listen(int socketDescriptor, std::string& buffer)
 	fd_set fileDescriptor;  // setup set for select()
 	FD_ZERO(&fileDescriptor);
 	FD_SET(socketDescriptor, &fileDescriptor);
-	select(socketDescriptor + 1, &fileDescriptor, 0, 0, &tv);
+	select(socketDescriptor + 1, &fileDescriptor, nullptr, nullptr, &tv);
 
 	if(FD_ISSET(socketDescriptor, &fileDescriptor))
 	{
@@ -324,7 +324,7 @@ int NetworkDevice::getInterface(std::string ipAddress)
 	char host[NI_MAXHOST];
 
 	__COUT__ << "IP2: " << ipAddress << std::endl;
-	if(communicationInterface_ != 0)
+	if(communicationInterface_ != nullptr)
 	{
 		s = getnameinfo(communicationInterface_->ifa_addr,
 
@@ -335,7 +335,7 @@ int NetworkDevice::getInterface(std::string ipAddress)
 		                    sizeof(struct sockaddr_in6),
 		                host,
 		                NI_MAXHOST,
-		                NULL,
+		                nullptr,
 		                0,
 		                NI_NUMERICHOST);
 
@@ -355,7 +355,7 @@ int NetworkDevice::getInterface(std::string ipAddress)
 		else
 		{
 			delete communicationInterface_;
-			communicationInterface_ = NULL;
+			communicationInterface_ = nullptr;
 		}
 	}
 
@@ -379,9 +379,9 @@ int NetworkDevice::getInterface(std::string ipAddress)
 
 	bool found = false;
 
-	for(ifa = ifaddr; ifa != NULL && !found; ifa = ifa->ifa_next)
+	for(ifa = ifaddr; ifa != nullptr && !found; ifa = ifa->ifa_next)
 	{
-		if(ifa->ifa_addr == NULL)
+		if(ifa->ifa_addr == nullptr)
 			continue;
 
 		family = ifa->ifa_addr->sa_family;
@@ -397,7 +397,7 @@ int NetworkDevice::getInterface(std::string ipAddress)
 			                                    sizeof(struct sockaddr_in6),
 			                host,
 			                NI_MAXHOST,
-			                NULL,
+			                nullptr,
 			                0,
 			                NI_NUMERICHOST);
 

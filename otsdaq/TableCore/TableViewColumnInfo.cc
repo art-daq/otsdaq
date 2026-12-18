@@ -351,14 +351,14 @@ void TableViewColumnInfo::extractBitMapInfo()
 		bitMapInfoP_->absMinColor_ = dataChoices_[10];
 		bitMapInfoP_->absMaxColor_ = dataChoices_[11];
 
-		bitMapInfoP_->rowsAscending_ = dataChoices_[12] == "Yes" ? 1 : 0;
-		bitMapInfoP_->colsAscending_ = dataChoices_[13] == "Yes" ? 1 : 0;
-		bitMapInfoP_->snakeRows_     = dataChoices_[14] == "Yes" ? 1 : 0;
-		bitMapInfoP_->snakeCols_     = dataChoices_[15] == "Yes" ? 1 : 0;
+		bitMapInfoP_->rowsAscending_ = dataChoices_[12] == "Yes" ? true : false;
+		bitMapInfoP_->colsAscending_ = dataChoices_[13] == "Yes" ? true : false;
+		bitMapInfoP_->snakeRows_     = dataChoices_[14] == "Yes" ? true : false;
+		bitMapInfoP_->snakeCols_     = dataChoices_[15] == "Yes" ? true : false;
 
-		bitMapInfoP_->snakeCols_ = dataChoices_[15] == "Yes" ? 1 : 0;
+		bitMapInfoP_->snakeCols_ = dataChoices_[15] == "Yes" ? true : false;
 		if(dataChoices_.size() > 16)
-			bitMapInfoP_->floatingPoint_ = dataChoices_[16] == "Yes" ? 1 : 0;
+			bitMapInfoP_->floatingPoint_ = dataChoices_[16] == "Yes" ? true : false;
 		if(dataChoices_.size() > 17)
 			bitMapInfoP_->mapToStrings_ = dataChoices_[17];
 

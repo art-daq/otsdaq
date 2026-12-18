@@ -23,7 +23,7 @@ TableView::TableView(const std::string& tableName)
     , version_(TableVersion::INVALID)
     , comment_("")
     , author_("")
-    , creationTime_(time(0))
+    , creationTime_(time(nullptr))
     , lastAccessTime_(0)
     , colUID_(INVALID)
     , colStatus_(INVALID)
@@ -72,7 +72,7 @@ TableView& TableView::copy(const TableView&   src,
 	comment_ = src.comment_;
 	author_  = author;  // take new author
 	// creationTime_ 	= time(0); //don't change creation time
-	lastAccessTime_ = time(0);
+	lastAccessTime_ = time(nullptr);
 
 	// can not use operator= for TableViewColumn (it is a const class)
 	// columnsInfo_ = src.columnsInfo_;
@@ -135,7 +135,7 @@ unsigned int TableView::copyRows(const std::string& author,
 	__COUTTV__(srcOffsetRow);
 	__COUTTV__(srcRowsToCopy);
 
-	unsigned int retRow = (unsigned int)-1;
+	unsigned int retRow = static_cast<unsigned int>(-1);
 
 	// check that column sizes match
 	if(src.getNumberOfColumns() != getNumberOfColumns())
@@ -159,7 +159,7 @@ unsigned int TableView::copyRows(const std::string& author,
 		                       baseNameAutoUID /*baseNameAutoUID*/,
 		                       destOffsetRow);  // add and get row created
 
-		if(retRow == (unsigned int)-1)
+		if(retRow == static_cast<unsigned int>(-1))
 			retRow = destOffsetRow;  // save row of first copied entry
 
 		// copy data
@@ -392,7 +392,7 @@ void TableView::init(void)
 		}
 
 		// check that any TYPE_UNIQUE_DATA columns are really unique (no repeats)
-		colPos = (unsigned int)-1;
+		colPos = static_cast<unsigned int>(-1);
 		while((colPos = findColByType(TableViewColumnInfo::TYPE_UNIQUE_DATA,
 		                              colPos + 1)) != INVALID)
 		{
@@ -424,7 +424,7 @@ void TableView::init(void)
 
 		// check that any TYPE_UNIQUE_GROUP_DATA columns are really unique fpr groups (no
 		// repeats)
-		colPos = (unsigned int)-1;
+		colPos = static_cast<unsigned int>(-1);
 		while((colPos = findColByType(TableViewColumnInfo::TYPE_UNIQUE_GROUP_DATA,
 		                              colPos + 1)) != INVALID)
 		{
@@ -1227,9 +1227,9 @@ const std::string& TableView::setUniqueColumnValue(
 			// extract number
 			sscanf(numString.c_str(), "%u", &index);
 
-			if((int)index > maxUniqueData)
+			if(static_cast<int>(index) > maxUniqueData)
 			{
-				maxUniqueData = (int)index;
+				maxUniqueData = static_cast<int>(index);
 
 				if(baseValueAsString == "")
 					baseValueAsString = tmpString;  // assume a value for base string
@@ -1765,7 +1765,7 @@ std::set<std::string> TableView::getSetOfGroupIDs(const unsigned int& c,
 	// unsigned int i = 0;
 	// unsigned int j = 0;
 
-	if(r != (unsigned int)-1)
+	if(r != static_cast<unsigned int>(-1))
 	{
 		if(r >= getNumberOfRows())
 		{
@@ -2162,7 +2162,7 @@ void TableView::print(std::ostream& out /* = std::cout */) const
 	out << "\t\tNumber of Rows " << getNumberOfRows() << __E__;
 
 	out << "Columns:\t";
-	for(int i = 0; i < (int)columnsInfo_.size(); ++i)
+	for(int i = 0; i < static_cast<int>(columnsInfo_.size()); ++i)
 		out << i << ":" << columnsInfo_[i].getName() << ":"
 		    << columnsInfo_[i].getStorageName() << ":" << columnsInfo_[i].getType() << ":"
 		    << columnsInfo_[i].getDataType() << "\t ";
@@ -2171,10 +2171,10 @@ void TableView::print(std::ostream& out /* = std::cout */) const
 	out << "Rows:" << __E__;
 	// int         num;
 	std::string val;
-	for(int r = 0; r < (int)getNumberOfRows(); ++r)
+	for(int r = 0; r < static_cast<int>(getNumberOfRows()); ++r)
 	{
 		out << (int)r << ":\t";
-		for(int c = 0; c < (int)getNumberOfColumns(); ++c)
+		for(int c = 0; c < static_cast<int>(getNumberOfColumns()); ++c)
 		{
 			out << (int)c << ":";
 
@@ -2189,7 +2189,7 @@ void TableView::print(std::ostream& out /* = std::cout */) const
 					choiceIndex = 0;
 				else
 				{
-					for(int i = 0; i < (int)choices.size(); ++i)
+					for(int i = 0; i < static_cast<int>(choices.size()); ++i)
 						if(val == choices[i])
 							choiceIndex = i + 1;
 				}
@@ -2271,11 +2271,11 @@ void TableView::printJSON(std::ostream& out /* = std::cout */) const
 	// USELESS... out << "\"NUM_OF_ROWS\" : " <<  getNumberOfRows() << ",\n";
 
 	out << "\"COL_TYPES\" : {\n";
-	for(int c = 0; c < (int)getNumberOfColumns(); ++c)
+	for(int c = 0; c < static_cast<int>(getNumberOfColumns()); ++c)
 	{
 		out << "\t\t\"" << columnsInfo_[c].getStorageName() << "\" : ";
 		out << "\"" << columnsInfo_[c].getDataType() << "\"";
-		if(c + 1 < (int)getNumberOfColumns())
+		if(c + 1 < static_cast<int>(getNumberOfColumns()))
 			out << ",";
 		out << "\n";
 	}
@@ -2283,22 +2283,22 @@ void TableView::printJSON(std::ostream& out /* = std::cout */) const
 
 	out << "\"DATA_SET\" : [\n";
 	// int num;
-	for(int r = 0; r < (int)getNumberOfRows(); ++r)
+	for(int r = 0; r < static_cast<int>(getNumberOfRows()); ++r)
 	{
 		out << "\t{\n";
-		for(int c = 0; c < (int)getNumberOfColumns(); ++c)
+		for(int c = 0; c < static_cast<int>(getNumberOfColumns()); ++c)
 		{
 			out << "\t\t\"" << columnsInfo_[c].getStorageName() << "\" : ";
 
 			out << "\"" << getEscapedValueAsString(r, c, false)
 			    << "\"";  // do not convert env variables
 
-			if(c + 1 < (int)getNumberOfColumns())
+			if(c + 1 < static_cast<int>(getNumberOfColumns()))
 				out << ",";
 			out << "\n";
 		}
 		out << "\t}";
-		if(r + 1 < (int)getNumberOfRows())
+		if(r + 1 < static_cast<int>(getNumberOfRows()))
 			out << ",";
 		out << "\n";
 	}
@@ -2331,7 +2331,7 @@ void TableView::printCSV(std::ostream&      out /* = std::cout */,
 		}  //end special GROUP CACHE table construction
 	}  //end handle special GROUP CACHE table
 
-	for(int c = 0; includeColumnNames && c < (int)getNumberOfColumns(); ++c)
+	for(int c = 0; includeColumnNames && c < static_cast<int>(getNumberOfColumns()); ++c)
 	{
 		if(c)
 			out << valueDelimeter;
@@ -2340,9 +2340,9 @@ void TableView::printCSV(std::ostream&      out /* = std::cout */,
 	if(includeColumnNames)
 		out << recordDelimeter;
 
-	for(int r = 0; r < (int)getNumberOfRows(); ++r)
+	for(int r = 0; r < static_cast<int>(getNumberOfRows()); ++r)
 	{
-		for(int c = 0; c < (int)getNumberOfColumns(); ++c)
+		for(int c = 0; c < static_cast<int>(getNumberOfColumns()); ++c)
 		{
 			if(c)
 				out << valueDelimeter;
@@ -2425,9 +2425,9 @@ int TableView::fillFromJSON(const std::string& json)
 	unsigned int startString = 0, startNumber = 0, endNumber = -1;
 	unsigned int bracketCount   = 0;
 	unsigned int sqBracketCount = 0;
-	bool         inQuotes       = 0;
-	bool         newString      = 0;
-	bool         newValue       = 0;
+	bool         inQuotes       = false;
+	bool         newString      = false;
+	bool         newValue       = false;
 	// bool              isDataArray = 0;
 	bool              keyIsMatch, keyIsComment;
 	unsigned int      keyIsMatchIndex, keyIsMatchStorageIndex, keyIsMatchCommentIndex;
@@ -2460,7 +2460,7 @@ int TableView::fillFromJSON(const std::string& json)
 			{
 				extractedString = StringMacros::restoreJSONStringEntities(
 				    json.substr(startString + 1, i - startString - 1));
-				newString = 1;  // have new string!
+				newString = true;  // have new string!
 			}
 			break;
 		case ':':
@@ -2479,7 +2479,7 @@ int TableView::fillFromJSON(const std::string& json)
 			jsonPathType.push_back('K');
 			jsonPath.push_back(extractedString);
 			startNumber = i;
-			newString   = 0;   // clear flag
+			newString   = false;   // clear flag
 			endNumber   = -1;  // reset end number index
 			break;
 
@@ -2512,7 +2512,7 @@ int TableView::fillFromJSON(const std::string& json)
 				currVal = extractedString;
 			else  // number value
 			{
-				if(endNumber == (unsigned int)-1 ||  // take i as end number if needed
+				if(endNumber == static_cast<unsigned int>(-1) ||  // take i as end number if needed
 				   endNumber <= startNumber)
 					endNumber = i;
 				// extract number value
@@ -2527,7 +2527,7 @@ int TableView::fillFromJSON(const std::string& json)
 			if(jsonPathType[jsonPathType.size() - 1] == 'K')  // this is the value to key
 			{
 				currKey  = jsonPath[jsonPathType.size() - 1];
-				newValue = 1;  // new value to consider!
+				newValue = true;  // new value to consider!
 
 				// pop key
 				lastPopType = 'K';
@@ -2551,7 +2551,7 @@ int TableView::fillFromJSON(const std::string& json)
 						return -1;
 					}
 
-				newValue = 1;  // new value to consider!
+				newValue = true;  // new value to consider!
 				               // isDataArray = 1;
 			}
 			else  // { is an error
@@ -2590,7 +2590,7 @@ int TableView::fillFromJSON(const std::string& json)
 					currVal = extractedString;
 				else  // number value
 				{
-					if(endNumber == (unsigned int)-1 ||  // take i as end number if needed
+					if(endNumber == static_cast<unsigned int>(-1) ||  // take i as end number if needed
 					   endNumber <= startNumber)
 						endNumber = i;
 					// extract val
@@ -2600,7 +2600,7 @@ int TableView::fillFromJSON(const std::string& json)
 						currVal =
 						    json.substr(startNumber + 1, endNumber - startNumber - 1);
 				}
-				newValue = 1;  // new value to consider!
+				newValue = true;  // new value to consider!
 				// pop key
 				jsonPath.pop_back();
 				jsonPathType.pop_back();
@@ -2642,7 +2642,7 @@ int TableView::fillFromJSON(const std::string& json)
 				currVal = extractedString;
 			else  // number value
 			{
-				if(endNumber == (unsigned int)-1 ||  // take i as end number if needed
+				if(endNumber == static_cast<unsigned int>(-1) ||  // take i as end number if needed
 				   endNumber <= startNumber)
 					endNumber = i;
 				// extract val
@@ -2683,7 +2683,7 @@ int TableView::fillFromJSON(const std::string& json)
 		case '\r':
 			if(inQuotes)
 				break;  // skip if in quote
-			if(startNumber != (unsigned int)-1 && endNumber == (unsigned int)-1)
+			if(startNumber != static_cast<unsigned int>(-1) && endNumber == static_cast<unsigned int>(-1))
 				endNumber = i;
 			startNumber = i;
 			break;
@@ -2747,7 +2747,7 @@ int TableView::fillFromJSON(const std::string& json)
 					else if(matchedKey == CV_JSON_FILL_AUTHOR)
 						setAuthor(currVal);
 					else if(matchedKey == CV_JSON_FILL_CREATION_TIME)
-						setCreationTime(strtol(currVal.c_str(), 0, 10));
+						setCreationTime(strtol(currVal.c_str(), nullptr, 10));
 				}
 				else if(currDepth == 2)
 				{
@@ -2757,7 +2757,7 @@ int TableView::fillFromJSON(const std::string& json)
 					sourceColumnNames_.emplace(currKey);
 				}
 			}
-			else if(matchedKey != (unsigned int)-1)
+			else if(matchedKey != static_cast<unsigned int>(-1))
 			{
 				if(dbg)
 					__COUTT__ << "New Data for:: key[" << matchedKey << "]-"
@@ -2788,7 +2788,7 @@ int TableView::fillFromJSON(const std::string& json)
 					break;
 				case CV_JSON_FILL_CREATION_TIME:
 					if(currDepth == 1)
-						setCreationTime(strtol(currVal.c_str(), 0, 10));
+						setCreationTime(strtol(currVal.c_str(), nullptr, 10));
 					break;
 					// case CV_JSON_FILL_COL_TYPES:
 					//
@@ -2980,8 +2980,8 @@ int TableView::fillFromJSON(const std::string& json)
 
 			// clean up handling of new value
 
-			newString = 0;  // toggle flag
-			newValue  = 0;  // toggle flag
+			newString = false;  // toggle flag
+			newValue  = false;  // toggle flag
 			// isDataArray = 0;
 			endNumber = -1;  // reset end number index
 		}
@@ -3157,7 +3157,7 @@ void TableView::fillFromCSV(const std::string& data,
 		}
 		else if(c == rowDelimter && !insideQuotes)
 		{
-			if(col == 0 && row >= (int)getNumberOfRows())
+			if(col == 0 && row >= static_cast<int>(getNumberOfRows()))
 				addRow(author);
 			setValueAsString(StringMacros::trim(currentValue), row, col);
 			++col;
@@ -3181,7 +3181,7 @@ void TableView::fillFromCSV(const std::string& data,
 				{
 					//enforce author and timestamp not from CSV data
 					setValue(author, row, authorCol);
-					setValue(time(0), row, timestampCol);
+					setValue(time(nullptr), row, timestampCol);
 				}
 
 				col = 0;
@@ -3213,7 +3213,7 @@ void TableView::fillFromCSV(const std::string& data,
 		{
 			//enforce author and timestamp not from CSV data
 			setValue(author, row, authorCol);
-			setValue(time(0), row, timestampCol);
+			setValue(time(nullptr), row, timestampCol);
 		}
 
 		col = 0;
@@ -3270,22 +3270,22 @@ int TableView::fillFromEncodedCSV(const std::string& data,
 	int          timestampCol      = findColByType(TableViewColumnInfo::TYPE_TIMESTAMP);
 	// std::string valueStr, tmpTimeStr, originalValueStr;
 
-	while(k != (int)(std::string::npos))
+	while(k != static_cast<int>(std::string::npos))
 	{
 		rowWasModified = false;
-		if(r >= (int)getNumberOfRows())
+		if(r >= static_cast<int>(getNumberOfRows()))
 		{
 			addRow();
 			//__COUT__ << "Row added" << __E__;
 			rowWasModified = true;
 		}
 
-		while(j < k && j != (int)(std::string::npos))
+		while(j < k && j != static_cast<int>(std::string::npos))
 		{
 			//__COUT__ << "Col " << (int)c << __E__;
 
 			// skip last 2 columns
-			if(c >= (int)getNumberOfColumns() - 2)
+			if(c >= static_cast<int>(getNumberOfColumns()) - 2)
 			{
 				i = j + 1;
 				j = data.find(',', i);  // find next cell delimiter
@@ -3306,7 +3306,7 @@ int TableView::fillFromEncodedCSV(const std::string& data,
 		{
 			__COUTT__ << "Row=" << (int)r << " was modified!" << __E__;
 			setValue(author, r, authorCol);
-			setValue(time(0), r, timestampCol);
+			setValue(time(nullptr), r, timestampCol);
 		}
 
 		if(rowWasModified)
@@ -3321,7 +3321,7 @@ int TableView::fillFromEncodedCSV(const std::string& data,
 	}
 
 	// delete excess rows
-	while(r < (int)getNumberOfRows())
+	while(r < static_cast<int>(getNumberOfRows()))
 	{
 		deleteRow(r);
 		__COUT__ << "Row deleted: " << (int)r << __E__;
@@ -3394,7 +3394,7 @@ bool TableView::setURIEncodedValue(const std::string&  value,
 {
 	if(!(c < columnsInfo_.size() && r < getNumberOfRows()))
 	{
-		__SS__ << "Invalid row (" << (int)r << ") col (" << (int)c << ") requested!"
+		__SS__ << "Invalid row (" << static_cast<int>(r) << ") col (" << static_cast<int>(c) << ") requested!"
 		       << "Number of Rows = " << getNumberOfRows()
 		       << "Number of Columns = " << columnsInfo_.size() << __E__;
 		print(ss);
@@ -3442,7 +3442,7 @@ bool TableView::setURIEncodedValue(const std::string&  value,
 		//					rowWasModified = true;
 		//				}
 
-		setValue(time_t(strtol(valueStr.c_str(), 0, 10)), r, c);
+		setValue(time_t(strtol(valueStr.c_str(), nullptr, 10)), r, c);
 	}
 	else
 		theDataView_[r][c] = valueStr;
@@ -3454,11 +3454,11 @@ bool TableView::setURIEncodedValue(const std::string&  value,
 	// if row was modified, assign author and timestamp
 	if(author != "" && rowWasModified)
 	{
-		__COUT__ << "Row=" << (int)r << " was modified!" << __E__;
+		__COUT__ << "Row=" << static_cast<int>(r) << " was modified!" << __E__;
 		int authorCol    = findColByType(TableViewColumnInfo::TYPE_AUTHOR);
 		int timestampCol = findColByType(TableViewColumnInfo::TYPE_TIMESTAMP);
 		setValue(author, r, authorCol);
-		setValue(time(0), r, timestampCol);
+		setValue(time(nullptr), r, timestampCol);
 	}
 
 	return rowWasModified;
@@ -3491,7 +3491,7 @@ unsigned int TableView::addRow(
     std::string        groupId /* = "" */)
 {
 	// default to last row
-	if(rowToAdd == (unsigned int)-1)
+	if(rowToAdd == static_cast<unsigned int>(-1))
 		rowToAdd = getNumberOfRows();
 
 	theDataView_.resize(getNumberOfRows() + 1,
@@ -3500,7 +3500,7 @@ unsigned int TableView::addRow(
 	// shift data down the table if necessary
 	for(unsigned int r = getNumberOfRows() - 2; r >= rowToAdd; --r)
 	{
-		if(r == (unsigned int)-1)
+		if(r == static_cast<unsigned int>(-1))
 			break;  // quit wrap around case
 		for(unsigned int col = 0; col < getNumberOfColumns(); ++col)
 			theDataView_[r + 1][col] = theDataView_[r][col];
@@ -3555,7 +3555,7 @@ unsigned int TableView::addRow(
 		int authorCol    = findColByType(TableViewColumnInfo::TYPE_AUTHOR);
 		int timestampCol = findColByType(TableViewColumnInfo::TYPE_TIMESTAMP);
 		setValue(author, rowToAdd, authorCol);
-		setValue(time(0), rowToAdd, timestampCol);
+		setValue(time(nullptr), rowToAdd, timestampCol);
 	}
 
 	return rowToAdd;
@@ -3566,7 +3566,7 @@ unsigned int TableView::addRow(
 ///	throws exception on failure
 void TableView::deleteRow(int r)
 {
-	if(r >= (int)getNumberOfRows())
+	if(r >= static_cast<int>(getNumberOfRows()))
 	{
 		// out of bounds
 		__SS__ << "Row " << (int)r
@@ -3601,7 +3601,7 @@ bool TableView::getChildLink(
 {
 	if(!(c < columnsInfo_.size()))
 	{
-		__SS__ << "Invalid col (" << (int)c << ") requested for child link!" << __E__;
+		__SS__ << "Invalid col (" << static_cast<int>(c) << ") requested for child link!" << __E__;
 		__SS_THROW__;
 	}
 

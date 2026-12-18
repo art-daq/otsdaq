@@ -166,7 +166,7 @@ std::string CodeEditor::safeExtensionString(const std::string& extension)
 			retExt += extension[i] + 32;  // make lowercase
 		else if(i > 0 || extension[i] != '.')
 		{
-			__SS__ << "Invalid extension non-alpha " << int(extension[i]) << " found!"
+			__SS__ << "Invalid extension non-alpha " << static_cast<int>(extension[i]) << " found!"
 			       << __E__;
 			__SS_ONLY_THROW__;
 		}
@@ -338,7 +338,7 @@ void CodeEditor::getPathContent(const std::string& basepath,
 	while((entry = readdir(pDIR)))
 	{
 		name = std::string(entry->d_name);
-		type = int(entry->d_type);
+		type = static_cast<int>(entry->d_type);
 
 		__COUTS__(2) << type << " " << name << "\n" << std::endl;
 
@@ -759,7 +759,7 @@ void CodeEditor::writeFile(const std::string&        basepath,
 		__SS_THROW__;
 	}
 
-	if(insertPos == (unsigned long long)-1)
+	if(insertPos == static_cast<unsigned long long>(-1))
 		std::fwrite(&contents[0], 1, contents.size(), fp);
 	else  // do insert
 	{
@@ -781,10 +781,10 @@ void CodeEditor::writeFile(const std::string&        basepath,
 		}
 		fprintf(fp,
 		        "time=%lld author%s old-size=%lld new-size=%lld path=%s\n",
-		        (long long)time(0),
+		        static_cast<long long>(time(nullptr)),
 		        username.c_str(),
 		        oldSize,
-		        (long long)contents.size(),
+		        static_cast<long long>(contents.size()),
 		        fullpath.c_str());
 
 		fclose(fp);
@@ -998,7 +998,7 @@ CodeEditor::getSpecialsMap(void)
 		    while((entry = readdir(pDIR)))
 		    {
 			    name = std::string(entry->d_name);
-			    type = int(entry->d_type);
+			    type = static_cast<int>(entry->d_type);
 
 			    //__COUT__ << type << " " << name << "\n" << std::endl;
 

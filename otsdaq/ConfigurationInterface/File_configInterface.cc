@@ -45,7 +45,7 @@ std::set<TableVersion> FileConfigurationInterface::getVersions(
 
 	struct dirent* dirp;
 
-	if((dp = opendir(configDir.c_str())) == 0)
+	if((dp = opendir(configDir.c_str())) == nullptr)
 	{
 		__SS__ << "ERROR:(" << errno << ").  Can't open directory: " << configDir
 		       << std::endl;
@@ -61,7 +61,7 @@ std::set<TableVersion> FileConfigurationInterface::getVersions(
 	std::string                 dirName;
 	std::set<TableVersion>      dirNumbers;
 
-	while((dirp = readdir(dp)) != 0)
+	while((dirp = readdir(dp)) != nullptr)
 	{
 		if(dirp->d_type == isDir && dirp->d_name[0] != '.')
 		{
@@ -83,7 +83,7 @@ std::set<TableVersion> FileConfigurationInterface::getVersions(
 				continue;
 			}
 
-			dirNumbers.insert(TableVersion(strtol(dirp->d_name, 0, 10)));
+			dirNumbers.insert(TableVersion(strtol(dirp->d_name, nullptr, 10)));
 		}
 	}
 	closedir(dp);

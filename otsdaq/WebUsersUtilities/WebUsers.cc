@@ -364,8 +364,8 @@ bool WebUsers::checkRequestAccess(cgicc::Cgicc& /*cgi*/,
 		__COUT_INFO__ << "User (@" << userInfo.ip_
 		              << ") has insufficient permissions for requestType '"
 		              << userInfo.requestType_ << "' : user level is "
-		              << (unsigned int)userInfo.permissionLevel_ << ", "
-		              << (unsigned int)userInfo.permissionsThreshold_ << " required."
+		              << static_cast<unsigned int>(userInfo.permissionLevel_) << ", "
+		              << static_cast<unsigned int>(userInfo.permissionsThreshold_) << " required."
 		              << __E__;
 		return false;  // invalid permissions
 	}
@@ -811,7 +811,7 @@ bool WebUsers::loadDatabases()
 		          << std::setfill(' ') << std::setw(30) << Users_[ii].email_
 		          << "\tNAC: " << std::left << std::setfill(' ') << std::setw(5)
 		          << Users_[ii].getNewAccountCode()
-		          << "\tFailedCount: " << (int)Users_[ii].loginFailureCount_
+		          << "\tFailedCount: " << static_cast<int>(Users_[ii].loginFailureCount_)
 		          << "\tPermissions: "
 		          << StringMacros::mapToString(Users_[ii].permissions_) <<
 		    //"\tSalt: " << Users_[ii].salt_.size() << " " <<  Users_[ii].salt_ <<
@@ -884,7 +884,7 @@ void WebUsers::loadLoginFailureCounts()
 		{
 			if(user.userId_ == uid)
 			{
-				user.loginFailureCount_ = (unsigned char)count;
+				user.loginFailureCount_ = static_cast<unsigned char>(count);
 				break;
 			}
 		}
@@ -1325,7 +1325,7 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
 			         << StringMacros::mapToString(Users_[i].permissions_) << __E__;
 
 			// do not allow wrap around
-			if(++Users_[i].loginFailureCount_ != (unsigned char)-1)
+			if(++Users_[i].loginFailureCount_ != static_cast<unsigned char>(-1))
 				++Users_[i].loginFailureCount_;
 
 			if(Users_[i].loginFailureCount_ >= USERS_MAX_LOGIN_FAILURES)
@@ -1334,8 +1334,8 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
 
 			__COUT_INFO__ << "User/pw for user '" << user
 			              << "' was not correct (Failed Attempt #"
-			              << (int)Users_[i].loginFailureCount_ << " of "
-			              << (int)USERS_MAX_LOGIN_FAILURES << " allowed)." << __E__;
+			              << static_cast<int>(Users_[i].loginFailureCount_) << " of "
+			              << static_cast<int>(USERS_MAX_LOGIN_FAILURES) << " allowed)." << __E__;
 
 			__COUTV__(isInactiveForGroup(Users_[i].permissions_));
 			if(isInactiveForGroup(Users_[i].permissions_))
@@ -1343,7 +1343,7 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
 				__COUT_INFO__ << "Account '" << user
 				              << "' has been marked inactive due to too many failed "
 				                 "login attempts (Failed Attempt #"
-				              << (int)Users_[i].loginFailureCount_
+				              << static_cast<int>(Users_[i].loginFailureCount_)
 				              << ")! Note only admins can reactivate accounts." << __E__;
 				// Account lockout is a security-relevant state change that must
 				// persist across restarts, so save immediately
@@ -1999,7 +1999,7 @@ std::string WebUsers::createNewActiveSession(uint64_t           uid,
 std::string WebUsers::refreshCookieCode(unsigned int i, bool enableRefresh)
 {
 	// find most recent cookie for ActiveSessionIndex (should be deepest in vector always)
-	for(uint64_t j = ActiveSessions_.size() - 1; j != (uint64_t)-1;
+	for(uint64_t j = ActiveSessions_.size() - 1; j != static_cast<uint64_t>(-1);
 	    --j)  // reverse iterate vector
 		if(ActiveSessions_[j].userId_ == ActiveSessions_[i].userId_ &&
 		   ActiveSessions_[j].sessionIndex_ ==

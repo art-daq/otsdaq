@@ -227,11 +227,11 @@ std::string TableInfoReader::read(TableBase& table)
 	// Gennadiy...
 
 	// These environment variables are required
-	if(__ENV__("CONFIGURATION_TYPE") == NULL)
+	if(__ENV__("CONFIGURATION_TYPE") == nullptr)
 		__COUT__ << "Missing env variable: CONFIGURATION_TYPE. It must be set!" << __E__;
 	// if(__ENV__("CONFIGURATION_DATA_PATH") == NULL) __COUT__ << "Missing env variable:
 	// CONFIGURATION_DATA_PATH. It must be set!" << __E__;
-	if(__ENV__("TABLE_INFO_PATH") == NULL)
+	if(__ENV__("TABLE_INFO_PATH") == nullptr)
 		__COUT__ << "Missing env variable: TABLE_INFO_PATH. It must be set!" << __E__;
 
 	// example c++ setting of necessary environment variables
@@ -423,14 +423,14 @@ std::string TableInfoReader::read(TableBase& table)
 				    XML_TO_CHAR(
 				        columnElement->getAttribute(columnStorageNameAttributeTag_)),
 				    XML_TO_CHAR(columnElement->getAttribute(columnDataTypeAttributeTag_)),
-				    isDefaultValue ? &defaultValue : 0,
+				    isDefaultValue ? &defaultValue : nullptr,
 				    XML_TO_CHAR(
 				        columnElement->getAttribute(columnDataChoicesAttributeTag_)),
-				    isMinValue ? &minValue : 0,
-				    isMaxValue ? &maxValue : 0,
+				    isMinValue ? &minValue : nullptr,
+				    isMaxValue ? &maxValue : nullptr,
 				    allowIllegalColumns_
 				        ? &capturedException
-				        : 0));  // capture exception string if allowing illegal columns
+				        : nullptr));  // capture exception string if allowing illegal columns
 
 				// if error detected (this implies allowing illegal columns)
 				//	accumulate and return accumulated errors at end

@@ -180,7 +180,7 @@ void WizardSupervisor::init(void)
 		       "it appears that the connection to the database been lost") !=
 		   std::string::npos)
 		{
-			__COUT_ERR__ << "Error at time: " << time(0)
+			__COUT_ERR__ << "Error at time: " << time(nullptr)
 			             << ". DB connection appears to be down! Aborting..." << __E__;
 			throw;
 		}
@@ -204,12 +204,12 @@ void WizardSupervisor::requestIcons(xgi::Input* in, xgi::Output* out)
 	if(securityCode_.compare(submittedSequence) != 0)
 	{
 		__COUT__ << "Unauthorized Request made, security sequence doesn't match! "
-		         << time(0) << std::endl;
+		         << time(nullptr) << std::endl;
 		return;
 	}
 	else
 	{
-		__COUT__ << "*** Successfully authenticated security sequence @ " << time(0)
+		__COUT__ << "*** Successfully authenticated security sequence @ " << time(nullptr)
 		         << std::endl;
 	}
 	// SECURITY CHECK END ****
@@ -300,7 +300,7 @@ void WizardSupervisor::verification(xgi::Input* in, xgi::Output* out)
 {
 	cgicc::Cgicc cgi(in);
 	std::string  submittedSequence = CgiDataUtilities::getData(cgi, "code");
-	__COUT__ << "submittedSequence=" << submittedSequence << " " << time(0) << std::endl;
+	__COUT__ << "submittedSequence=" << submittedSequence << " " << time(nullptr) << std::endl;
 
 	std::string securityWarning = "";
 
@@ -315,7 +315,7 @@ void WizardSupervisor::verification(xgi::Input* in, xgi::Output* out)
 	{
 		// defaultSequence_ = false;
 		__COUT__ << "*** Successfully authenticated security sequence "
-		         << "@ " << time(0) << std::endl;
+		         << "@ " << time(nullptr) << std::endl;
 
 		if(defaultSequence_)
 		{
@@ -352,7 +352,7 @@ void WizardSupervisor::generateURL()
 			length = 4;  // don't allow shorter than 4
 		else
 			defaultSequence_ = false;
-		srand(time(0));  // randomize differently each "time"
+		srand(time(nullptr));  // randomize differently each "time"
 	}
 	else
 	{
@@ -579,13 +579,13 @@ void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 	if(securityCode_.compare(submittedSequence) != 0)
 	{
 		__COUT__ << "Unauthorized Request made, security sequence doesn't match! "
-		         << time(0) << std::endl;
+		         << time(nullptr) << std::endl;
 		*out << WebUsers::REQ_NO_PERMISSION_RESPONSE.c_str();
 		return;
 	}
 	else
 	{
-		__COUT__ << "***Successfully authenticated security sequence. " << time(0)
+		__COUT__ << "***Successfully authenticated security sequence. " << time(nullptr)
 		         << std::endl;
 	}
 	// SECURITY CHECK END ****
@@ -1051,7 +1051,7 @@ void WizardSupervisor::cleanUpPreviews()
 				}
 			sscanf(entry->d_name, "%li", &dirCreateTime);
 
-			if((time(0) - dirCreateTime) > USER_DATA_EXPIRATION_TIME)
+			if((time(nullptr) - dirCreateTime) > USER_DATA_EXPIRATION_TIME)
 			{
 				__COUT__ << "Expired" << std::endl;
 
@@ -1088,7 +1088,7 @@ void WizardSupervisor::savePostPreview(std::string& /*subject*/,
 	char fileIndex[40];
 	sprintf(fileIndex,
 	        "%lu_%lu",
-	        time(0),
+	        time(nullptr),
 	        clock());  // create unique time label for entry time(0)_clock()
 	std::string userDataPath =
 	    (std::string)USER_IMPORT_EXPORT_PATH + (std::string)fileIndex;

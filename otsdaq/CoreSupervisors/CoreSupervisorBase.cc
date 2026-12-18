@@ -233,7 +233,7 @@ try
 	// else xml request type
 
 	std::chrono::steady_clock::time_point requestStart = std::chrono::steady_clock::now();
-	time_t                                requestStartTime = time(0);
+	time_t                                requestStartTime = time(nullptr);
 
 	try
 	{
@@ -314,7 +314,7 @@ try
 
 	__SUP_COUTT__ << "Total '" << requestType << "' xml request time: "
 	              << artdaq::TimeUtils::GetElapsedTime(requestStart) << " = "
-	              << time(0) - requestStartTime << __E__;
+	              << time(nullptr) - requestStartTime << __E__;
 }  // end requestWrapper()
 catch(const std::runtime_error& e)
 {
@@ -1161,15 +1161,15 @@ void CoreSupervisorBase::configureInit(bool attemptSkipIfGroupUnchanged /* = fal
 		    theGroup.first,
 		    theGroup.second,
 		    true /*doActivate*/,
-		    0 /*groupMembers      */,
-		    0 /*progressBar       */,
-		    0 /*accumulateWarnings*/,
-		    0 /*groupComment      */,
-		    0 /*groupAuthor       */,
-		    0 /*groupCreateTime   */,
+		    nullptr /*groupMembers      */,
+		    nullptr /*progressBar       */,
+		    nullptr /*accumulateWarnings*/,
+		    nullptr /*groupComment      */,
+		    nullptr /*groupAuthor       */,
+		    nullptr /*groupCreateTime   */,
 		    false /*doNotLoadMember */,
-		    0 /*groupTypeString */,
-		    0 /*groupAliases */,
+		    nullptr /*groupTypeString */,
+		    nullptr /*groupAliases */,
 		    ConfigurationManager::LoadGroupType::ALL_TYPES,
 		    true /*ignoreVersionTracking*/,
 		    mergeInTables /* mergeInTables */,
@@ -1252,7 +1252,7 @@ void CoreSupervisorBase::transitionConfiguringFSMs()
 		for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 		{
 			// if one state machine is doing a sub-iteration, then target that one
-			if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+			if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 			   i != subIterationWorkStateMachineIndex_)
 				continue;  // skip those not in the sub-iteration
 
@@ -1324,7 +1324,7 @@ void CoreSupervisorBase::transitionHalting(toolbox::Event::Reference /*event*/)
 		for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 		{
 			// if one state machine is doing a sub-iteration, then target that one
-			if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+			if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 			   i != subIterationWorkStateMachineIndex_)
 				continue;  // skip those not in the sub-iteration
 
@@ -1436,7 +1436,7 @@ void CoreSupervisorBase::transitionPausing(toolbox::Event::Reference /*event*/)
 		for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 		{
 			// if one state machine is doing a sub-iteration, then target that one
-			if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+			if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 			   i != subIterationWorkStateMachineIndex_)
 				continue;  // skip those not in the sub-iteration
 
@@ -1503,7 +1503,7 @@ void CoreSupervisorBase::transitionResuming(toolbox::Event::Reference /*event*/)
 		for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 		{
 			// if one state machine is doing a sub-iteration, then target that one
-			if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+			if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 			   i != subIterationWorkStateMachineIndex_)
 				continue;  // skip those not in the sub-iteration
 
@@ -1574,7 +1574,7 @@ void CoreSupervisorBase::transitionStarting(toolbox::Event::Reference /*event*/)
 		for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 		{
 			// if one state machine is doing a sub-iteration, then target that one
-			if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+			if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 			   i != subIterationWorkStateMachineIndex_)
 				continue;  // skip those not in the sub-iteration
 
@@ -1642,7 +1642,7 @@ void CoreSupervisorBase::transitionStopping(toolbox::Event::Reference /*event*/)
 		for(unsigned int i = 0; i < theStateMachineImplementation_.size(); ++i)
 		{
 			// if one state machine is doing a sub-iteration, then target that one
-			if(subIterationWorkStateMachineIndex_ != (unsigned int)-1 &&
+			if(subIterationWorkStateMachineIndex_ != static_cast<unsigned int>(-1) &&
 			   i != subIterationWorkStateMachineIndex_)
 				continue;  // skip those not in the sub-iteration
 

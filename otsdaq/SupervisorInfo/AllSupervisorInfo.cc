@@ -19,7 +19,7 @@ using namespace ots;
 
 const bool AllSupervisorInfo::MACROMAKER_MODE =
     ((getenv("MACROMAKER_MODE") ==
-      NULL)  // check Macro Maker mode environment variable in a safe way
+      nullptr)  // check Macro Maker mode environment variable in a safe way
          ? (false)
          : ((std::string(__ENV__("MACROMAKER_MODE")) == "1") ? true : false));
 
@@ -131,7 +131,7 @@ void AllSupervisorInfo::init(xdaq::ApplicationContext* applicationContext)
 		__COUT__ << "Initializing info for Normal mode XDAQ context..." << __E__;
 	std::unique_ptr<ConfigurationManager> cfgMgr(
 	    (isWizardMode || AllSupervisorInfo::MACROMAKER_MODE)
-	        ? 0
+	        ? nullptr
 	        : new ConfigurationManager(false /* initForWriteAccess */,
 	                                   false /* doInitializeFromFhicl */,
 	                                   true /* forceNotFirstInContext */));
@@ -851,7 +851,7 @@ AllSupervisorInfo::getOrderedSupervisorDescriptors(
 				{
 					__COUT_WARN__
 					    << "Skipping app.id_ " << priorityApp << " priority "
-					    << (unsigned int)priorityAppVector.first << " for command "
+					    << static_cast<unsigned int>(priorityAppVector.first) << " for command "
 					    << stateMachineCommand
 					    << " because it is not in the running AllSupervisorInfo. "
 					       "Has the Context changed since ots was launched?"
@@ -862,7 +862,7 @@ AllSupervisorInfo::getOrderedSupervisorDescriptors(
 				__SS__
 				    << "Error! Was AllSupervisorInfo properly initialized? The app.id_ "
 				    << priorityApp << " priority "
-				    << (unsigned int)priorityAppVector.first
+				    << static_cast<unsigned int>(priorityAppVector.first)
 				    << " could not be found in AllSupervisorInfo. Has the Context "
 				       "changed? Rebooting ots may fix this issue."
 				    << __E__;
@@ -912,7 +912,7 @@ AllSupervisorInfo::getOrderedSupervisorDescriptors(
 			                 ? ""
 			                 : whitespace.substr(
 			                       0, whitespace.size() - it->second.getName().size()))
-			         << " priority " << (unsigned int)priorityAppVector.first << " count "
+			         << " priority " << static_cast<unsigned int>(priorityAppVector.first) << " count "
 			         << retVec[retVec.size() - 1].size() << __E__;
 		}
 	}  // end equal priority loop

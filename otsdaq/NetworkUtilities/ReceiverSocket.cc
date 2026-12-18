@@ -91,7 +91,7 @@ int ReceiverSocket::receive(std::string&    buffer,
 
 	FD_ZERO(&fileDescriptor_);
 	FD_SET(socketNumber_, &fileDescriptor_);
-	auto rc = select(socketNumber_ + 1, &fileDescriptor_, 0, 0, &timeout_);
+	auto rc = select(socketNumber_ + 1, &fileDescriptor_, nullptr, nullptr, &timeout_);
 
 	if(rc < 0 && errno == EINTR)
 		__COUTT__ << "select interrupted by signal" << std::endl;
@@ -193,7 +193,7 @@ int ReceiverSocket::receive(std::string&    buffer,
 					else if(i == begin + 10)
 						ss << ":::";
 					ss << std::setfill('0') << std::setw(2) << std::hex
-					   << (((int16_t)buffer[i]) & 0xFF) << "-" << std::dec;
+					   << ((static_cast<int16_t>(buffer[i])) & 0xFF) << "-" << std::dec;
 				}
 				ss << std::endl;
 				__COUTS__(2) << ss.str();
@@ -266,7 +266,7 @@ int ReceiverSocket::receive(std::vector<uint32_t>& buffer,
 
 	FD_ZERO(&fileDescriptor_);
 	FD_SET(socketNumber_, &fileDescriptor_);
-	select(socketNumber_ + 1, &fileDescriptor_, 0, 0, &timeout_);
+	select(socketNumber_ + 1, &fileDescriptor_, nullptr, nullptr, &timeout_);
 
 	__COUTT__ << " ----> Time receive (socketNumber=" << socketNumber_ << ") check ==> "
 	          << std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() -

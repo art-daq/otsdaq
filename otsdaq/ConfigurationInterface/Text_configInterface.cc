@@ -103,7 +103,7 @@ void writeFile(const std::string& path, const std::string& content, bool overwri
 			       << "': " << strerror(err) << __E__;
 			__SS_THROW__;
 		}
-		done += (size_t)n;
+		done += static_cast<size_t>(n);
 	}
 	fsync(fd);  // flash storage on embedded targets: make the version durable
 	close(fd);
@@ -218,7 +218,7 @@ table_version_map_t parseGroupFile(const std::string& content, const std::string
 			       << path << "'. Expected: <TableName> <version>" << __E__;
 			__SS_THROW__;
 		}
-		retMap[name] = TableVersion((unsigned int)version);
+		retMap[name] = TableVersion(static_cast<unsigned int>(version));
 	}
 	return retMap;
 }  // end parseGroupFile()
@@ -340,7 +340,7 @@ try
 {
 	std::set<TableVersion> retSet;
 	for(long v : listNumbered(tablePath(table->getTableName()), 'v', ".json"))
-		retSet.insert(TableVersion((unsigned int)v));
+		retSet.insert(TableVersion(static_cast<unsigned int>(v)));
 	return retSet;
 }  // end getVersions()
 catch(...)
@@ -376,7 +376,7 @@ std::set<TableGroupKey> TextConfigurationInterface::getKeys(
 {
 	std::set<TableGroupKey> retSet;
 	for(long key : listNumbered(groupPath(groupName), 'k', ".txt"))
-		retSet.insert(TableGroupKey((unsigned int)key));
+		retSet.insert(TableGroupKey(static_cast<unsigned int>(key)));
 	return retSet;
 }  // end getKeys()
 

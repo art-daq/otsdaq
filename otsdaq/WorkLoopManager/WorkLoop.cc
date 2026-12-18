@@ -19,7 +19,7 @@ WorkLoop::WorkLoop(const std::string& name)
     : continueWorkLoop_(false)
     , workLoopName_(name)
     , workLoopType_("waiting")
-    , workLoop_(0)
+    , workLoop_(nullptr)
     , job_(toolbox::task::bind(this, &WorkLoop::workLoopThread, workLoopName_))
 { __COUT__ << "Constructed." << __E__; }
 
@@ -81,7 +81,7 @@ bool WorkLoop::stopWorkLoop()
 	__COUT__ << "Stopping WorkLoop: " << workLoopName_ << __E__;
 
 	continueWorkLoop_ = false;
-	if(workLoop_ == 0)
+	if(workLoop_ == nullptr)
 	{
 		__COUTT__ << "WorkLoop " << workLoopName_
 		          << " was never created, so nothing to stop! Was the primary instance "

@@ -26,7 +26,7 @@ int initialThreshold(void)
 		char* end   = nullptr;
 		long  level = strtol(env, &end, 0);
 		if(end != env)
-			return (int)level;
+			return static_cast<int>(level);
 	}
 	return TLVL_DEBUG;
 }
@@ -254,7 +254,7 @@ void ots::log::emit(int                level,
 	         tmv.tm_hour,
 	         tmv.tm_min,
 	         tmv.tm_sec,
-	         (int)(tv.tv_usec / 1000));
+	         static_cast<int>(tv.tv_usec / 1000));
 
 	const char* srcs      = strstr(file, "/srcs/");
 	const char* shortFile = srcs ? srcs + 6 : file;

@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 #include <sys/stat.h>  // mkdir
+#include <array>
 #include <chrono>
 
 using namespace ots;
@@ -10,13 +11,17 @@ using namespace ots;
 #define __MF_SUBJECT__ "ConfigurationManagerRW"
 
 #define TABLE_INFO_PATH std::string(__ENV__("TABLE_INFO_PATH")) + "/"
-#define TABLE_INFO_EXT "Info.xml"
 
 #define CORE_TABLE_INFO_FILENAME                                \
-	((getenv("SERVICE_DATA_PATH") == NULL)                      \
+	(((getenv("SERVICE_DATA_PATH") == nullptr)                   \
 	     ? (std::string(__ENV__("USER_DATA")) + "/ServiceData") \
 	     : (std::string(__ENV__("SERVICE_DATA_PATH")))) +       \
-	    "/CoreTableInfoNames.dat"
+	    "/CoreTableInfoNames.dat")
+
+namespace
+{
+constexpr const char* TABLE_INFO_EXT = "Info.xml";
+}
 
 std::atomic<bool> ConfigurationManagerRW::firstTimeConstructed_ = true;
 
@@ -30,7 +35,7 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
     : ConfigurationManager(username)  // for use as author of new views
 {
 	__GEN_COUT__ << "Instantiating Config Manager with Write Access! (for " << username
-	             << ") time=" << time(0) << " runTimeSeconds()=" << runTimeSeconds()
+	             << ") time=" << time(nullptr) << " runTimeSeconds()=" << runTimeSeconds()
 	             << __E__;
 
 	theInterface_ = ConfigurationInterface::getInstance(
@@ -56,19 +61,19 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 		if(fp)  // check for all core table names in file, and force their presence
 		{
 			std::vector<unsigned int> foundVector;
-			char                      line[100];
+			std::array<char, 100>     line;
 			for(const auto& name : contextMemberNames)
 			{
 				foundVector.push_back(false);
 				rewind(fp);
-				while(fgets(line, 100, fp))
+				while(fgets(line.data(), line.size(), fp))
 				{
-					if(strlen(line) < 1)
+					if(strlen(line.data()) < 1)
 						continue;
-					if(line[strlen(line) - 1] == '\n')
-						line[strlen(line) - 1] =
+					if(line[strlen(line.data()) - 1] == '\n')
+						line[strlen(line.data()) - 1] =
 						    '\0';  // remove endline (the last line may have none)
-					if(strcmp(line, ("ContextGroup/" + name).c_str()) == 0)  // is match?
+					if(strcmp(line.data(), ("ContextGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
 						break;
@@ -80,14 +85,14 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 			{
 				foundVector.push_back(false);
 				rewind(fp);
-				while(fgets(line, 100, fp))
+				while(fgets(line.data(), line.size(), fp))
 				{
-					if(strlen(line) < 1)
+					if(strlen(line.data()) < 1)
 						continue;
-					if(line[strlen(line) - 1] == '\n')
-						line[strlen(line) - 1] =
+					if(line[strlen(line.data()) - 1] == '\n')
+						line[strlen(line.data()) - 1] =
 						    '\0';  // remove endline (the last line may have none)
-					if(strcmp(line, ("BackboneGroup/" + name).c_str()) == 0)  // is match?
+					if(strcmp(line.data(), ("BackboneGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
 						break;
@@ -99,14 +104,14 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 			{
 				foundVector.push_back(false);
 				rewind(fp);
-				while(fgets(line, 100, fp))
+				while(fgets(line.data(), line.size(), fp))
 				{
-					if(strlen(line) < 1)
+					if(strlen(line.data()) < 1)
 						continue;
-					if(line[strlen(line) - 1] == '\n')
-						line[strlen(line) - 1] =
+					if(line[strlen(line.data()) - 1] == '\n')
+						line[strlen(line.data()) - 1] =
 						    '\0';  // remove endline (the last line may have none)
-					if(strcmp(line, ("IterateGroup/" + name).c_str()) == 0)  // is match?
+					if(strcmp(line.data(), ("IterateGroup/" + name).c_str()) == 0)  // is match?
 					{
 						foundVector.back() = true;
 						break;
@@ -118,14 +123,14 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 			{
 				foundVector.push_back(false);
 				rewind(fp);
-				while(fgets(line, 100, fp))
+				while(fgets(line.data(), line.size(), fp))
 				{
-					if(strlen(line) < 1)
+					if(strlen(line.data()) < 1)
 						continue;
-					if(line[strlen(line) - 1] == '\n')
-						line[strlen(line) - 1] =
+					if(line[strlen(line.data()) - 1] == '\n')
+						line[strlen(line.data()) - 1] =
 						    '\0';  // remove endline (the last line may have none)
-					if(strcmp(line,
+					if(strcmp(line.data(),
 					          ("ContextGroup/" +
 					           ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE)
 					              .c_str()) == 0)  // is match?
@@ -231,7 +236,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 	// else refresh!
 	allTableInfo_.clear();
 
-	TableBase* table;
+	TableBase* table = nullptr;
 
 	// existing configurations are defined by which infos are in TABLE_INFO_PATH
 	// can test that the class exists based on this
@@ -241,10 +246,10 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 	             << runTimeSeconds() << __E__;
 	{
 		__GEN_COUT__ << "Refreshing all! Extracting list of tables..." << __E__;
-		DIR*                pDIR;
-		struct dirent*      entry;
+		DIR*                pDIR              = nullptr;
+		struct dirent*      entry             = nullptr;
 		std::string         path              = TABLE_INFO_PATH;
-		char                fileExt[]         = TABLE_INFO_EXT;
+		const char*         fileExt           = TABLE_INFO_EXT;
 		const unsigned char MIN_TABLE_NAME_SZ = 3;
 
 		const int numOfThreads = StringMacros::getConcurrencyCount() / 2;
@@ -252,9 +257,9 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 		             << " ==> " << numOfThreads << " threads." << __E__;
 		if(numOfThreads < 2)  // no multi-threading
 		{
-			if((pDIR = opendir(path.c_str())) != 0)
+			if((pDIR = opendir(path.c_str())) != nullptr)
 			{
-				while((entry = readdir(pDIR)) != 0)
+				while((entry = readdir(pDIR)) != nullptr)
 				{
 					// enforce table name length
 					if(strlen(entry->d_name) < strlen(fileExt) + MIN_TABLE_NAME_SZ)
@@ -269,22 +274,21 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 					    '\0';  // remove file extension to get table name
 
 					// 0 will force the creation of new instance (and reload from Info)
-					table = 0;
+					table = nullptr;
 
 					try  // only add valid table instances to maps
 					{
 						theInterface_->get(table,
 						                   entry->d_name,
-						                   0,
-						                   0,
+						                   nullptr,
+						                   nullptr,
 						                   true);  // dont fill
 					}
 #ifndef OTS_MAXLITE  // cet::exception exists only with cetlib
 					catch(cet::exception const&)
 					{
-						if(table)
-							delete table;
-						table = 0;
+						delete table;
+						table = nullptr;
 
 						__GEN_COUT__ << "Skipping! No valid class found for... "
 						             << entry->d_name << "\n";
@@ -293,9 +297,8 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 #endif
 					catch(std::runtime_error& e)
 					{
-						if(table)
-							delete table;
-						table = 0;
+						delete table;
+						table = nullptr;
 
 						__GEN_COUT__ << "Skipping! No valid class found for... "
 						             << entry->d_name << "\n";
@@ -371,7 +374,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 							}
 
 						delete nameToTableMap_[entry->d_name];
-						nameToTableMap_[entry->d_name] = 0;
+						nameToTableMap_[entry->d_name] = nullptr;
 					}
 
 					nameToTableMap_[entry->d_name] = table;
@@ -405,9 +408,9 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 
 			std::vector<std::shared_ptr<ots::TableInfo>> sharedTableInfoPtrs;
 
-			if((pDIR = opendir(path.c_str())) != 0)
+			if((pDIR = opendir(path.c_str())) != nullptr)
 			{
-				while((entry = readdir(pDIR)) != 0)
+				while((entry = readdir(pDIR)) != nullptr)
 				{
 					// enforce table name length
 					if(strlen(entry->d_name) < strlen(fileExt) + MIN_TABLE_NAME_SZ)
@@ -539,7 +542,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 		__GEN_COUT__ << "Now initializing..." << __E__;
 		// if there is a filter name, do not include init warnings (it just scares people in the table editor)
 		std::string tmpAccumulateWarnings;
-		init(0 /*accumulatedErrors*/,
+		init(nullptr /*accumulatedErrors*/,
 		     false /*initForWriteAccess*/,
 		     accumulatedWarnings ? &tmpAccumulateWarnings : nullptr);
 
@@ -594,8 +597,8 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 							    groupInfo.second.latestKey_,
 							    false /*doActivate*/,
 							    &groupInfo.second.latestKeyMemberMap_ /*groupMembers*/,
-							    0 /*progressBar*/,
-							    0 /*accumulateErrors*/,
+							    nullptr /*progressBar*/,
+							    nullptr /*accumulateErrors*/,
 							    &groupInfo.second.latestKeyGroupComment_,
 							    &groupInfo.second.latestKeyGroupAuthor_,
 							    &groupInfo.second.latestKeyGroupCreationTime_,
@@ -732,7 +735,7 @@ const std::map<std::string, TableInfo>& ConfigurationManagerRW::getAllTableInfo(
 			__SS__
 			    << "A fatal error occurred reading the info for all table groups. Error: "
 			    << e.what() << __E__;
-			__GEN_COUT_ERR__ << "Error at time: " << time(0) << "\n" << ss.str();
+			__GEN_COUT_ERR__ << "Error at time: " << time(nullptr) << "\n" << ss.str();
 			if(accumulatedWarnings)
 				*accumulatedWarnings += ss.str();
 			else
@@ -781,22 +784,21 @@ try
 	__COUTT__ << "Thread started... table " << tableName << __E__;
 
 	// 0 will force the creation of new instance (and reload from Info)
-	tableInfo->tablePtr_ = 0;
+	tableInfo->tablePtr_ = nullptr;
 
 	try  // only add valid table instances to maps
 	{
 		cfgMgr->theInterface_->get(tableInfo->tablePtr_,
 		                           tableName,
-		                           0,
-		                           0,
+		                           nullptr,
+		                           nullptr,
 		                           true);  // dont fill
 	}
 #ifndef OTS_MAXLITE  // cet::exception exists only with cetlib
 	catch(cet::exception const&)
 	{
-		if(tableInfo->tablePtr_)
-			delete tableInfo->tablePtr_;
-		tableInfo->tablePtr_ = 0;
+		delete tableInfo->tablePtr_;
+		tableInfo->tablePtr_ = nullptr;
 
 		__COUT__ << "Skipping! No valid class found for... " << tableName << "\n";
 		*(threadDone) = true;
@@ -805,9 +807,8 @@ try
 #endif
 	catch(std::runtime_error& e)
 	{
-		if(tableInfo->tablePtr_)
-			delete tableInfo->tablePtr_;
-		tableInfo->tablePtr_ = 0;
+		delete tableInfo->tablePtr_;
+		tableInfo->tablePtr_ = nullptr;
 
 		__COUT__ << "Skipping! No valid class found for... " << tableName << "\n";
 		__COUTT__ << "Error: " << e.what() << __E__;
@@ -818,7 +819,7 @@ try
 		if(tableInfo->accumulatedWarnings_ == "ALLOW")
 		{
 			tableInfo->accumulatedWarnings_ = "";
-			if(1)  //errorFilterName == "" || errorFilterName == tableName)
+			if(true)  //errorFilterName == "" || errorFilterName == tableName)
 			{
 				tableInfo->accumulatedWarnings_ += std::string("\nIn table '") +
 				                                   tableName + "'..." +
@@ -847,7 +848,7 @@ try
 			__COUT_WARN__ << "Error (but allowed): " << returnedAccumulatedErrors
 			              << __E__;
 
-			if(1)  //errorFilterName == "" || errorFilterName == entry->d_name)
+			if(true)  //errorFilterName == "" || errorFilterName == entry->d_name)
 				tableInfo->accumulatedWarnings_ +=
 				    std::string("\nIn table '") + tableName + "'..." +
 				    returnedAccumulatedErrors;  // global accumulate
@@ -884,7 +885,7 @@ try
 			}
 
 		delete existingTable;
-		existingTable = 0;
+		existingTable = nullptr;
 	}
 
 	tableInfo->versions_ = cfgMgr->theInterface_->getVersions(tableInfo->tablePtr_);
@@ -981,8 +982,8 @@ try
 	                       groupKey,
 	                       false /*doActivate*/,
 	                       &(groupInfo->latestKeyMemberMap_) /*groupMembers*/,
-	                       0 /*progressBar*/,
-	                       0 /*accumulateErrors*/,
+	                       nullptr /*progressBar*/,
+	                       nullptr /*accumulateErrors*/,
 	                       &(groupInfo->latestKeyGroupComment_),
 	                       &(groupInfo->latestKeyGroupAuthor_),
 	                       &(groupInfo->latestKeyGroupCreationTime_),
@@ -1032,13 +1033,13 @@ try
 	                       groupKeyToCompare,
 	                       false /*doActivate*/,
 	                       &compareToMemberMap /*memberMap*/,
-	                       0, /*progressBar*/
-	                       0, /*accumulatedWarnings*/
-	                       0, /*groupComment*/
-	                       0,
-	                       0, /*null pointers*/
+	                       nullptr, /*progressBar*/
+	                       nullptr, /*accumulatedWarnings*/
+	                       nullptr, /*groupComment*/
+	                       nullptr,
+	                       nullptr, /*null pointers*/
 	                       true /*doNotLoadMember*/,
-	                       0 /*groupTypeString*/,
+	                       nullptr /*groupTypeString*/,
 	                       compareToMemberTableAliasesPtr);
 
 	bool debug = false;
@@ -1171,12 +1172,12 @@ void ConfigurationManagerRW::activateTableGroup(const std::string& tableGroupNam
 		loadTableGroup(tableGroupName,
 		               tableGroupKey,
 		               true,                   // loads and activates
-		               0,                      // no members needed
-		               0,                      // no progress bar
+		               nullptr,                // no members needed
+		               nullptr,                // no progress bar
 		               accumulatedTreeErrors,  // accumulate warnings or not
-		               0 /* groupComment */,
-		               0 /* groupAuthor */,
-		               0 /* groupCreateTime */,
+		               nullptr /* groupComment */,
+		               nullptr /* groupAuthor */,
+		               nullptr /* groupCreateTime */,
 		               false /* doNotLoadMember */,
 		               groupTypeString);
 	}
@@ -1380,8 +1381,7 @@ TableBase* ConfigurationManagerRW::getTableByName(const std::string& tableName)
 		}
 
 		__SS__ << "Table not found with name: " << tableName << __E__;
-		size_t f;
-		if((f = tableName.find(' ')) != std::string::npos)
+		if(const auto f = tableName.find(' '); f != std::string::npos)
 			ss << "There was a space character found in the table name needle at "
 			      "position "
 			   << f << " in the string (was this intended?). " << __E__;
@@ -1506,7 +1506,7 @@ void ConfigurationManagerRW::preloadVersionCreationTimes(void)
 	             << __E__;
 
 	int numOfThreads = StringMacros::getConcurrencyCount() / 2;
-	if(numOfThreads > (int)flatWork.size())
+	if(numOfThreads > static_cast<int>(flatWork.size()))
 		numOfThreads = flatWork.size();
 
 	if(numOfThreads < 2)
@@ -1528,6 +1528,7 @@ void ConfigurationManagerRW::preloadVersionCreationTimes(void)
 	{
 		std::atomic<size_t>      workIndex(0);
 		std::vector<std::thread> threads;
+		threads.reserve(numOfThreads);
 		auto*                    iface = theInterface_;
 
 		for(int i = 0; i < numOfThreads; ++i)
@@ -1536,8 +1537,7 @@ void ConfigurationManagerRW::preloadVersionCreationTimes(void)
 
 				try
 				{
-					size_t w;
-					while((w = workIndex++) < flatWork.size())
+					for(size_t w = workIndex++; w < flatWork.size(); w = workIndex++)
 					{
 						const auto& tableName = flatWork[w].first;
 						const auto& version   = flatWork[w].second;
@@ -1554,8 +1554,8 @@ void ConfigurationManagerRW::preloadVersionCreationTimes(void)
 							std::string localAccumulatedErrors;
 							iface->get(table,
 							           tableName,
-							           0 /* groupKey */,
-							           0 /* groupName */,
+							           nullptr /* groupKey */,
+							           nullptr /* groupName */,
 							           false /* dontFill */,
 							           version,
 							           true /* resetConfiguration */,
@@ -1588,8 +1588,7 @@ void ConfigurationManagerRW::preloadVersionCreationTimes(void)
 				}
 
 				for(auto& pair : localTables)
-					if(pair.second)
-						delete pair.second;
+					delete pair.second;
 			});
 
 		for(auto& thread : threads)
@@ -1817,7 +1816,7 @@ const GroupInfo& ConfigurationManagerRW::getGroupInfo(
 				    TableBase::GROUP_CACHE_PREPEND + groupName);
 				auto versions = theInterface_->getVersions(&localGroupMemberCacheLoader);
 				for(const auto& version : versions)
-					keys.emplace(TableGroupKey(version.version()));
+					keys.emplace(version.version());
 			}
 			catch(...)
 			{
@@ -1826,7 +1825,7 @@ const GroupInfo& ConfigurationManagerRW::getGroupInfo(
 				cacheFailed = true;
 			}
 
-			if(cacheFailed && 0)  //could consider full load if cache failed
+			if(cacheFailed && false)  //could consider full load if cache failed
 				keys = theInterface_->getKeys(groupName);
 
 			if(!cacheFailed)  //take keys
@@ -1878,7 +1877,7 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 			    TableBase::GROUP_CACHE_PREPEND + groupName);
 			auto versions = theInterface_->getVersions(&localGroupMemberCacheLoader);
 			for(const auto& version : versions)
-				keys.emplace(TableGroupKey(version.version()));
+				keys.emplace(version.version());
 		}
 		catch(...)
 		{
@@ -1933,7 +1932,6 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 		if(memberTableAliases.size())
 			compareToMemberTableAliasesPtr = &compareToMemberTableAliases;
 
-		bool isDifferent;
 		for(const auto& key : keys)
 		{
 			if(key.key() < keyMinToCheck)
@@ -1943,16 +1941,16 @@ TableGroupKey ConfigurationManagerRW::findTableGroup(
 			               key,
 			               false /*doActivate*/,
 			               &compareToMemberMap /*memberMap*/,
-			               0, /*progressBar*/
-			               0, /*accumulatedWarnings*/
-			               0, /*groupComment*/
-			               0, /*groupAuthor*/
-			               0, /*groupCreateTime*/
+			               nullptr, /*progressBar*/
+			               nullptr, /*accumulatedWarnings*/
+			               nullptr, /*groupComment*/
+			               nullptr, /*groupAuthor*/
+			               nullptr, /*groupCreateTime*/
 			               true /*doNotLoadMember*/,
-			               0 /*groupTypeString*/,
+			               nullptr /*groupTypeString*/,
 			               compareToMemberTableAliasesPtr);
 
-			isDifferent = false;
+			bool isDifferent = false;
 			for(auto& memberPair : groupMemberMap)
 			{
 				if(memberTableAliases.find(memberPair.first) != memberTableAliases.end())
@@ -2266,7 +2264,7 @@ TableGroupKey ConfigurationManagerRW::saveNewTableGroup(
 	__GEN_COUT__ << "New Key for group: " << groupName << " found as " << newKey << __E__;
 	__GEN_COUTT__ << "saveNewTableGroup runTimeSeconds()=" << runTimeSeconds() << __E__;
 
-	time_t groupCreationTime = time(0);
+	time_t groupCreationTime = time(nullptr);
 	// capture group type before adding metadata table!
 	std::string groupType = getTypeNameOfGroup(groupMembers);
 	std::map<std::string /*name*/, TableVersion /*version*/> groupMembersWithoutMeta =
@@ -2316,7 +2314,7 @@ TableGroupKey ConfigurationManagerRW::saveNewTableGroup(
 			groupMetadataTable_.getViewP()->setVersion(newVersion);
 
 			uint16_t retries = 0;
-			while(1)
+			while(true)
 			{
 				try
 				{
@@ -2363,7 +2361,7 @@ TableGroupKey ConfigurationManagerRW::saveNewTableGroup(
 		// save group, and retry on save collision
 		{
 			uint16_t retries = 0;
-			while(1)
+			while(true)
 			{
 				__GEN_COUTT__ << "saveNewTableGroup runTimeSeconds()=" << runTimeSeconds()
 				              << __E__;
@@ -2428,7 +2426,8 @@ TableGroupKey ConfigurationManagerRW::saveNewTableGroup(
 	allGroupInfo_.at(groupName).latestKey_                  = newKey;
 	allGroupInfo_.at(groupName).latestKeyGroupAuthor_       = username_;
 	allGroupInfo_.at(groupName).latestKeyGroupComment_      = groupComment;
-	allGroupInfo_.at(groupName).latestKeyGroupCreationTime_ = groupCreationTime;
+	allGroupInfo_.at(groupName).latestKeyGroupCreationTime_ =
+	    std::to_string(groupCreationTime);
 	allGroupInfo_.at(groupName).latestKeyGroupTypeString_   = groupType;
 	allGroupInfo_.at(groupName).latestKeyMemberMap_         = groupMembersWithoutMeta;
 
@@ -2732,7 +2731,7 @@ TableVersion ConfigurationManagerRW::updateTableCells(
 				if(authorCol >= 0)
 					cfgView->setValue(author, row, authorCol);
 				if(timestampCol >= 0)
-					cfgView->setValue(time(0), row, timestampCol);
+					cfgView->setValue(time(nullptr), row, timestampCol);
 			}
 		}
 
@@ -2751,7 +2750,7 @@ TableVersion ConfigurationManagerRW::updateTableCells(
 		throw;
 	}
 
-	bool         foundEquivalent;
+	bool         foundEquivalent = false;
 	TableVersion newVersion = saveModifiedVersion(tableName,
 	                                              sourceVersion,
 	                                              false /* makeTemporary */,
@@ -2860,11 +2859,9 @@ GroupEditStruct::GroupEditStruct(const ConfigurationManager::GroupType& groupTyp
 	for(auto& memberName : memberNames)
 		try
 		{
-			groupMembers_.emplace(
-			    std::make_pair(memberName, activeTables.at(memberName)));
-			groupTables_.emplace(std::make_pair(
-			    memberName,
-			    TableEditStruct(memberName, cfgMgr)));  // Table ready for editing!
+			groupMembers_.emplace(memberName, activeTables.at(memberName));
+			groupTables_.emplace(memberName,
+			                     TableEditStruct(memberName, cfgMgr));  // Table ready for editing!
 		}
 		catch(...)
 		{
@@ -2907,15 +2904,13 @@ TableEditStruct& GroupEditStruct::getTableEditStruct(const std::string& tableNam
 			             << " Attempting to add it!" << __E__;
 
 			// emplace returns pair<object,bool wasAdded>
-			auto newIt = groupTables_.emplace(std::make_pair(
-			    tableName,
-			    TableEditStruct(tableName, cfgMgr_)));  // Table ready for editing!
+			auto newIt = groupTables_.emplace(tableName,
+			                                  TableEditStruct(tableName, cfgMgr_));  // Table ready for editing!
 			if(newIt.second)
 			{
 				newIt.first->second.modified_ =
 				    markModified;  // could indicate 'dirty' immediately in user code, which will cause a save of table
-				groupMembers_.emplace(
-				    std::make_pair(tableName, newIt.first->second.temporaryVersion_));
+				groupMembers_.emplace(tableName, newIt.first->second.temporaryVersion_);
 				return newIt.first->second;
 			}
 			__GEN_COUT_ERR__ << "Failed to emplace new table..." << __E__;
@@ -3072,7 +3067,8 @@ void GroupEditStruct::saveChanges(const std::string& groupNameToSave,
 			std::vector<std::pair<std::string, ConfigurationTree>> aliasNodePairs =
 			    cfgMgr->getNode(ConfigurationManager::GROUP_ALIASES_TABLE_NAME)
 			        .getChildren();
-			std::string groupName, groupKey;
+			std::string groupName;
+			std::string groupKey;
 			for(auto& aliasNodePair : aliasNodePairs)
 			{
 				groupName = aliasNodePair.second.getNode("GroupName").getValueAsString();
@@ -3133,7 +3129,8 @@ void GroupEditStruct::saveChanges(const std::string& groupNameToSave,
 				std::vector<std::pair<std::string, ConfigurationTree>> aliasNodePairs =
 				    cfgMgr->getNode(ConfigurationManager::VERSION_ALIASES_TABLE_NAME)
 				        .getChildren();
-				std::string tableName, tableVersion;
+				std::string tableName;
+				std::string tableVersion;
 				for(auto& aliasNodePair : aliasNodePairs)
 				{
 					tableName =
@@ -3242,7 +3239,7 @@ void GroupEditStruct::saveChanges(const std::string& groupNameToSave,
 ///Used for debugging Configuration calls during development
 void ConfigurationManagerRW::testXDAQContext()
 {
-	if(1)
+	if(true)
 		return;  //if 0 to debug
 	__GEN_COUTV__(runTimeSeconds());
 
@@ -3256,7 +3253,7 @@ void ConfigurationManagerRW::testXDAQContext()
 		{
 			std::string  documentNameToLoad = "XDAQApplicationTable";
 			TableVersion documentVersionToLoad(
-			    (int)134);  //1 is easy, 134 is hard on daq13 mongodb
+			    134);  //1 is easy, 134 is hard on daq13 mongodb
 
 			std::set<std::string> groupsContainingTable =
 			    theInterface_->findGroupsWithTable(documentNameToLoad,
@@ -3338,7 +3335,7 @@ void ConfigurationManagerRW::testXDAQContext()
 		//test a group save that already exists
 		try
 		{
-			TableGroupKey groupKey(int(0));
+			TableGroupKey groupKey(static_cast<int>(0));
 			__GEN_COUT__ << "Testing group save of pre-existing " << debugGroupName << "("
 			             << groupKey << ")" << __E__;
 			std::map<std::string, TableVersion> groupMembers;
@@ -3357,7 +3354,7 @@ void ConfigurationManagerRW::testXDAQContext()
 		try
 		{
 			std::string   debugGroupName = "testGroupSave";
-			TableGroupKey groupKey(int(2));
+			TableGroupKey groupKey(2);
 			__GEN_COUT__ << "Testing group save of non-existing " << debugGroupName << "("
 			             << groupKey << ")" << __E__;
 			std::map<std::string, TableVersion> groupMembers;
@@ -3395,7 +3392,7 @@ void ConfigurationManagerRW::testXDAQContext()
 
 			try
 			{  //attempt to save over existing version
-				std::string documentNameToSave = documentNameToLoad;
+				const std::string& documentNameToSave = documentNameToLoad;
 				TableBase
 				    localDocSaver(  //true /*special table*/, //special table only allows 1 view in cache and does not load schema (which is perfect for this check),
 				        documentNameToSave);  //can not use special table when filling
@@ -3499,8 +3496,8 @@ void ConfigurationManagerRW::testXDAQContext()
 				               groupInfo.second.latestKey_,
 				               false /*doActivate*/,
 				               &groupInfo.second.latestKeyMemberMap_ /*groupMembers*/,
-				               0 /*progressBar*/,
-				               0 /*accumulateErrors*/,
+				               nullptr /*progressBar*/,
+				               nullptr /*accumulateErrors*/,
 				               &groupInfo.second.latestKeyGroupComment_,
 				               &groupInfo.second.latestKeyGroupAuthor_,
 				               &groupInfo.second.latestKeyGroupCreationTime_,

@@ -31,7 +31,7 @@ TableGroupKey::TableGroupKey(char* const& groupString)
 		   groupString[i] != '_' && groupString[i] != '.')
 			break;  // not part of key,... likely a 'v' if using "_v" syntax for version
 
-	if(i == (int)strlen(groupString) - 1)  // no key characters found
+	if(i == static_cast<int>(strlen(groupString)) - 1)  // no key characters found
 	{
 		key_ = TableGroupKey::DEFAULT;
 		return;
@@ -109,7 +109,7 @@ TableGroupKey& TableGroupKey::operator/=(const TableGroupKey a)
 std::string TableGroupKey::toString(void) const
 {
 	// represent invalid/temporary versions as negative number strings
-	return (isInvalid()) ? std::to_string((int)key_) : std::to_string(key_);
+	return (isInvalid()) ? std::to_string(static_cast<int>(key_)) : std::to_string(key_);
 }
 
 //==============================================================================

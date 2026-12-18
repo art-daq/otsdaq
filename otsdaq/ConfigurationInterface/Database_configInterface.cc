@@ -121,7 +121,7 @@ void DatabaseConfigurationInterface::fill(TableBase* table, TableVersion version
 	if(result.second.find("failed to create a client session") != std::string::npos ||
 	   result.second.find("closed connection. calling hello") != std::string::npos)
 	{
-		__SS__ << "Error at time: " << time(0)
+		__SS__ << "Error at time: " << time(nullptr)
 		       << "\n\n======> Database Interface Error while filling '"
 		       << table->getTableName() << "' version '" << versionstring
 		       << "' - it appears that the connection to the database been lost. Please "
@@ -179,7 +179,7 @@ try
 	if(result.first)
 	{
 		//removing readback check - it seems collision checking was fixed by https://github.com/art-daq/artdaq-database/pull/36
-		if(0)
+		if(false)
 		{  //check that table save worked (FIXME -- this is temporary while waiting for permanent solution from artdaq-database developments)
 
 			TableBase localDocLoader(
@@ -334,7 +334,7 @@ try
 
 	auto resultSet = std::set<TableVersion>{};
 	for(std::string const& version : result)
-		resultSet.insert(TableVersion(std::stol(version, 0, 10)));
+		resultSet.insert(TableVersion(std::stol(version, nullptr, 10)));
 
 	__COUTVS__(10, StringMacros::setToString(resultSet));
 
@@ -527,7 +527,7 @@ try
 		auto resultMap = table_version_map_t{};
 
 		std::for_each(inputList.begin(), inputList.end(), [&resultMap](auto const& info) {
-			resultMap[info.configuration] = std::stol(info.version, 0, 10);
+			resultMap[info.configuration] = std::stol(info.version, nullptr, 10);
 		});
 
 		if(!includeMetaDataTable)
@@ -788,7 +788,7 @@ try
 
 	if(result.first)
 	{
-		if(0)  //removing readback check - it seems collision checking was fixed by https://github.com/art-daq/artdaq-database/pull/36
+		if(false)  //removing readback check - it seems collision checking was fixed by https://github.com/art-daq/artdaq-database/pull/36
 		{  //check that group save worked (FIXME -- this is temporary while waiting for permanent solution from artdaq-database developments)
 			auto readbackResult = ifc.loadGlobalConfiguration(tableGroup);
 
@@ -804,7 +804,7 @@ try
 				          << item.version << __E__;
 				const auto& it = memberMap.find(item.configuration);
 				if(it == memberMap.end() ||
-				   it->second != TableVersion(std::stol(item.version, 0, 10)))
+				   it->second != TableVersion(std::stol(item.version, nullptr, 10)))
 				{
 					auto end = std::chrono::high_resolution_clock::now();
 					auto duration =

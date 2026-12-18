@@ -77,7 +77,7 @@ inline void INIT_MF(const char* name)
 			{
 				std::cout << "Message Facility fcl:" << __E__;
 				++charCount;
-				char line[100];
+				char line[100]; // NOLINT
 				while(fgets(line, 100, fp))
 				{
 					std::cout << line;
@@ -86,7 +86,7 @@ inline void INIT_MF(const char* name)
 				std::cout << __E__;
 
 				fclose(fp);
-				fp = 0;
+				fp = nullptr;
 
 				if(charCount < 10)
 				{

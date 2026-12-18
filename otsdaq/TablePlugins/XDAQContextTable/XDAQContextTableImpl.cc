@@ -101,7 +101,7 @@ XDAQContextTable::ColApplicationProperty 	XDAQContextTable::colAppProperty_ 	= X
 //==============================================================================
 XDAQContextTable::XDAQContextTable(void)
     : TableBase(ConfigurationManager::XDAQ_CONTEXT_TABLE_NAME)
-    , artdaqSupervisorContext_((unsigned int)-1)
+    , artdaqSupervisorContext_(static_cast<unsigned int>(-1))
 {
 	//////////////////////////////////////////////////////////////////////
 	// WARNING: the names used in C++ MUST match the Table INFO  //
@@ -224,7 +224,7 @@ void XDAQContextTable::extractContexts(ConfigurationManager* configManager)
 	auto children = configManager->__SELF_NODE__.getChildren();
 
 	contexts_.clear();                            // reset
-	artdaqSupervisorContext_ = (unsigned int)-1;  // reset
+	artdaqSupervisorContext_ = static_cast<unsigned int>(-1);  // reset
 
 	// Enforce that app IDs do not repeat!
 	//	Note: this is important because there are maps in MacroMaker and
@@ -515,7 +515,7 @@ void XDAQContextTable::extractContexts(ConfigurationManager* configManager)
 						       << "' and '" << contexts_.back().contextUID_ << "'..."
 						       << __E__;
 
-						artdaqSupervisorContext_ = (unsigned int)-1;  // reset
+						artdaqSupervisorContext_ = static_cast<unsigned int>(-1);  // reset
 
 						__SS_THROW__;
 					}

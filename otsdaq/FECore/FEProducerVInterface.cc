@@ -18,7 +18,7 @@ FEProducerVInterface::FEProducerVInterface(
           theXDAQContextConfigTree.getBackNode(interfaceConfigurationPath, 4)
               .getValueAsString(),
           theXDAQContextConfigTree
-              .getNode(interfaceConfigurationPath + "/" + "LinkToDataBufferTable", 4)
+              .getNode(interfaceConfigurationPath + "/" + "LinkToDataBufferTable", true)
               .getValueAsString(),
           interfaceUID /*processorID*/,
           100 /*bufferSize*/)

@@ -21,7 +21,7 @@ using namespace ots;
 
 // clang-format off
 
-const std::string 		ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH 			= ((getenv("SERVICE_DATA_PATH") == NULL)
+const std::string 		ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH 			= ((getenv("SERVICE_DATA_PATH") == nullptr)
 																						? (std::string(__ENV__("USER_DATA")) + "/ServiceData")
 																						: (std::string(__ENV__("SERVICE_DATA_PATH")))) +
 																						"/RunControlData/";
@@ -91,7 +91,7 @@ const std::string 		ConfigurationManager::ARTDAQ_TOP_TABLE_NAME   				= "ARTDAQS
 const std::string 		ConfigurationManager::DESKTOP_ICON_TABLE_NAME 				= "DesktopIconTable";
 
 /// added env check for otsdaq_flatten_active_to_version to function
-const std::string 		ConfigurationManager::ACTIVE_GROUPS_FILENAME 				= ((getenv("SERVICE_DATA_PATH") == NULL)
+const std::string 		ConfigurationManager::ACTIVE_GROUPS_FILENAME 				= ((getenv("SERVICE_DATA_PATH") == nullptr)
 																						? (std::string(__ENV__("USER_DATA")) + "/ServiceData")
 																						: (std::string(__ENV__("SERVICE_DATA_PATH")))) +
 																						"/ActiveTableGroups.cfg";
@@ -165,10 +165,10 @@ ConfigurationManager::ConfigurationManager(bool initForWriteAccess /*=false*/,
     , forceNotFirstInContext_(forceNotFirstInContext)
     , mfSubject_(ConfigurationManager::READONLY_USER)
     , username_(ConfigurationManager::READONLY_USER)
-    , theInterface_(0)
-    , theConfigurationTableGroupKey_(0)
-    , theContextTableGroupKey_(0)
-    , theBackboneTableGroupKey_(0)
+    , theInterface_(nullptr)
+    , theConfigurationTableGroupKey_(nullptr)
+    , theContextTableGroupKey_(nullptr)
+    , theBackboneTableGroupKey_(nullptr)
     , theConfigurationTableGroup_("")
     , theContextTableGroup_("")
     , theBackboneTableGroup_("")
@@ -261,7 +261,7 @@ ConfigurationManager::ConfigurationManager(bool initForWriteAccess /*=false*/,
 
 	__GEN_COUTTV__(runTimeSeconds());
 	if(!initForWriteAccess)  //ConfigurationManagerRW can do manual init later when it calls getAllTableInfo(true)
-		init(0 /*accumulatedErrors*/, initForWriteAccess);
+		init(nullptr /*accumulatedErrors*/, initForWriteAccess);
 	__GEN_COUTTV__(runTimeSeconds());
 
 }  // end constructor()
@@ -462,16 +462,16 @@ void ConfigurationManager::restoreActiveTableGroups(
 			    groupName,
 			    TableGroupKey(strVal),
 			    true /*doActivate*/,
-			    0 /*groupMembers*/,
-			    0 /*progressBar*/,
+			    nullptr /*groupMembers*/,
+			    nullptr /*progressBar*/,
 			    (accumulatedWarnings ? &groupAccumulatedErrors
-			                         : 0) /*accumulateWarnings = 0*/,
-			    0 /*groupComment       = 0*/,
-			    0 /*groupAuthor        = 0*/,
-			    0 /*groupCreateTime    = 0*/,
-			    0 /*doNotLoadMembers   = false*/,
-			    0 /*groupTypeString    = 0*/,
-			    0 /*groupAliases       = 0*/,
+			                         : nullptr) /*accumulateWarnings = 0*/,
+			    nullptr /*groupComment       = 0*/,
+			    nullptr /*groupAuthor        = 0*/,
+			    nullptr /*groupCreateTime    = 0*/,
+			    false /*doNotLoadMembers   = false*/,
+			    nullptr /*groupTypeString    = 0*/,
+			    nullptr /*groupAliases       = 0*/,
 			    onlyLoadIfBackboneOrContext /*onlyLoadIfBackboneOrContext = false*/
 			);
 
@@ -611,7 +611,7 @@ void ConfigurationManager::destroyTableGroup(const std::string& theGroup,
 	if(isConfiguration)
 	{
 		theConfigurationTableGroup_ = "";
-		if(theConfigurationTableGroupKey_ != 0)
+		if(theConfigurationTableGroupKey_ != nullptr)
 		{
 			__GEN_COUTT__ << "Destroying Configuration Key: "
 			              << *theConfigurationTableGroupKey_ << __E__;
@@ -621,7 +621,7 @@ void ConfigurationManager::destroyTableGroup(const std::string& theGroup,
 	if(isBackbone)
 	{
 		theBackboneTableGroup_ = "";
-		if(theBackboneTableGroupKey_ != 0)
+		if(theBackboneTableGroupKey_ != nullptr)
 		{
 			__GEN_COUTT__ << "Destroying Backbone Key: " << *theBackboneTableGroupKey_
 			              << __E__;
@@ -631,7 +631,7 @@ void ConfigurationManager::destroyTableGroup(const std::string& theGroup,
 	if(isIterate)
 	{
 		theIterateTableGroup_ = "";
-		if(theIterateTableGroupKey_ != 0)
+		if(theIterateTableGroupKey_ != nullptr)
 		{
 			__GEN_COUTT__ << "Destroying Iterate Key: " << *theIterateTableGroupKey_
 			              << __E__;
@@ -641,7 +641,7 @@ void ConfigurationManager::destroyTableGroup(const std::string& theGroup,
 	if(isContext)
 	{
 		theContextTableGroup_ = "";
-		if(theContextTableGroupKey_ != 0)
+		if(theContextTableGroupKey_ != nullptr)
 		{
 			__GEN_COUTT__ << "Destroying Context Key: " << *theContextTableGroupKey_
 			              << __E__;
@@ -982,7 +982,7 @@ void ConfigurationManager::recursiveTreeToFhicl(ConfigurationTree node,
 
 	//__COUT__ << __COUT_HDR_P__ << "Adding tree record '" << node.getValueAsString() << "' fields..." << __E__;
 
-	if(depth == (unsigned int)-1)
+	if(depth == static_cast<unsigned int>(-1))
 		depth = 10;
 
 	// decorate link node with link_table {} wrapper
@@ -1073,7 +1073,7 @@ void ConfigurationManager::dumpActiveConfiguration(
     const std::string& activeStateMachine,
     std::ostream&      altOut /* = std::cout */)
 {
-	time_t rawtime = time(0);
+	time_t rawtime = time(nullptr);
 	__GEN_COUT__ << "filePath = " << filePath << __E__;
 	__GEN_COUT__ << "dumpType = " << dumpType << __E__;
 
@@ -1322,13 +1322,13 @@ void ConfigurationManager::dumpActiveConfiguration(
 			                       it->second.second,
 			                       false /*doActivate*/,
 			                       &memberMap /*memberMap*/,
-			                       0 /*progressBar*/,
-			                       0 /*accumulateErrors*/,
+			                       nullptr /*progressBar*/,
+			                       nullptr /*accumulateErrors*/,
 			                       &groupComment,
 			                       &groupAuthor,
 			                       &groupCreateTime,
 			                       true /*doNotLoadMembers*/,
-			                       0 /*groupTypeString*/,
+			                       nullptr /*groupTypeString*/,
 			                       &groupAliases);
 
 			if(jsonify)
@@ -1561,7 +1561,7 @@ void ConfigurationManager::dumpActiveConfiguration(
 			while((entry = readdir(pDIR)))
 			{
 				name = std::string(entry->d_name);
-				type = int(entry->d_type);
+				type = static_cast<int>(entry->d_type);
 
 				__COUTS__(2) << type << " " << name << "\n" << std::endl;
 				if(name[0] != '.' &&
@@ -1789,8 +1789,8 @@ void ConfigurationManager::loadMemberMap(
 			{
 				theInterface_->get(tmpTableBasePtr,    // tablePtr
 				                   memberPair.first,   // tableName
-				                   0,                  // groupKey
-				                   0,                  // groupName
+				                   nullptr,                  // groupKey
+				                   nullptr,                  // groupName
 				                   false,              // dontFill=false to fill
 				                   memberPair.second,  // version
 				                   false               // resetTable
@@ -2190,7 +2190,7 @@ void ConfigurationManager::loadTableGroup(
 		//		(loadTableGroup should always return the same groupName -> memberMap translation).
 		//		The group member versions do not undergo alias translation at load time (i.e. loadTableGroup).
 		//		The alias map can be retrieved using the groupAliases parameter.
-		if(0)
+		if(false)
 		{
 			std::map<std::string, std::string>& aliasMap = *groupAliases;
 			std::map<std::string /*table*/, std::map<std::string /*alias*/, TableVersion>>
@@ -2908,11 +2908,11 @@ void ConfigurationManager::copyTableGroupFromCache(
 			//if table does not exist, create it
 			if(nameToTableMap_.find(memberPair.first) == nameToTableMap_.end())
 			{
-				TableBase* table = 0;
+				TableBase* table = nullptr;
 				theInterface_->get(table,             // configurationPtr
 				                   memberPair.first,  // tableName
-				                   0,                 // groupKey
-				                   0,                 // groupName
+				                   nullptr,                 // groupKey
+				                   nullptr,                 // groupName
 				                   true               // dontFill=false to fill
 				);
 
@@ -3301,8 +3301,8 @@ try
 	{
 		theInterface->get(table,      // tablePtr
 		                  tableName,  // tableName
-		                  0,          // groupKey
-		                  0,          // groupName
+		                  nullptr,          // groupKey
+		                  nullptr,          // groupName
 		                  false,      // dontFill=false to fill
 		                  version,    // version
 		                  false       // resetTable
@@ -3493,8 +3493,8 @@ TableBase* ConfigurationManager::getVersionedTableByName(
 	{
 		theInterface_->get(table,
 		                   tableName,
-		                   0 /* groupKey */,
-		                   0 /* groupName */,
+		                   nullptr /* groupKey */,
+		                   nullptr /* groupName */,
 		                   false /* dontFill */,  // false to fill w/version
 		                   version,
 		                   false /* resetConfiguration*/,  // false to not reset
@@ -3551,7 +3551,7 @@ const std::string& ConfigurationManager::getActiveGroupName(
 	else if(type == ConfigurationManager::GroupType::ITERATE_TYPE)
 		return theIterateTableGroup_;
 
-	__SS__ << "IMPOSSIBLE! Invalid type requested '" << (int)type << "'" << __E__;
+	__SS__ << "IMPOSSIBLE! Invalid type requested '" << static_cast<int>(type) << "'" << __E__;
 	__SS_THROW__;
 }  // end getActiveGroupName()
 
@@ -3569,7 +3569,7 @@ TableGroupKey ConfigurationManager::getActiveGroupKey(
 	else if(type == ConfigurationManager::GroupType::ITERATE_TYPE)
 		return theIterateTableGroupKey_ ? *theIterateTableGroupKey_ : TableGroupKey();
 
-	__SS__ << "IMPOSSIBLE! Invalid type requested '" << (int)type << "'" << __E__;
+	__SS__ << "IMPOSSIBLE! Invalid type requested '" << static_cast<int>(type) << "'" << __E__;
 	__SS_THROW__;
 }  // end getActiveGroupKey()
 
@@ -3646,7 +3646,7 @@ ConfigurationTree ConfigurationManager::getNode(const std::string& nodeString,
 	if(nodeName.length() < 1)
 	{
 		// return root node
-		return ConfigurationTree(this, 0);
+		return ConfigurationTree(this, nullptr);
 
 		//		__SS__ << "Invalid node name: " << nodeName << __E__;
 		//		__GEN_COUT_ERR__ << ss.str();
@@ -4439,11 +4439,11 @@ void ConfigurationManager::initializeFromFhicl(const std::string& fhiclPath)
 
 	// create context and add context record
 	{
-		table = 0;
+		table = nullptr;
 		theInterface_->get(table,  // configurationPtr
 		                   ConfigurationManager::XDAQ_CONTEXT_TABLE_NAME,  // tableName
-		                   0,                                              // groupKey
-		                   0,                                              // groupName
+		                   nullptr,                                              // groupKey
+		                   nullptr,                                              // groupName
 		                   true  // dontFill=false to fill
 		);
 
@@ -4476,12 +4476,12 @@ void ConfigurationManager::initializeFromFhicl(const std::string& fhiclPath)
 
 	// create app table and add application record
 	{
-		table = 0;
+		table = nullptr;
 		theInterface_->get(
 		    table,                                              // configurationPtr
 		    ConfigurationManager::XDAQ_APPLICATION_TABLE_NAME,  // tableName
-		    0,                                                  // groupKey
-		    0,                                                  // groupName
+		    nullptr,                                                  // groupKey
+		    nullptr,                                                  // groupName
 		    true                                                // dontFill=false to fill
 		);
 
@@ -4515,11 +4515,11 @@ void ConfigurationManager::initializeFromFhicl(const std::string& fhiclPath)
 
 	// create FE Supervisor table and Supervisor record
 	{
-		table = 0;
+		table = nullptr;
 		theInterface_->get(table,                // configurationPtr
 		                   "FESupervisorTable",  // tableName
-		                   0,                    // groupKey
-		                   0,                    // groupName
+		                   nullptr,                    // groupKey
+		                   nullptr,                    // groupName
 		                   true                  // dontFill=false to fill
 		);
 
@@ -4563,7 +4563,7 @@ void ConfigurationManager::initializeFromFhicl(const std::string& fhiclPath)
 	}
 
 	// verify extraction
-	if(0)
+	if(false)
 	{
 		__GEN_COUT__ << "================================================" << __E__;
 		nameToTableMap_["FESupervisorTable"]->getViewP()->print();
@@ -4639,15 +4639,15 @@ void ConfigurationManager::recursiveInitFromFhiclPSet(const std::string& tableNa
 	TableBase* table;
 	// create context and add context record
 	{
-		table = 0;
+		table = nullptr;
 		if(nameToTableMap_.find(tableName) == nameToTableMap_.end())
 		{
 			__GEN_COUTT__ << "Table not found, so making '" << tableName
 			              << "' instance..." << __E__;
 			theInterface_->get(table,      // configurationPtr
 			                   tableName,  // tableName
-			                   0,          // groupKey
-			                   0,          // groupName
+			                   nullptr,          // groupKey
+			                   nullptr,          // groupName
 			                   true        // dontFill=false to fill
 			);
 
@@ -5164,12 +5164,12 @@ ConfigurationManager::getOtherSubsystemActiveTableGroups(
 			loadTableGroup(subsystemActiveGroupMap[i] /*groupName*/,
 			               TableGroupKey(subsystemActiveGroupMap[i + 1]),
 			               false /*doActivate*/,
-			               0 /*groupMembers*/,
-			               0 /*progressBar*/,
-			               0 /*accumulateErrors*/,
-			               0,  // &groupComment,
-			               0,  //&groupAuthor,
-			               0,  //&groupCreationTime,
+			               nullptr /*groupMembers*/,
+			               nullptr /*progressBar*/,
+			               nullptr /*accumulateErrors*/,
+			               nullptr,  // &groupComment,
+			               nullptr,  //&groupAuthor,
+			               nullptr,  //&groupCreationTime,
 			               true /*doNotLoadMember*/,
 			               &groupType);
 		}
@@ -5231,8 +5231,8 @@ ConfigurationManager::getOtherSubsystemConfigAliases(const std::string& otherSub
 	loadTableGroup(it->second.first,
 	               it->second.second,
 	               false /*doActivate*/,
-	               0 /*groupMembers*/,
-	               0 /*progressBar*/,
+	               nullptr /*groupMembers*/,
+	               nullptr /*progressBar*/,
 	               &accumulatedWarnings /*accumulateWarnings = 0*/
 	);
 	__GEN_COUTTV__(accumulatedWarnings);
@@ -5290,15 +5290,15 @@ ConfigurationManager::getOtherSubsystemFilteredConfigAliases(
 	loadTableGroup(it->second.first,
 	               it->second.second,
 	               false /*doActivate*/,
-	               0 /*groupMembers*/,
-	               0 /*progressBar*/,
+	               nullptr /*groupMembers*/,
+	               nullptr /*progressBar*/,
 	               &accumulatedWarnings /*accumulateWarnings = 0*/
 	);
 	loadTableGroup(it2->second.first,
 	               it2->second.second,
 	               false /*doActivate*/,
-	               0 /*groupMembers*/,
-	               0 /*progressBar*/,
+	               nullptr /*groupMembers*/,
+	               nullptr /*progressBar*/,
 	               &accumulatedWarnings /*accumulateWarnings = 0*/
 	);
 	__GEN_COUTTV__(accumulatedWarnings);
@@ -5470,8 +5470,8 @@ void ConfigurationManager::getOtherSubsystemConfigAliasInfo(
 	loadTableGroup(it->second.first,
 	               it->second.second,
 	               false /*doActivate*/,
-	               0 /*groupMembers*/,
-	               0 /*progressBar*/,
+	               nullptr /*groupMembers*/,
+	               nullptr /*progressBar*/,
 	               &accumulatedWarnings /*accumulateWarnings = 0*/
 	);
 	__GEN_COUTTV__(accumulatedWarnings);
@@ -5495,8 +5495,8 @@ void ConfigurationManager::getOtherSubsystemConfigAliasInfo(
 			loadTableGroup(groupTranslation.first,
 			               groupTranslation.second,
 			               false /*doActivate*/,
-			               0 /*groupMembers*/,
-			               0 /*progressBar*/,
+			               nullptr /*groupMembers*/,
+			               nullptr /*progressBar*/,
 			               &accumulatedWarnings,
 			               &groupComment,
 			               &groupAuthor,
@@ -5573,7 +5573,7 @@ void ConfigurationManager::saveGroupNameAndKey(
 	}
 	std::stringstream outss;
 	outss << theGroup.first << "\n" << theGroup.second << "\n";
-	outss << time(0);
+	outss << time(nullptr);
 	if(associatedUser != "")  //add user on same line as time if available
 		outss << " , " << associatedUser;
 	outss << "\n";

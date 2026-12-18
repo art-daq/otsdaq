@@ -24,7 +24,7 @@ void SupervisorDescriptorInfoBase::destroy() { allSupervisors_.clear(); }
 //==============================================================================
 void SupervisorDescriptorInfoBase::init(xdaq::ApplicationContext* applicationContext)
 {
-	if(applicationContext->getDefaultZone()->getApplicationGroup("daq") == 0)
+	if(applicationContext->getDefaultZone()->getApplicationGroup("daq") == nullptr)
 	{
 		__SS__ << "Could not find xdaq application group \"daq\" (Must not be present in "
 		          "the xdaq context configuration)"

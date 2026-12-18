@@ -190,7 +190,7 @@ TableVersion ConfigurationInterface::saveNewVersion(TableBase*   table,
 	    !ConfigurationInterface::isVersionTrackingEnabled() && rewriteableExists;
 	uint16_t retries   = overwrite ? 4 : 0;  //only allow retries if not overwriting
 	auto     tableView = table->getViewP();
-	while(1)
+	while(true)
 	{
 		try
 		{

@@ -64,6 +64,9 @@ XmlDocument::XmlDocument(const XmlDocument& doc) : rootTagName_(doc.rootTagName_
 //==============================================================================
 XmlDocument& XmlDocument::operator=(const XmlDocument& doc)
 {
+	if(this == &doc)
+		return *this;
+
 	__COUTS__(50) << "in" << std::endl;
 	initDocument();
 	rootElement_ = theDocument_->getDocumentElement();
@@ -304,7 +307,7 @@ xercesc::DOMElement* XmlDocument::addTextElementToParent(const std::string& chil
 	}
 
 	return addTextElementToParent(
-	    childName, childText, (xercesc::DOMElement*)(nodeList->item(parentIndex)));
+	    childName, childText, static_cast<xercesc::DOMElement*>(nodeList->item(parentIndex)));
 }  //end addTextElementToParent()
 
 //==============================================================================
@@ -337,7 +340,7 @@ void XmlDocument::recursiveElementCopy(const xercesc::DOMElement* toCopy,
 				child->appendChild(
 				    copyDocument->createTextNode(child->getFirstChild()->getNodeValue()));
 			}
-			recursiveElementCopy((xercesc::DOMElement*)(iNode), child);
+			recursiveElementCopy(static_cast<xercesc::DOMElement*>(iNode), child);
 		}
 	}
 }  //end recursiveElementCopy()
@@ -432,7 +435,7 @@ void XmlDocument::recursiveOutputXmlDocument(xercesc::DOMElement* currEl,
 		if(nodeList->item(i)->getNodeType() !=
 		   xercesc::DOMNode::TEXT_NODE)  // ignore text node children
 			recursiveOutputXmlDocument(
-			    (xercesc::DOMElement*)(nodeList->item(i)), out, dispStdOut, newTabStr);
+			    static_cast<xercesc::DOMElement*>(nodeList->item(i)), out, dispStdOut, newTabStr);
 
 	// close tag if children
 	if(nodeList->getLength() > 1 ||
@@ -459,7 +462,7 @@ void XmlDocument::recursiveRemoveChild(xercesc::DOMElement* childEl,
 	    childEl->getChildNodes();  // get all children	within data
 	for(unsigned int i = 0; i < nodeList->getLength(); ++i)
 		recursiveRemoveChild(
-		    (xercesc::DOMElement*)(nodeList->item(nodeList->getLength() - 1 - i)),
+		    static_cast<xercesc::DOMElement*>(nodeList->item(nodeList->getLength() - 1 - i)),
 		    childEl);
 
 	// then release child

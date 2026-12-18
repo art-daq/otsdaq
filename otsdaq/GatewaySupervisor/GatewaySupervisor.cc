@@ -120,7 +120,7 @@ GatewaySupervisor::GatewaySupervisor(xdaq::ApplicationStub* s)
 
 	__COUT__ << "Constructing" << __E__;
 
-	if(0)  // to test xdaq exception what
+	if(false)  // to test xdaq exception what
 	{
 		std::stringstream ss;
 		ss << "This is a test" << std::endl;
@@ -235,7 +235,7 @@ void GatewaySupervisor::init(void)
 	supervisorGuiHasBeenLoaded_ = false;
 
 	//Initialize the variable used by the RunInfo plugin
-	conditionID_ = (unsigned int)-1;
+	conditionID_ = static_cast<unsigned int>(-1);
 
 	startBackgroundWorkLoops();
 
@@ -584,7 +584,7 @@ try
 	const unsigned int                 replyTimeoutSeconds  = 2;
 	const unsigned int                 askAgainWaitSeconds  = 2;
 	const time_t                       warningPeriodSeconds = 60;
-	const time_t                       waitStartTime        = time(0);
+	const time_t                       waitStartTime        = time(nullptr);
 	time_t                             lastWarningTime      = waitStartTime;
 	std::set<unsigned int /*app LID*/> answeredAppIds;
 
@@ -644,7 +644,7 @@ try
 				         << supervisorInfo.getId() << " in context '"
 				         << supervisorInfo.getContextName()
 				         << "') answered 'are you ready?' after "
-				         << time(0) - waitStartTime << " seconds." << __E__;
+				         << time(nullptr) - waitStartTime << " seconds." << __E__;
 				continue;
 			}
 
@@ -661,7 +661,7 @@ try
 		{
 			__COUT_INFO__ << "All " << appCount
 			              << " app(s) answered 'are you ready?' after "
-			              << time(0) - waitStartTime
+			              << time(nullptr) - waitStartTime
 			              << " seconds - the system is started up." << __E__;
 			{
 				std::lock_guard<std::mutex> reportLock(
@@ -678,7 +678,7 @@ try
 		const std::string  waitReport =
 		    "Waiting for " + std::to_string(notAnsweringCount) + " of " +
 		    std::to_string(appCount) + " apps to answer 'are you ready?' (" +
-		    std::to_string(time(0) - waitStartTime) +
+		    std::to_string(time(nullptr) - waitStartTime) +
 		    " seconds so far): " + notAnsweringAppNames;
 		{
 			std::lock_guard<std::mutex> reportLock(
@@ -689,9 +689,9 @@ try
 		theSupervisor->appsAnsweredPercent_ =
 		    answeredPercent > 99 ? 99 : answeredPercent;  //100 is for done
 
-		if(time(0) - lastWarningTime >= warningPeriodSeconds)
+		if(time(nullptr) - lastWarningTime >= warningPeriodSeconds)
 		{
-			lastWarningTime = time(0);
+			lastWarningTime = time(nullptr);
 			__COUT_WARN__ << waitReport << ". The Gateway keeps asking every "
 			              << askAgainWaitSeconds << " seconds and shows '"
 			              << GatewaySupervisor::APPS_STARTING_UP_STATUS
@@ -770,7 +770,7 @@ try
 	// Workloop start time — used to skip the rate alarms during a warmup window
 	// while the historical-sample deque is dominated by the seed value (which is
 	// usually captured during the noisy startup burst).
-	const time_t workloopStartTime = time(0);
+	const time_t workloopStartTime = time(nullptr);
 
 	int64_t availableLogSpaceKB_MIN = 0, availableDataSpaceKB_MIN = 0,
 	        availableVarSpaceKB_MIN = 0;
@@ -840,7 +840,7 @@ try
 	    lastStatus =  // not _V2:: (libstdc++-internal name)
 	    std::chrono::high_resolution_clock::now();
 	time_t lastSlowStatusWarnTime =
-	    time(0);  // suppress during startup while remote gateways are coming up
+	    time(nullptr);  // suppress during startup while remote gateways are coming up
 	size_t statusWasSlowCount = 0;
 
 	std::string value;
@@ -848,7 +848,7 @@ try
 	ConfigurationManager
 	    cfgMgr;  //for local use handling latest icons and remote subsystem info
 
-	while(1)
+	while(true)
 	{
 		if(stopped())
 		{
@@ -892,7 +892,7 @@ try
 				   2)  //1 or 2 might occur if target is disconnected or during large system calls (e.g. configuration dumps)
 				{
 					//if it has been more than 15 minutes, then do System Alert
-					time_t now_time_t = time(0);
+					time_t now_time_t = time(nullptr);
 					__COUT_WARN__
 					    << "App status checking loop time elapsed = " << timeElapsed
 					    << " ms (expected ~500 ms). Time since last system alert for "
@@ -1470,7 +1470,7 @@ try
 								thisInfo.appInfo.url =
 								    remoteURL;  //icon.windowContentURL_;
 								thisInfo.appInfo.class_name     = "Remote Gateway";
-								thisInfo.appInfo.lastStatusTime = time(0);
+								thisInfo.appInfo.lastStatusTime = time(nullptr);
 
 								thisInfo.user_data_path_record = icon.alternateText_;
 								thisInfo.parentIconFolderPath  = icon.folderPath_;
@@ -1855,7 +1855,7 @@ try
 
 					//for each remote gateway, request app status with "GetRemoteAppStatus"
 					bool gettingRemoteStatus = false;
-					if(1 || loopCount % 3 == 0 ||    //most frequent
+					if(true || loopCount % 3 == 0 ||    //most frequent
 					   resetRemoteGatewayApps ||     //a little less frequently
 					   commandingRemoteGatewayApps)  //least frequent
 					{
@@ -2096,10 +2096,10 @@ try
 									       appLastStatusGood.end() &&
 									   //startup lull: suppress bad-status spam in the first 30 s
 									   //while remote apps are still coming up.
-									   time(0) - workloopStartTime > 30 &&
+									   time(nullptr) - workloopStartTime > 30 &&
 									   //relaunch lull: suppress for 60 s after a user-initiated relaunch
 									   (liveRelaunchTime == 0 ||
-									    time(0) - liveRelaunchTime > 60))
+									    time(nullptr) - liveRelaunchTime > 60))
 									{
 										std::string alertKey =
 										    remoteGatewayApp.appInfo.url +
@@ -2111,9 +2111,9 @@ try
 											auto& lastTime =
 											    theSupervisor
 											        ->remoteAlertCooldown_[alertKey];
-											if(time(0) - lastTime > 600)
+											if(time(nullptr) - lastTime > 600)
 											{
-												lastTime = time(0);
+												lastTime = time(nullptr);
 												doAlert  = true;
 											}
 										}
@@ -2332,7 +2332,7 @@ try
 								       "" &&  //make sure not mid-command
 								   !(theSupervisor->remoteGatewayApps_[i]
 								             .commandSentTime != 0 &&
-								     difftime(time(0),
+								     difftime(time(nullptr),
 								              theSupervisor->remoteGatewayApps_[i]
 								                  .commandSentTime) <
 								         2))  //respect grace period after send
@@ -2464,14 +2464,14 @@ try
 											theSupervisor->remoteGatewayApps_[i].command =
 											    "";
 											theSupervisor->remoteGatewayApps_[i]
-											    .commandSentTime = time(0);
+											    .commandSentTime = time(nullptr);
 										}
 										else if(
 										    theSupervisor->remoteGatewayApps_[i]
 										            .command != "" ||
 										    (theSupervisor->remoteGatewayApps_[i]
 										             .commandSentTime != 0 &&
-										     difftime(time(0),
+										     difftime(time(nullptr),
 										              theSupervisor->remoteGatewayApps_[i]
 										                  .commandSentTime) < 2) ||
 										    (commandingRemoteGatewayApps &&
@@ -2481,7 +2481,7 @@ try
 										     remoteGatewayApp.appInfo.progress == 100 &&
 										     theSupervisor->remoteGatewayApps_[i]
 										             .commandSentTime != 0 &&
-										     difftime(time(0),
+										     difftime(time(nullptr),
 										              theSupervisor->remoteGatewayApps_[i]
 										                  .commandSentTime) <
 										         5))  //dont trust done progress briefly after send, but allow write-back after 5s
@@ -2850,7 +2850,7 @@ try
 						__COUT_WARN__ << errSs.str();
 						//startup lull: suppress bad-status spam in the first 30 s
 						//while supervisor apps are still coming up.
-						if(time(0) - workloopStartTime > 30)
+						if(time(nullptr) - workloopStartTime > 30)
 							theSupervisor->addSystemMessage("*", errSs.str());
 
 						__COUTTV__(SOAPUtilities::translate(tempMessage));
@@ -3086,7 +3086,7 @@ try
 			//	system message; a zero reading (app not first in context, or older app
 			//	without the field) falls back to the last known value for this context
 			const time_t hardLowSilenceSecs = 5 * 60;  //rate-limit hard-low alarms
-			const time_t nowForHardLow      = time(0);
+			const time_t nowForHardLow      = time(nullptr);
 			auto& lastKnownSpace = availableDiskSpaceKB_map[appInfo.getContextName()];
 
 			auto recordAndAlertHardLow = [&](const std::string&
@@ -3178,7 +3178,7 @@ try
 			//   (3) SUSTAINED TRIP: a trip condition must be observed continuously
 			//       for ~30 s before we fire, so a brief transient (a one-off log
 			//       flush, file rotation) is filtered out.
-			time_t       now                = time(0);
+			time_t       now                = time(nullptr);
 			const time_t warmupSecs         = 5 * 60;  //5-minute startup grace
 			const time_t sustainSecs        = 30;      //must trip for this long
 			const size_t slotForWindow[4]   = {9, 7, 5, 1};
@@ -3712,7 +3712,7 @@ try
 	remoteGatewayApp.appInfo.status         = SupervisorInfo::APP_STATUS_UNKNOWN;
 	remoteGatewayApp.appInfo.progress       = 0;
 	remoteGatewayApp.appInfo.detail         = "";
-	remoteGatewayApp.appInfo.lastStatusTime = time(0);
+	remoteGatewayApp.appInfo.lastStatusTime = time(nullptr);
 	remoteGatewayApp.subapps
 	    .clear();  //clear stale subapps before repopulating so removed subapps do not persist as UNKNOWN
 
@@ -3864,7 +3864,7 @@ try
 				{
 					time_t staleSeconds = atoi(value.c_str());
 					if(staleSeconds > 0)
-						remoteGatewayApp.appInfo.lastStatusTime = time(0) - staleSeconds;
+						remoteGatewayApp.appInfo.lastStatusTime = time(nullptr) - staleSeconds;
 				}
 
 				value = StringMacros::extractXmlField(
@@ -3885,7 +3885,7 @@ try
 					time_t staleSeconds = atoi(value.c_str());
 					if(staleSeconds > 0)
 						remoteGatewayApp.appInfo.lastStatusChangeTime =
-						    time(0) - staleSeconds;
+						    time(nullptr) - staleSeconds;
 				}
 
 				value =
@@ -3986,7 +3986,7 @@ try
 					time_t staleSeconds = atoi(value.c_str());
 					if(staleSeconds > 0)
 						remoteGatewayApp.subapps[name].lastStatusChangeTime =
-						    time(0) - staleSeconds;
+						    time(nullptr) - staleSeconds;
 				}
 
 				value =
@@ -4093,7 +4093,7 @@ catch(const std::runtime_error& e)
 	remoteGatewayApp.appInfo.status         = SupervisorInfo::APP_STATUS_UNKNOWN;
 	remoteGatewayApp.appInfo.progress       = 0;
 	remoteGatewayApp.appInfo.detail         = "Unknown UDP Message Error";
-	remoteGatewayApp.appInfo.lastStatusTime = time(0);
+	remoteGatewayApp.appInfo.lastStatusTime = time(nullptr);
 }  //end CheckRemoteGatewayStatus() catch
 catch(...)
 {
@@ -4104,7 +4104,7 @@ catch(...)
 	remoteGatewayApp.appInfo.status         = SupervisorInfo::APP_STATUS_UNKNOWN;
 	remoteGatewayApp.appInfo.progress       = 0;
 	remoteGatewayApp.appInfo.detail         = "Unknown Error";
-	remoteGatewayApp.appInfo.lastStatusTime = time(0);
+	remoteGatewayApp.appInfo.lastStatusTime = time(nullptr);
 }  //end CheckRemoteGatewayStatus() catch
 
 //==============================================================================
@@ -4207,7 +4207,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 	std::pair<std::string, TableGroupKey> cachedAliasResult;
 	bool                                  cachedAliasValid = false;
 
-	while(1)
+	while(true)
 	{
 		if(theSupervisor->backgroundWorkLoopGeneration_ != generation)
 		{
@@ -4463,7 +4463,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 								localAllSupervisorInfo.emplace(
 								    std::pair<unsigned int, SupervisorInfo>(
 								        it.second.getId(),  // descriptor.first,
-								        SupervisorInfo(0 /* descriptor */,
+								        SupervisorInfo(nullptr /* descriptor */,
 								                       it.second.getName(),
 								                       it.second.getContextName())));
 
@@ -4481,7 +4481,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 						const auto& appInfo =
 						    localAllSupervisorInfo.at(it.second.getId());
 
-						if(0 &&  //always return all app status
+						if(false &&  //always return all app status
 						   remoteGatewayStatus &&
 						   appInfo.getClass() !=
 						       XDAQContextTable::GATEWAY_SUPERVISOR_CLASS)
@@ -4504,7 +4504,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 						    supervisorNode);  // ? StringMacros::getTimestampString(appInfo.getLastStatusTime()) : "0");  // get time stamp
 						xmlOut.addAttributeToNode(
 						    "stale",
-						    std::to_string(time(0) - appInfo.getLastStatusTime()),
+						    std::to_string(time(nullptr) - appInfo.getLastStatusTime()),
 						    supervisorNode);  // time since update
 						xmlOut.addAttributeToNode(
 						    "statusChangeTime",
@@ -4513,7 +4513,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 						xmlOut.addAttributeToNode(
 						    "statusChangeStale",
 						    std::to_string(appInfo.getLastStatusChangeTime() > 0
-						                       ? time(0) -
+						                       ? time(nullptr) -
 						                             appInfo.getLastStatusChangeTime()
 						                       : 0),
 						    supervisorNode);
@@ -4593,7 +4593,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 							    subappElement);  // get time stamp
 							xmlOut.addAttributeToNode(
 							    "stale",
-							    std::to_string(time(0) -
+							    std::to_string(time(nullptr) -
 							                   subappInfoPair.second.lastStatusTime),
 							    subappElement);  // time since update
 							xmlOut.addAttributeToNode(
@@ -4605,7 +4605,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 							    "statusChangeStale",
 							    std::to_string(
 							        subappInfoPair.second.lastStatusChangeTime > 0
-							            ? time(0) -
+							            ? time(nullptr) -
 							                  subappInfoPair.second.lastStatusChangeTime
 							            : 0),
 							    subappElement);
@@ -4814,7 +4814,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					    theSupervisor->allSupervisorInfo_.getAllSupervisorInfo())
 					{
 						const auto& appInfo = it.second;
-						if(0 &&  //always return full status
+						if(false &&  //always return full status
 						   remoteGatewayStatus &&
 						   appInfo.getClass() !=
 						       XDAQContextTable::GATEWAY_SUPERVISOR_CLASS)
@@ -4835,7 +4835,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 						xmlOut.addTextElementToData(
 						    "stale",
 						    std::to_string(
-						        time(0) -
+						        time(nullptr) -
 						        appInfo.getLastStatusTime()));  // time since update
 						xmlOut.addTextElementToData(
 						    "statusChangeTime",
@@ -4843,7 +4843,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 						xmlOut.addTextElementToData(
 						    "statusChangeStale",
 						    std::to_string(appInfo.getLastStatusChangeTime() > 0
-						                       ? time(0) -
+						                       ? time(nullptr) -
 						                             appInfo.getLastStatusChangeTime()
 						                       : 0));
 						xmlOut.addTextElementToData(
@@ -4914,7 +4914,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 							    subappElement);  // get time stamp
 							xmlOut.addTextElementToParent(
 							    "subapp_stale",
-							    std::to_string(time(0) -
+							    std::to_string(time(nullptr) -
 							                   subappInfoPair.second.lastStatusTime),
 							    subappElement);  // time since update
 							xmlOut.addTextElementToParent(
@@ -4926,7 +4926,7 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 							    "subapp_statusChangeStale",
 							    std::to_string(
 							        subappInfoPair.second.lastStatusChangeTime > 0
-							            ? time(0) -
+							            ? time(nullptr) -
 							                  subappInfoPair.second.lastStatusChangeTime
 							            : 0),
 							    subappElement);
@@ -5390,8 +5390,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 								{
 									__COUTS__(TLVL_Permissions)
 									    << "Found user group '" << it->first
-									    << "' to modify: " << (uint16_t)it2->second
-									    << " --> " << (uint16_t)it->second << __E__;
+									    << "' to modify: " << static_cast<uint16_t>(it2->second)
+									    << " --> " << static_cast<uint16_t>(it->second) << __E__;
 									it2->second = it->second;
 									__COUTVS__(TLVL_Permissions, (uint16_t)it2->second);
 								}
@@ -5428,8 +5428,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 								{
 									__COUTS__(TLVL_Permissions)
 									    << "Found user group '" << it->first
-									    << "' to modify: " << (uint16_t)it2->second
-									    << " --> " << (uint16_t)it->second << __E__;
+									    << "' to modify: " << static_cast<uint16_t>(it2->second)
+									    << " --> " << static_cast<uint16_t>(it->second) << __E__;
 									it2->second = it->second;
 									__COUTVS__(TLVL_Permissions, (uint16_t)it2->second);
 								}
@@ -5785,11 +5785,11 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 							                         groupPair.second,
 							                         false /*doActivate*/,
 							                         &groupMembers,
-							                         0 /*progressBar*/,
-							                         0 /*accumulateWarnings*/,
-							                         0 /*groupComment*/,
-							                         0 /*groupAuthor*/,
-							                         0 /*groupCreateTime*/,
+							                         nullptr /*progressBar*/,
+							                         nullptr /*accumulateWarnings*/,
+							                         nullptr /*groupComment*/,
+							                         nullptr /*groupAuthor*/,
+							                         nullptr /*groupCreateTime*/,
 							                         true /*doNotLoadMembers*/);
 
 							std::map<std::string, TableVersion> globalMembers;
@@ -5992,15 +5992,15 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 						__COUT__ << "Have FSM access" << __E__;
 
 					errorStr = theSupervisor->attemptStateMachineTransition(
-					    0,
-					    0,
+					    nullptr,
+					    nullptr,
 					    command,
 					    fsmName,
 					    WebUsers::DEFAULT_STATECHANGER_USERNAME /*fsmWindowName*/,
 					    WebUsers::DEFAULT_STATECHANGER_USERNAME,
 					    parameters);
 
-					if(0 &&  //no longer returning dump on configure (it takes too long, and is incorrect if subsystems configure multiple times)
+					if(false &&  //no longer returning dump on configure (it takes too long, and is incorrect if subsystems configure multiple times)
 					   errorStr == "" &&
 					   command == RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
 						extraDoneContent =
@@ -6093,7 +6093,7 @@ void GatewaySupervisor::makeSystemLogEntry(const std::string& entryText,
 	if(subjectText.size())
 		__COUTV__(subjectText);
 	lastLogbookEntry_     = entryText;
-	lastLogbookEntryTime_ = time(0);
+	lastLogbookEntryTime_ = time(nullptr);
 
 	SupervisorInfoMap logbookInfoMap =
 	    allSupervisorInfo_.getAllLogbookTypeSupervisorInfo();
@@ -6245,7 +6245,7 @@ void GatewaySupervisor::XGI_Turtle(xgi::Input* /*in*/, xgi::Output* out)
 		char CodeURL[4];
 		while(is.good())
 		{  //print out safe Ascii equivalent
-			sprintf(CodeURL, "%%%2.2X", (unsigned char)(is.get()));
+			sprintf(CodeURL, "%%%2.2X", static_cast<unsigned char>(is.get()));
 			*out << CodeURL;
 		}
 
@@ -6685,7 +6685,7 @@ try
 		else if(command == RunControlStateMachine::STOP_TRANSITION_NAME)
 			activeStateMachineRawStopComment_ = logEntry;
 
-		logEntry += " (" + StringMacros::getTimestampString(time(0)) + ")";
+		logEntry += " (" + StringMacros::getTimestampString(time(nullptr)) + ")";
 
 		if(command == RunControlStateMachine::START_TRANSITION_NAME &&
 		   getLastLogEntry(RunControlStateMachine::CONFIGURE_TRANSITION_NAME).size())
@@ -7200,7 +7200,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 	supervisorsNotReadyForTransitionReport_   = "";
 	const unsigned int replyTimeoutSeconds    = 2;
 	const time_t       maxNotReadyWaitSeconds = 8;
-	const time_t       getReadyStartTime      = time(0);
+	const time_t       getReadyStartTime      = time(nullptr);
 	unsigned int       readyCount             = 0;
 
 	__COUT__ << "Sending 'get ready' for transition '" << transitionName
@@ -7214,7 +7214,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 
 		while(true)  //ask until ready or out of time
 		{
-			const time_t askStartTime = time(0);
+			const time_t askStartTime = time(nullptr);
 			std::string  readyAnswer, notReadyReason;
 			try
 			{
@@ -7265,7 +7265,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 				break;  //on to the next supervisor
 			}
 
-			const time_t notReadyWaitSeconds = time(0) - getReadyStartTime;
+			const time_t notReadyWaitSeconds = time(nullptr) - getReadyStartTime;
 
 			if(notReadyWaitSeconds >= maxNotReadyWaitSeconds)
 			{
@@ -7308,7 +7308,7 @@ void GatewaySupervisor::sendGetReadyForTransition(const std::string& transitionN
 			         << notReadyWaitSeconds << " of " << maxNotReadyWaitSeconds
 			         << " seconds). Reason: " << notReadyReason << __E__;
 
-			if(time(0) == askStartTime)  //ask again about once per second
+			if(time(nullptr) == askStartTime)  //ask again about once per second
 				sleep(1);
 		}  //end ask loop
 	}  //end supervisor loop
@@ -7809,7 +7809,7 @@ void GatewaySupervisor::stateConfigured(toolbox::fsm::FiniteStateMachine& /*fsm*
 				      << StringMacros::getTimestampString(
 				             activeStateMachineRunWallClockStartTime_)
 				      << "\n";
-				time_t endTime = time(0);
+				time_t endTime = time(nullptr);
 				eclSs << "End Time: " << StringMacros::getTimestampString(endTime)
 				      << "\n";
 				{
@@ -8213,15 +8213,15 @@ try
 			    theConfigurationTableGroup_.first,
 			    theConfigurationTableGroup_.second,
 			    false /*doActivate*/,
-			    0 /*groupMembers      */,
-			    0 /*progressBar       */,
-			    0 /*accumulateWarnings*/,
-			    0 /*groupComment      */,
-			    0 /*groupAuthor       */,
-			    0 /*groupCreateTime   */,
+			    nullptr /*groupMembers      */,
+			    nullptr /*progressBar       */,
+			    nullptr /*accumulateWarnings*/,
+			    nullptr /*groupComment      */,
+			    nullptr /*groupAuthor       */,
+			    nullptr /*groupCreateTime   */,
 			    true /*doNotLoadMember */,
 			    &groupTypeString,
-			    0 /*groupAliases */,
+			    nullptr /*groupAliases */,
 			    ConfigurationManager::LoadGroupType::ALL_TYPES /*groupTypeToLoad */,
 			    false /* ignoreVersionTracking*/
 			);
@@ -8247,15 +8247,15 @@ try
 				    theConfigurationTableGroup_.first,
 				    theConfigurationTableGroup_.second,
 				    true /*doActivate*/,
-				    0 /*groupMembers      */,
-				    0 /*progressBar       */,
-				    0 /*accumulateWarnings*/,
-				    0 /*groupComment      */,
-				    0 /*groupAuthor       */,
-				    0 /*groupCreateTime   */,
+				    nullptr /*groupMembers      */,
+				    nullptr /*progressBar       */,
+				    nullptr /*accumulateWarnings*/,
+				    nullptr /*groupComment      */,
+				    nullptr /*groupAuthor       */,
+				    nullptr /*groupCreateTime   */,
 				    false /*doNotLoadMember */,
-				    0 /*groupTypeString */,
-				    0 /*groupAliases */,
+				    nullptr /*groupTypeString */,
+				    nullptr /*groupAliases */,
 				    ConfigurationManager::LoadGroupType::ALL_TYPES,
 				    true /*ignoreVersionTracking*/,
 				    mergeInTables /* mergeInTables */,
@@ -8617,7 +8617,7 @@ try
 	{
 		//write local configuration dump file
 		std::string fullfilename = activeStateMachineSystemDumpOnConfigureFilename_ +
-		                           "_" + std::to_string(time(0)) + ".dump";
+		                           "_" + std::to_string(time(nullptr)) + ".dump";
 		FILE*       fp           = fopen(fullfilename.c_str(), "w");
 		if(!fp)
 		{
@@ -9831,7 +9831,7 @@ try
 	}
 
 	activeStateMachineRunStartTime           = std::chrono::steady_clock::now();
-	activeStateMachineRunWallClockStartTime_ = time(0);
+	activeStateMachineRunWallClockStartTime_ = time(nullptr);
 	activeStateMachineRunDuration_ms         = 0;
 	{
 		xoap::MessageReference startMessage = SOAPUtilities::makeSOAPMessageReference(
@@ -10104,7 +10104,7 @@ try
 	{
 		//write local configuration dump file
 		std::string fullfilename = activeStateMachineSystemDumpOnRunFilename_ + "_" +
-		                           std::to_string(time(0)) + "_run" +
+		                           std::to_string(time(nullptr)) + "_run" +
 		                           activeStateMachineRunNumber_ + ".dump";
 		FILE*       fp           = fopen(fullfilename.c_str(), "w");
 		if(!fp)
@@ -10311,7 +10311,7 @@ try
 			}
 		}
 
-		if(0)  //full configuration dump too verbose for ECL (?)
+		if(false)  //full configuration dump too verbose for ECL (?)
 		{
 			ss << "\n\nConfigured with System Configuration Alias '"
 			   << activeStateMachineConfigurationAlias_ << "' which translates to "
@@ -11264,7 +11264,7 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 				iterationBreakpoint = broadcastIterationBreakpoint_;
 			}
 
-			if(iterationBreakpoint < (unsigned int)-1)
+			if(iterationBreakpoint < static_cast<unsigned int>(-1))
 				__COUTT__ << "Subsystem-iteration breakpoint currently is "
 				          << iterationBreakpoint << __E__;
 			if(subsystemIteration >= iterationBreakpoint)
@@ -11323,12 +11323,12 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 							if(standaloneSubsystem)
 								parameters.addParameter(
 								    "subsystemIterationIndex",
-								    (int)VStateMachine::SUBSYSTEM_ITERATION_STANDALONE);
+								    static_cast<int>(VStateMachine::SUBSYSTEM_ITERATION_STANDALONE));
 							else if(subsystemIteration)
 								parameters.addParameter("subsystemIterationIndex",
-								                        (int)subsystemIteration);
+								                        static_cast<int>(subsystemIteration));
 							if(iteration)
-								parameters.addParameter("iterationIndex", (int)iteration);
+								parameters.addParameter("iterationIndex", static_cast<int>(iteration));
 							SOAPUtilities::addParameters(message, parameters);
 						}
 
@@ -11444,7 +11444,7 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 
 							if(!done)  // update status and sleep
 							{
-								if(difftime(time(0), start) > timeoutSeconds)
+								if(difftime(time(nullptr), start) > timeoutSeconds)
 								{
 									__SS__ << "Timeout (" << timeoutSeconds / 60
 									       << " minutes) waiting for threads to finish "
@@ -11508,7 +11508,7 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 								waitSs << __E__;
 
 								time_t secondsLeft =
-								    (timeoutSeconds - difftime(time(0), start));
+								    (timeoutSeconds - difftime(time(nullptr), start));
 								uint32_t minutesLeft = secondsLeft / 60;
 								if(secondsLeft < 10)
 									__COUT_WARN__
@@ -11837,7 +11837,7 @@ void GatewaySupervisor::signalAndWaitForBroadcastThreads(unsigned int numberOfTh
 			}
 		if(!allExited)
 		{
-			if(difftime(time(0), start) > timeoutSeconds)
+			if(difftime(time(nullptr), start) > timeoutSeconds)
 			{
 				__COUT_WARN__ << "Timeout waiting for broadcast threads to exit! "
 				              << "Abandoning stuck threads (they are detached and will "
@@ -12479,7 +12479,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 	std::chrono::steady_clock::time_point startClock = std::chrono::steady_clock::now();
 	cgicc::Cgicc                          cgi(in);
 	std::string Command = CgiDataUtilities::getData(cgi, "RequestType");
-	__COUT__ << "*** Login RequestType = " << Command << " time=" << time(0) << __E__;
+	__COUT__ << "*** Login RequestType = " << Command << " time=" << time(nullptr) << __E__;
 
 	// RequestType Commands:
 	// login
@@ -12824,7 +12824,7 @@ void GatewaySupervisor::tooltipRequest(xgi::Input* in, xgi::Output* out)
 		uint64_t    uid;
 
 		if(!theWebUsers_.cookieCodeIsActiveForRequest(cookieCode,
-		                                              0 /*userPermissions*/,
+		                                              nullptr /*userPermissions*/,
 		                                              &uid,
 		                                              "0" /*dummy ip*/,
 		                                              false /*refresh*/,
@@ -13030,7 +13030,7 @@ try
 	// gatewayLaunchWiz
 	// gatewayLaunchOTSInstance
 
-	if(0)  // leave for debugging
+	if(false)  // leave for debugging
 	{
 		ConfigurationTree configLinkNode =
 		    CorePropertySupervisorBase::theConfigurationManager_->getSupervisorTableNode(
@@ -13206,7 +13206,7 @@ try
 			__SUP_COUTV__(fsmName);
 
 			addFilteredConfigAliasesToXML(xmlOut, fsmName);
-			if(0)
+			if(false)
 			{
 				std::string stateMachineAliasFilter = "*";  // default to all
 
@@ -13366,9 +13366,9 @@ try
 							temporaryConfigMgr.loadTableGroup(aliasMapPair.second.first,
 							                                  aliasMapPair.second.second,
 							                                  false,
-							                                  0,
-							                                  0,
-							                                  0,
+							                                  nullptr,
+							                                  nullptr,
+							                                  nullptr,
 							                                  &groupComment,
 							                                  &groupAuthor,
 							                                  &groupCreationTime,
@@ -13412,7 +13412,7 @@ try
 						localAllSupervisorInfo_.emplace(
 						    std::pair<unsigned int, SupervisorInfo>(
 						        it.second.getId(),  // descriptor.first,
-						        SupervisorInfo(0 /* descriptor */,
+						        SupervisorInfo(nullptr /* descriptor */,
 						                       it.second.getName(),
 						                       it.second.getContextName())));
 
@@ -13453,7 +13453,7 @@ try
 				        ? StringMacros::getTimestampString(appInfo.getLastStatusTime())
 				        : "0");  // get time stamp
 				xmlOut.addNumberElementToData(
-				    "stale", time(0) - appInfo.getLastStatusTime());  // time since update
+				    "stale", time(nullptr) - appInfo.getLastStatusTime());  // time since update
 				xmlOut.addTextElementToData("statusChangeTime",
 				                            appInfo.getLastStatusChangeTime()
 				                                ? StringMacros::getTimestampString(
@@ -13462,7 +13462,7 @@ try
 				xmlOut.addNumberElementToData(
 				    "statusChangeStale",
 				    appInfo.getLastStatusChangeTime() > 0
-				        ? time(0) - appInfo.getLastStatusChangeTime()
+				        ? time(nullptr) - appInfo.getLastStatusChangeTime()
 				        : 0);
 				xmlOut.addNumberElementToData("progress",
 				                              appInfo.getProgress());  // get progress
@@ -13529,7 +13529,7 @@ try
 					    subappElement);  // get timestamp
 					xmlOut.addNumberElementToParent(
 					    "subapp_stale",
-					    time(0) - subappInfoPair.second.lastStatusTime,
+					    time(nullptr) - subappInfoPair.second.lastStatusTime,
 					    subappElement);  // time since update
 					xmlOut.addTextElementToParent(
 					    "subapp_statusChangeTime",
@@ -13541,7 +13541,7 @@ try
 					xmlOut.addNumberElementToParent(
 					    "subapp_statusChangeStale",
 					    subappInfoPair.second.lastStatusChangeTime > 0
-					        ? time(0) - subappInfoPair.second.lastStatusChangeTime
+					        ? time(nullptr) - subappInfoPair.second.lastStatusChangeTime
 					        : 0,
 					    subappElement);
 					xmlOut.addNumberElementToParent("subapp_progress",
@@ -13612,7 +13612,7 @@ try
 				        : "0");  // get timestamp
 				xmlOut.addNumberElementToData(
 				    "stale",
-				    time(0) - appInfo.lastStatusTime);  // time since update
+				    time(nullptr) - appInfo.lastStatusTime);  // time since update
 				xmlOut.addNumberElementToData("progress",
 				                              appInfo.progress);        // get progress
 				xmlOut.addTextElementToData("detail", appInfo.detail);  // get detail
@@ -13657,7 +13657,7 @@ try
 					    subappElement);  // get time stamp
 					xmlOut.addNumberElementToParent(
 					    "subapp_stale",
-					    time(0) - subappInfoPair.second.lastStatusTime,
+					    time(nullptr) - subappInfoPair.second.lastStatusTime,
 					    subappElement);  // time since update
 					xmlOut.addTextElementToParent(
 					    "subapp_statusChangeTime",
@@ -13669,7 +13669,7 @@ try
 					xmlOut.addNumberElementToParent(
 					    "subapp_statusChangeStale",
 					    subappInfoPair.second.lastStatusChangeTime > 0
-					        ? time(0) - subappInfoPair.second.lastStatusChangeTime
+					        ? time(nullptr) - subappInfoPair.second.lastStatusChangeTime
 					        : 0,
 					    subappElement);
 					xmlOut.addNumberElementToParent("subapp_progress",
@@ -14370,9 +14370,8 @@ try
 				__COUT__ << "Attempting dynamic icon change..." << __E__;
 
 				DesktopIconTable* iconTable =
-				    (DesktopIconTable*)
-				        CorePropertySupervisorBase::theConfigurationManager_
-				            ->getDesktopIconTable();
+				    static_cast<DesktopIconTable*>(CorePropertySupervisorBase::theConfigurationManager_
+				            ->getDesktopIconTable());
 				iconTable->setAllDesktopIcons(newIcons);
 			}
 			else
@@ -14934,11 +14933,11 @@ try
 			                         groupPair.second,
 			                         false /*doActivate*/,
 			                         &groupMembers,
-			                         0 /*progressBar*/,
-			                         0 /*accumulateWarnings*/,
-			                         0 /*groupComment*/,
-			                         0 /*groupAuthor*/,
-			                         0 /*groupCreateTime*/,
+			                         nullptr /*progressBar*/,
+			                         nullptr /*accumulateWarnings*/,
+			                         nullptr /*groupComment*/,
+			                         nullptr /*groupAuthor*/,
+			                         nullptr /*groupCreateTime*/,
 			                         true /*doNotLoadMembers*/);
 
 			std::map<std::string, TableVersion> globalMembers;
@@ -15495,7 +15494,7 @@ try
 						remoteGatewayApp.command          = "Reboot";
 						remoteGatewayApp.appInfo.status   = "Rebooting... ";
 						remoteGatewayApp.appInfo.progress = 1;
-						remoteGatewayApp.relaunchTime     = time(0);
+						remoteGatewayApp.relaunchTime     = time(nullptr);
 					}
 
 				if(!found)
@@ -16054,9 +16053,9 @@ void GatewaySupervisor::addFilteredConfigAliasesToXML(HttpXmlDocument&   xmlOut,
 				temporaryConfigMgr.loadTableGroup(aliasMapPair.second.first,
 				                                  aliasMapPair.second.second,
 				                                  false /*doActivate*/,
-				                                  0 /*groupMembers*/,
-				                                  0 /*progressBar*/,
-				                                  0 /*accumulateWarnings*/,
+				                                  nullptr /*groupMembers*/,
+				                                  nullptr /*progressBar*/,
+				                                  nullptr /*accumulateWarnings*/,
 				                                  &groupComment,
 				                                  &groupAuthor,
 				                                  &groupCreationTime,
@@ -17067,7 +17066,7 @@ std::string GatewaySupervisor::queryRemoteMacroMaker(
 
 	std::string response, packet;
 	auto        lastPacketTime = std::chrono::steady_clock::now();
-	while(1)
+	while(true)
 	{
 		if(tmpSocket.receive(packet, 0 /*timeoutSeconds*/, 200000 /*timeoutUSeconds*/) ==
 		   0)
@@ -17098,7 +17097,7 @@ std::string GatewaySupervisor::queryRemoteMacroMaker(
 		auto idleSeconds = std::chrono::duration_cast<std::chrono::seconds>(
 		                       std::chrono::steady_clock::now() - lastPacketTime)
 		                       .count();
-		if(idleSeconds > (long)inactivityTimeoutSeconds)
+		if(idleSeconds > static_cast<long>(inactivityTimeoutSeconds))
 		{
 			__SS__ << "Timeout (" << inactivityTimeoutSeconds
 			       << " s without a packet) waiting for MacroMaker UDP interface at "
@@ -17436,7 +17435,7 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 		             << "configAlias=" << remoteGateways[i].selected_config_alias
 		             << __E__;
 
-	} while(1);  //end file read loop
+	} while(true);  //end file read loop
 
 	settingsFile.close();
 }  //end loadRemoteGatewaySettings()

@@ -104,7 +104,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 	{
 		DIR*           dp;
 		struct dirent* dirp;
-		if((dp = opendir(importPath.c_str())) == 0)
+		if((dp = opendir(importPath.c_str())) == nullptr)
 		{
 			__COUT_ERR__ << "ERROR:(" << errno
 			             << ").  Can't open directory: " << importPath << std::endl;
@@ -112,7 +112,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 		}
 
 		const unsigned char isDir = 0x4;
-		while((dirp = readdir(dp)) != 0)
+		while((dirp = readdir(dp)) != nullptr)
 			if(dirp->d_type == isDir && dirp->d_name[0] != '.')  //if a directory type
 			{
 				__COUT__ << "Directory: " << dirp->d_name << std::endl;
@@ -204,7 +204,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 	ConfigurationInterface* theInterface_ = ConfigurationInterface::getInstance(
 	    ConfigurationInterface::CONFIGURATION_MODE::ARTDAQ_DATABASE);
 
-	if(0)
+	if(false)
 	{
 		__COUT__ << "Test finding equivalent backbone table versions" << __E__;
 
@@ -419,7 +419,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 
 			// save group, and retry on save collision
 			uint16_t retries = 0;
-			while(1)
+			while(true)
 			{
 				__COUT__ << "New Key for empty backbone group: "
 				         << importedBackboneGroupName << " found as " << newKey << __E__;
@@ -492,7 +492,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 	std::string activeIterateGroupName  = "";
 	std::string activeConfigGroupName   = "";
 
-	std::string nowTime = std::to_string(time(0));
+	std::string nowTime = std::to_string(time(nullptr));
 
 	// Find active backbone ---------------
 	std::map<std::string, std::pair<std::string, TableGroupKey>> activeGroupsMap =
@@ -583,7 +583,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 		{  //get member table file names
 			DIR*           dp;
 			struct dirent* dirp;
-			if((dp = opendir(importBackbonePath.c_str())) == 0)
+			if((dp = opendir(importBackbonePath.c_str())) == nullptr)
 			{
 				__COUT_ERR__ << "ERROR:(" << errno
 				             << ").  Can't open directory: " << importBackbonePath
@@ -592,7 +592,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 			}
 
 			const unsigned char isDir = 0x4;
-			while((dirp = readdir(dp)) != 0)
+			while((dirp = readdir(dp)) != nullptr)
 				if(dirp->d_type != isDir && strlen(dirp->d_name) > 5 &&
 				   dirp->d_name[strlen(dirp->d_name) - 5] == '.' &&
 				   dirp->d_name[strlen(dirp->d_name) - 4] == 'j' &&
@@ -831,7 +831,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 		{  //get member table file names
 			DIR*           dp;
 			struct dirent* dirp;
-			if((dp = opendir(importGroupPath.c_str())) == 0)
+			if((dp = opendir(importGroupPath.c_str())) == nullptr)
 			{
 				__COUT_ERR__ << "ERROR:(" << errno
 				             << ").  Can't open directory: " << importGroupPath
@@ -840,7 +840,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 			}
 
 			const unsigned char isDir = 0x4;
-			while((dirp = readdir(dp)) != 0)
+			while((dirp = readdir(dp)) != nullptr)
 				if(dirp->d_type != isDir && strlen(dirp->d_name) > 5 &&
 				   dirp->d_name[strlen(dirp->d_name) - 5] == '.' &&
 				   dirp->d_name[strlen(dirp->d_name) - 4] == 'j' &&
@@ -916,7 +916,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 
 				// save table, and retry on save collision
 				uint16_t retries = 0;
-				while(1)
+				while(true)
 				{
 					try
 					{
@@ -1041,7 +1041,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 
 		// save group, and retry on save collision
 		uint16_t retries = 0;
-		while(1)
+		while(true)
 		{
 			try
 			{
@@ -1139,7 +1139,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 		    cfgMgr->getActiveGroupKey(ConfigurationManager::GroupType::BACKBONE_TYPE),
 		    true,
 		    &backboneMemberMap,
-		    0,
+		    nullptr,
 		    &accumulateErrors);
 		__COUT__ << "Done re-loading active backbone: " << activeBackboneGroupName << " ("
 		         << cfgMgr->getActiveGroupKey(
@@ -1272,7 +1272,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 
 			// save table, and retry on save collision
 			uint16_t retries = 0;
-			while(1)
+			while(true)
 			{
 				try
 				{
@@ -1441,7 +1441,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 
 			// save table, and retry on save collision
 			uint16_t retries = 0;
-			while(1)
+			while(true)
 			{
 				try
 				{
@@ -1557,7 +1557,7 @@ void ImportTableGroupsFromPath(int argc, char* argv[])
 
 			// save group, and retry on save collision
 			uint16_t retries = 0;
-			while(1)
+			while(true)
 			{
 				try
 				{

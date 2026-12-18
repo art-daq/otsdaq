@@ -386,7 +386,7 @@ try
 
 	// check if aggregate saving
 
-	FILE* fp                          = 0;
+	FILE* fp                          = nullptr;
 	bool  aggregateFileIsBinaryFormat = false;
 	try
 	{
@@ -406,7 +406,7 @@ try
 			    FEInterfaceNode.getNode("SlowControlsRadixFileName")
 			        .getValue<std::string>() +
 			    "-" + FESlowControlsChannel::underscoreString(getInterfaceUID()) + "-" +
-			    std::to_string(time(0)) + (aggregateFileIsBinaryFormat ? ".dat" : ".txt");
+			    std::to_string(time(nullptr)) + (aggregateFileIsBinaryFormat ? ".dat" : ".txt");
 
 			fp =
 			    fopen(saveFullFileName.c_str(), aggregateFileIsBinaryFormat ? "ab" : "a");
@@ -487,7 +487,7 @@ try
 				continue;
 
 			__FE_COUT__ << "Reading Channel:" << channel->fullChannelName
-			            << " at t=" << time(0) << __E__;
+			            << " at t=" << time(nullptr) << __E__;
 
 			//check if can use buffered value
 			bool usingBufferedValue = false;
@@ -502,7 +502,7 @@ try
 					             << BinaryStringMacros::binaryNumberToHexString(
 					                    channelToCopy->getUniversalAddress(), "0x", " ")
 					             << " " << channelToCopy->getReadSizeBytes() << " "
-					             << time(0) - channelToCopy->getLastSampleTime() << __E__;
+					             << time(nullptr) - channelToCopy->getLastSampleTime() << __E__;
 
 					__FE_COUTTV__(channel->getInterfaceUID());
 					__FE_COUTTV__(channelToCopy->getInterfaceUID());
@@ -517,7 +517,7 @@ try
 					       BinaryStringMacros::binaryNumberToHexString(
 					           channel->getUniversalAddress(), "0x", " ") &&
 					   channelToCopy->getReadSizeBytes() == channel->getReadSizeBytes() &&
-					   time(0) - channelToCopy->getLastSampleTime() <
+					   time(nullptr) - channelToCopy->getLastSampleTime() <
 					       2 /* within 2 seconds, then re-use buffer */)
 					{
 						usingBufferedValue = true;
@@ -532,7 +532,7 @@ try
 						    << "Copying: "
 						    << BinaryStringMacros::binaryNumberToHexString(
 						           channelToCopy->getLastSampleReadValue(), "0x", " ")
-						    << " at t=" << time(0) << __E__;
+						    << " at t=" << time(nullptr) << __E__;
 						channel->handleSample(channelToCopy->getLastSampleReadValue(),
 						                      txBuffer,
 						                      fp,
@@ -541,7 +541,7 @@ try
 						__FE_COUT__ << "Copied: "
 						            << BinaryStringMacros::binaryNumberToHexString(
 						                   channel->getSample(), "0x", " ")
-						            << " at t=" << time(0) << __E__;
+						            << " at t=" << time(nullptr) << __E__;
 
 						//can NOT break; from while loop... must take iterator back to starting point channel iterator
 					}
@@ -578,7 +578,7 @@ try
 				__FE_COUT__ << "Have: "
 				            << BinaryStringMacros::binaryNumberToHexString(
 				                   channel->getSample(), "0x", " ")
-				            << " at t=" << time(0) << __E__;
+				            << " at t=" << time(nullptr) << __E__;
 			}
 
 			if(txBuffer.size())
@@ -591,7 +591,7 @@ try
 			{
 				uint64_t val = 0;  // 64 bits!
 				for(size_t ii = 0; ii < channel->getSample().size(); ++ii)
-					val += (uint8_t)channel->getSample()[ii] << (ii * 8);
+					val += static_cast<uint8_t>(channel->getSample()[ii]) << (ii * 8);
 
 				// Unit transforms
 				if((channel->transformation).size() >
@@ -1377,7 +1377,7 @@ void FEVInterface::receiveFromFrontEnd(const std::string& requester,
 
 	std::string data = "0";
 	// bool        found = false;
-	while(1)
+	while(true)
 	{
 		// mutex scope
 		{

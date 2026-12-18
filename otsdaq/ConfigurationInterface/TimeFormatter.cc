@@ -80,10 +80,10 @@ std::string getmSecTime(void)
 {
 	char           theDate[20];
 	struct timeval msecTime;
-	gettimeofday(&msecTime, (struct timezone*)0);
+	gettimeofday(&msecTime, (struct timezone*)nullptr);
 
 	sprintf(
-	    theDate, "%d-%d", (unsigned int)msecTime.tv_sec, (unsigned int)msecTime.tv_usec);
+	    theDate, "%d-%d", static_cast<unsigned int>(msecTime.tv_sec), static_cast<unsigned int>(msecTime.tv_usec));
 	return std::string(theDate);
 }
 
@@ -91,7 +91,7 @@ std::string getmSecTime(void)
 struct timeval TimeFormatter::getImSecTime(void)
 {
 	struct timeval msecTime;
-	gettimeofday(&msecTime, (struct timezone*)0);
+	gettimeofday(&msecTime, (struct timezone*)nullptr);
 
 	return msecTime;
 }

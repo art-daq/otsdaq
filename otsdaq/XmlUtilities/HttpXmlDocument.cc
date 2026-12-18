@@ -98,17 +98,20 @@ HttpXmlDocument::HttpXmlDocument(const HttpXmlDocument& doc)
 //==============================================================================
 HttpXmlDocument& HttpXmlDocument::operator=(const HttpXmlDocument& doc)
 {
+	if(this == &doc)
+		return *this;
+
 	// __COUT__ << "in" << std::endl;
 	recursiveElementCopy(doc.rootElement_, rootElement_);
 	// __COUT__ << "in" << std::endl;
 	if(doc.headerElement_ != 0)
-		headerElement_ = (xercesc::DOMElement*)rootElement_
+		headerElement_ = static_cast<xercesc::DOMElement*>(rootElement_
 		                     ->getElementsByTagName(CONVERT_TO_XML(headerTagName_))
-		                     ->item(0);
+		                     ->item(0));
 	// __COUT__ << "in" << std::endl;
-	dataElement_ = (xercesc::DOMElement*)rootElement_
+	dataElement_ = static_cast<xercesc::DOMElement*>(rootElement_
 	                   ->getElementsByTagName(CONVERT_TO_XML(dataTagName_))
-	                   ->item(0);
+	                   ->item(0));
 	// __COUT__ << "out" << std::endl;
 	return *this;
 }
@@ -155,7 +158,7 @@ xercesc::DOMElement* HttpXmlDocument::addBinaryStringToData(const std::string& c
 	for(unsigned int i = 0; i < binary.length(); ++i)
 	{
 		// for every byte make hex
-		sprintf(hexStr, "%2.2X", ((unsigned char)binary[i]));
+		sprintf(hexStr, "%2.2X", (static_cast<unsigned char>(binary[i])));
 		hexStr[2] = '\0';
 		convertStr += hexStr;
 	}
@@ -202,7 +205,7 @@ void HttpXmlDocument::removeDataElement(unsigned int dataChildIndex)
 
 		if(!dataChildIndex)  // remove
 		{
-			recursiveRemoveChild((xercesc::DOMElement*)(nodeList->item(i)), dataElement_);
+			recursiveRemoveChild(static_cast<xercesc::DOMElement*>(nodeList->item(i)), dataElement_);
 			return;
 		}
 
@@ -228,7 +231,7 @@ void HttpXmlDocument::copyDataChildren(HttpXmlDocument& document)
 			continue;
 
 		recursiveAddElementToParent(
-		    (xercesc::DOMElement*)(nodeList->item(i)), dataElement_, true /* html*/);
+		    static_cast<xercesc::DOMElement*>(nodeList->item(i)), dataElement_, true /* html*/);
 	}
 }  // end copyDataChildren()
 
@@ -389,7 +392,7 @@ void HttpXmlDocument::recursiveOutputXmlDocument(xercesc::DOMElement* currEl,
 		if(nodeList->item(i)->getNodeType() !=
 		   xercesc::DOMNode::TEXT_NODE)  // ignore text node children
 			recursiveOutputXmlDocument(
-			    (xercesc::DOMElement*)(nodeList->item(i)),
+			    static_cast<xercesc::DOMElement*>(nodeList->item(i)),
 			    out,
 			    dispStdOut,
 			    newTabStr,  //save for debug decor: + " i=" + std::to_string(i) + " ",
@@ -477,7 +480,7 @@ std::string HttpXmlDocument::recursiveFindElementValue(xercesc::DOMElement* curr
 		   xercesc::DOMNode::TEXT_NODE)  // ignore text node children
 		{
 			retStr = recursiveFindElementValue(
-			    (xercesc::DOMElement*)(nodeList->item(i)), field, occurance, count);
+			    static_cast<xercesc::DOMElement*>(nodeList->item(i)), field, occurance, count);
 			if(retStr != "")
 				return retStr;  // found among children already, done
 			                    // else continue search within children recursively
@@ -514,7 +517,7 @@ void HttpXmlDocument::recursiveFindAllElements(xercesc::DOMElement*      currEl,
 		if(nodeList->item(i)->getNodeType() !=
 		   xercesc::DOMNode::TEXT_NODE)  // ignore text node children
 			recursiveFindAllElements(
-			    (xercesc::DOMElement*)(nodeList->item(i)), field, retVec);
+			    static_cast<xercesc::DOMElement*>(nodeList->item(i)), field, retVec);
 }  //end recursiveFindAllElements()
 
 //==============================================================================
@@ -568,7 +571,7 @@ xercesc::DOMElement* HttpXmlDocument::recursiveFindElement(xercesc::DOMElement* 
 		   xercesc::DOMNode::TEXT_NODE)  // ignore text node children
 		{
 			retEl = recursiveFindElement(
-			    (xercesc::DOMElement*)(nodeList->item(i)), field, occurance, count);
+			    static_cast<xercesc::DOMElement*>(nodeList->item(i)), field, occurance, count);
 			if(retEl)
 				return retEl;  // found among children already, done
 			                   // else continue search within children recursively
@@ -617,7 +620,7 @@ void HttpXmlDocument::recursiveAddElementToParent(xercesc::DOMElement* child,
 			continue;
 
 		recursiveAddElementToParent(
-		    (xercesc::DOMElement*)(nodeList->item(i)), newParent, html);
+		    static_cast<xercesc::DOMElement*>(nodeList->item(i)), newParent, html);
 	}
 }  //end recursiveAddElementToParent()
 
@@ -650,7 +653,7 @@ void HttpXmlDocument::recursiveFindAllElements(xercesc::DOMElement*             
 		if(nodeList->item(i)->getNodeType() !=
 		   xercesc::DOMNode::TEXT_NODE)  // ignore text node children
 			recursiveFindAllElements(
-			    (xercesc::DOMElement*)(nodeList->item(i)), field, retVec);
+			    static_cast<xercesc::DOMElement*>(nodeList->item(i)), field, retVec);
 }  //end recursiveFindAllElements()
 
 //==============================================================================
@@ -706,14 +709,14 @@ bool HttpXmlDocument::loadXmlDocument(const std::string& filePath)
 		    theDocument_->getElementsByTagName(CONVERT_TO_XML(headerTagName_));
 		if(nodeList->getLength())  // may not always be header element
 			headerElement_ =
-			    (xercesc::DOMElement*)(theDocument_
+			    static_cast<xercesc::DOMElement*>(theDocument_
 			                               ->getElementsByTagName(
 			                                   CONVERT_TO_XML(headerTagName_))
 			                               ->item(0));
 		else
 			headerElement_ = 0;
 
-		dataElement_ = (xercesc::DOMElement*)(theDocument_
+		dataElement_ = static_cast<xercesc::DOMElement*>(theDocument_
 		                                          ->getElementsByTagName(
 		                                              CONVERT_TO_XML(dataTagName_))
 		                                          ->item(0));  // always is data
@@ -741,10 +744,10 @@ void HttpXmlDocument::recursiveFixTextFields(xercesc::DOMElement* currEl)
 	for(unsigned int i = 0; i < nodeList->getLength(); ++i)
 		if(nodeList->item(i)->getNodeType() ==
 		   xercesc::DOMNode::TEXT_NODE)  // fix text nodes
-			((xercesc::DOMElement*)(nodeList->item(i)))
+			(static_cast<xercesc::DOMElement*>(nodeList->item(i)))
 			    ->setTextContent(CONVERT_TO_XML(  // change text value to escaped version
 			        StringMacros::escapeString(XML_TO_CHAR(
 			            ((xercesc::DOMElement*)(nodeList->item(i)))->getNodeValue()))));
 		else
-			recursiveFixTextFields((xercesc::DOMElement*)(nodeList->item(i)));
+			recursiveFixTextFields(static_cast<xercesc::DOMElement*>(nodeList->item(i)));
 }  //end recursiveFixTextFields()

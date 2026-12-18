@@ -21,7 +21,7 @@ const CorePropertySupervisorBase::SupervisorProperties
 // clang-format off
 //==============================================================================
 CorePropertySupervisorBase::CorePropertySupervisorBase(xdaq::Application* application)
-	: theConfigurationManager_(0)  // new ConfigurationManager)
+	: theConfigurationManager_(nullptr)  // new ConfigurationManager)
 	, supervisorClass_(application->getApplicationDescriptor()->getClassName())
 	, supervisorClassNoNamespace_(
 		  supervisorClass_.substr(supervisorClass_.find_last_of(":") + 1, supervisorClass_.length() - supervisorClass_.find_last_of(":")))
@@ -229,7 +229,7 @@ void CorePropertySupervisorBase::getAvailableDiskSpace()
 	if(!isFirstAppInContext_)
 		return;
 
-	time_t t = time(0);
+	time_t t = time(nullptr);
 	if(t - lastDiskSpaceCheckTime_ <= 10)
 		return;  //only check every 10 seconds
 
@@ -275,7 +275,7 @@ void CorePropertySupervisorBase::getAvailableDiskSpace()
 	availableDataSpaceKB_ = availableDataSpaceKB;
 	availableVarSpaceKB_  = availableVarSpaceKB;
 
-	lastDiskSpaceCheckTime_ = time(0);
+	lastDiskSpaceCheckTime_ = time(nullptr);
 }  //end getAvailableDiskSpace()
 
 //==============================================================================
@@ -327,7 +327,7 @@ void CorePropertySupervisorBase::indicateOtsAlive(
 		__SS__ << "Failed to open the ots-is-alive file: " << filename << __E__;
 		__SS_THROW__;
 	}
-	fprintf(fp, "%s %s %ld\n", hostname.c_str(), portStr, time(0));
+	fprintf(fp, "%s %s %ld\n", hostname.c_str(), portStr, time(nullptr));
 	fclose(fp);
 
 	__COUT__ << "Marked alive: " << filename << __E__;
@@ -393,7 +393,7 @@ XDAQ_CONST_CALL xdaq::ApplicationDescriptor*
 CorePropertySupervisorBase::getGatewaySupervisorDescriptor(void)
 {
 	if(allSupervisorInfo_.isMacroMakerMode())
-		return 0;
+		return nullptr;
 
 	return allSupervisorInfo_.isWizardMode() ? allSupervisorInfo_.getWizardDescriptor()
 	                                         : allSupervisorInfo_.getGatewayDescriptor();
@@ -824,7 +824,7 @@ void CorePropertySupervisorBase::getRequestUserInfo(WebUsers::RequestUserInfo& u
 				__SUP_COUT__ << "No explicit permissions threshold for request '"
 				             << userInfo.requestType_
 				             << "'... Defaulting to max threshold = "
-				             << (unsigned int)userInfo.permissionsThreshold_ << __E__;
+				             << static_cast<unsigned int>(userInfo.permissionsThreshold_) << __E__;
 		}
 
 		__SUP_COUTVS__(20, userInfo.requestType_);
@@ -1081,12 +1081,12 @@ const std::string& CorePropertySupervisorBase::getTraceLevels()
 			// give in 32b chunks since javascript is 32-bit
 			traceReturnString_ +=
 			    "," + traceMask.first +
-			    ",M:" + std::to_string((unsigned int)(traceMask.second.M >> 32)) + ":" +
-			    std::to_string((unsigned int)traceMask.second.M) +
-			    ":S:" + std::to_string((unsigned int)(traceMask.second.S >> 32)) + ":" +
-			    std::to_string((unsigned int)traceMask.second.S) +
-			    ":T:" + std::to_string((unsigned int)(traceMask.second.T >> 32)) + ":" +
-			    std::to_string((unsigned int)traceMask.second.T);
+			    ",M:" + std::to_string(static_cast<unsigned int>(traceMask.second.M >> 32)) + ":" +
+			    std::to_string(static_cast<unsigned int>(traceMask.second.M)) +
+			    ":S:" + std::to_string(static_cast<unsigned int>(traceMask.second.S >> 32)) + ":" +
+			    std::to_string(static_cast<unsigned int>(traceMask.second.S)) +
+			    ":T:" + std::to_string(static_cast<unsigned int>(traceMask.second.T >> 32)) + ":" +
+			    std::to_string(static_cast<unsigned int>(traceMask.second.T));
 		}  // end label loop
 	}  // end host loop
 	__SUP_COUTTV__(traceReturnString_);
@@ -1114,11 +1114,11 @@ const std::string& CorePropertySupervisorBase::setTraceLevels(
 	ITRACEController::TraceMasks setMask;
 	bool                         allMode = mode == "ALL";
 	if(allMode || mode == "FAST")
-		setMask.M = ((uint64_t(setValueMSB)) << 32) | (uint64_t(uint32_t(setValueLSB)));
+		setMask.M = ((static_cast<uint64_t>(setValueMSB)) << 32) | (static_cast<uint64_t>(uint32_t(setValueLSB)));
 	if(allMode || mode == "SLOW")
-		setMask.S = ((uint64_t(setValueMSB)) << 32) | (uint64_t(uint32_t(setValueLSB)));
+		setMask.S = ((static_cast<uint64_t>(setValueMSB)) << 32) | (static_cast<uint64_t>(uint32_t(setValueLSB)));
 	if(allMode || mode == "TRIGGER")
-		setMask.T = ((uint64_t(setValueMSB)) << 32) | (uint64_t(uint32_t(setValueLSB)));
+		setMask.T = ((static_cast<uint64_t>(setValueMSB)) << 32) | (static_cast<uint64_t>(uint32_t(setValueLSB)));
 
 	std::vector<std::string /*labels*/> labels;
 	StringMacros::getVectorFromString(labelsStr, labels, {','});
@@ -1158,14 +1158,14 @@ const std::string& CorePropertySupervisorBase::setIndividualTraceLevels(
 		             << "/" << labelValues[i + 2] << __E__;
 
 		if(allMode || fastMode)
-			setMask.M = ((uint64_t(atoi(labelValues[i + 1].c_str()))) << 32) |
-			            (uint64_t(uint32_t(atoi(labelValues[i + 2].c_str()))));
+			setMask.M = ((static_cast<uint64_t>(atoi(labelValues[i + 1].c_str()))) << 32) |
+			            (static_cast<uint64_t>(static_cast<uint32_t>(atoi(labelValues[i + 2].c_str()))));
 		if(allMode || slowMode)
-			setMask.S = ((uint64_t(atoi(labelValues[i + 1].c_str()))) << 32) |
-			            (uint64_t(uint32_t(atoi(labelValues[i + 2].c_str()))));
+			setMask.S = ((static_cast<uint64_t>(atoi(labelValues[i + 1].c_str()))) << 32) |
+			            (static_cast<uint64_t>(static_cast<uint32_t>(atoi(labelValues[i + 2].c_str()))));
 		if(allMode || triggerMode)
-			setMask.T = ((uint64_t(atoi(labelValues[i + 1].c_str()))) << 32) |
-			            (uint64_t(uint32_t(atoi(labelValues[i + 2].c_str()))));
+			setMask.T = ((static_cast<uint64_t>(atoi(labelValues[i + 1].c_str()))) << 32) |
+			            (static_cast<uint64_t>(static_cast<uint32_t>(atoi(labelValues[i + 2].c_str()))));
 
 		theTRACEController_->setTraceLevelMask(labelValues[i], setMask, host, mode);
 	}

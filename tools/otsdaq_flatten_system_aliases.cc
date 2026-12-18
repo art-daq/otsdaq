@@ -138,7 +138,7 @@ void FlattenActiveSystemAliasTableGroups(int argc, char* argv[])
 	std::string activeIterateGroupName  = "";
 	std::string activeConfigGroupName   = "";
 
-	std::string nowTime = std::to_string(time(0));
+	std::string nowTime = std::to_string(time(nullptr));
 
 	std::string thenTime = "";
 	if(pathToSwapIn != "")  // get target then time
@@ -276,7 +276,7 @@ void FlattenActiveSystemAliasTableGroups(int argc, char* argv[])
 	if(pathToSwapIn != "")
 	{
 		DIR* dp;
-		if((dp = opendir(pathToSwapIn.c_str())) == 0)
+		if((dp = opendir(pathToSwapIn.c_str())) == nullptr)
 		{
 			__COUT__ << "ERROR:(" << errno << ").  Can't open directory: " << pathToSwapIn
 			         << std::endl;
@@ -389,13 +389,13 @@ void FlattenActiveSystemAliasTableGroups(int argc, char* argv[])
 			                       groupPair.first.second,
 			                       true /*doActivate*/,
 			                       &memberMap /*memberMap*/,
-			                       0 /*progressBar*/,
+			                       nullptr /*progressBar*/,
 			                       &accumulateErrors,
 			                       &groupComment,
 			                       &groupAuthor,
 			                       &groupCreateTime,
 			                       false /*doNotLoadMember*/,
-			                       0 /*groupTypeString*/,
+			                       nullptr /*groupTypeString*/,
 			                       &groupAliases);
 		}
 		catch(std::runtime_error& e)
@@ -614,7 +614,7 @@ void FlattenActiveSystemAliasTableGroups(int argc, char* argv[])
 			        "time \n\t %lu \t %s\n\n\n",
 			        currentDir.c_str(),
 			        moveToDir.c_str(),
-			        time(0),
+			        time(nullptr),
 			        buffer);
 
 			fclose(fp);
@@ -642,7 +642,7 @@ void FlattenActiveSystemAliasTableGroups(int argc, char* argv[])
 			        "%lu \t %s\n\n",
 			        pathToSwapIn.c_str(),
 			        currentDir.c_str(),
-			        time(0),
+			        time(nullptr),
 			        buffer);
 			fclose(fp);
 		}
@@ -691,7 +691,7 @@ void FlattenActiveSystemAliasTableGroups(int argc, char* argv[])
 		                       activeGroupKeys[activeBackboneGroupName].second,
 		                       true,
 		                       &memberMap,
-		                       0,
+		                       nullptr,
 		                       &accumulateErrors);
 
 		// modify Group Aliases Table and Version Aliases Table to point

@@ -91,7 +91,7 @@ void ots::TRACEController::setTraceLevelMask(std::string const& label,
 //==============================================================================
 bool ots::TRACEController::getIsTriggered()
 {
-	traceInit(NULL, 1);
+	traceInit(nullptr, 1);
 	return static_cast<bool>(traceControl_rwp->triggered);
 }  // end getIsTriggered()
 

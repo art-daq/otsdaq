@@ -22,7 +22,7 @@ uint64_t BitManipulator::insertBits(uint64_t&    data,
 	//    std::cout << __COUT_HDR_FL__ << "Before: " << std::hex << data << "-<-" << value
 	//    << std::dec << std::endl;
 	for(unsigned int i = 0; i < numberOfBits; i++)
-		data &= ~((uint64_t)1 << (startBit + i));
+		data &= ~(static_cast<uint64_t>(1) << (startBit + i));
 
 	data |= (value << startBit);
 	//    std::cout << __COUT_HDR_FL__ << "After:  " << std::hex << data << "-<-" << value
@@ -74,7 +74,7 @@ uint64_t BitManipulator::insertBits(std::string& data,
 		// (uint64_t)overWritten << "\n" << std::endl;
 		//    	toWrite = (uint8_t)value; //FIXME you can declare value as uint8_t from
 		//    the beginning 30-0600000000000000
-		toWrite = (uint8_t)0;
+		toWrite = static_cast<uint8_t>(0);
 		for(int y = 0; y <= finalBitInByte - startBitInByte; ++y)
 		{
 			if(finalByte - startByte > 1)
@@ -100,7 +100,7 @@ uint64_t BitManipulator::insertBits(std::string& data,
 
 		for(int n = 0; n < finalBitInByte - startBitInByte + 1; n++)
 		{
-			overWritten &= ~((uint64_t)1 << (startBitInByte + n));
+			overWritten &= ~(static_cast<uint64_t>(1) << (startBitInByte + n));
 		}
 		// std::cout << __COUT_HDR_FL__ << "value in intermediate step: " << hex <<
 		// (uint64_t)overWritten << "\n" << std::endl;
@@ -115,7 +115,7 @@ uint64_t BitManipulator::insertBits(std::string& data,
 		//		firstByteLength = finalBitInByte - startBitInByte + 1;
 	}
 
-	return (uint64_t)overWritten;
+	return static_cast<uint64_t>(overWritten);
 }
 
 //==============================================================================
@@ -141,9 +141,9 @@ uint32_t BitManipulator::insertBits(uint32_t&    data,
 	for(unsigned int i = 0; i < 32; i++)
 	{
 		if(i >= startBit && i < startBit + numberOfBits)
-			data &= ~((uint32_t)1 << i);
+			data &= ~(static_cast<uint32_t>(1) << i);
 		else
-			value &= ~((uint32_t)1 << i);
+			value &= ~(static_cast<uint32_t>(1) << i);
 	}
 	data += value;
 	// std::cout << __COUT_HDR_FL__ << "After:  " << hex << data << "-<-" << value <<
@@ -195,7 +195,7 @@ uint32_t BitManipulator::insertBits(std::string& data,
 		// (uint64_t)overWritten << "\n" << std::endl;
 		//    	toWrite = (uint8_t)value; //FIXME you can declare value as uint8_t from
 		//    the beginning 30-0600000000000000
-		toWrite = (uint8_t)0;
+		toWrite = static_cast<uint8_t>(0);
 		for(int y = 0; y <= finalBitInByte - startBitInByte; ++y)
 		{
 			if(finalByte - startByte > 1)
@@ -221,7 +221,7 @@ uint32_t BitManipulator::insertBits(std::string& data,
 
 		for(int n = 0; n < finalBitInByte - startBitInByte + 1; n++)
 		{
-			overWritten &= ~((uint32_t)1 << (startBitInByte + n));
+			overWritten &= ~(static_cast<uint32_t>(1) << (startBitInByte + n));
 		}
 		// std::cout << __COUT_HDR_FL__ << "value in intermediate step: " << hex <<
 		// (uint64_t)overWritten << "\n" << std::endl;
@@ -236,7 +236,7 @@ uint32_t BitManipulator::insertBits(std::string& data,
 		//	firstByteLength = finalBitInByte - startBitInByte + 1;
 	}
 
-	return (uint32_t)overWritten;
+	return static_cast<uint32_t>(overWritten);
 }
 
 //==============================================================================

@@ -32,7 +32,7 @@ class TableBase
 	                                        ///< varying amounts of cache
 	//TableBase(void); //should not be used
 	TableBase(bool specialTable, const std::string& specialTableName);
-	TableBase(const std::string& tableName, std::string* accumulatedExceptions = 0);
+	TableBase(const std::string& tableName, std::string* accumulatedExceptions = nullptr);
 
 	virtual ~TableBase(void);
 
@@ -56,8 +56,8 @@ class TableBase
 	void         				trimCache						(unsigned int trimSize = -1);
 	void         				trimTemporary					(TableVersion targetVersion = TableVersion());
 	TableVersion 				checkForDuplicate				(TableVersion needleVersion, TableVersion ignoreVersion = TableVersion()) const;
-	bool		 				diffTwoVersions					(TableVersion v1, TableVersion v2, std::stringstream* diffReport = 0,
-																std::map<std::string /* uid */, std::vector<std::string /* colName */>>* v1ModifiedRecords = 0) const;
+	bool		 				diffTwoVersions					(TableVersion v1, TableVersion v2, std::stringstream* diffReport = nullptr,
+																std::map<std::string /* uid */, std::vector<std::string /* colName */>>* v1ModifiedRecords = nullptr) const;
 
 	/// Getters
 	const std::string&     		getTableName					(void) const;
@@ -115,8 +115,6 @@ class TableBase
 	}
 
   // ----- member variables
-
-  public:
 	static const std::string			GROUP_CACHE_PREPEND;
 	static const std::string			JSON_DOC_PREPEND;
 	static const std::string 			GROUP_METADATA_TABLE_NAME;
