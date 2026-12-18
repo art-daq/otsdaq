@@ -132,6 +132,11 @@ const std::set<std::string> ConfigurationManager::fixedContextMemberNames_ 			= 
 																						"DesktopWindowParameterTable",
 																						"SlowControlsDashboardSupervisorTable"
 																					};
+const std::string 		ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE 	= "KafkaPublisherTable";
+const std::set<std::string> ConfigurationManager::optionalContextMemberNames_ 		= {
+																						ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE,
+																						ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE
+																					};
 const std::set<std::string> ConfigurationManager::backboneMemberNames_ 				= {
 																						ConfigurationManager::GROUP_ALIASES_TABLE_NAME,
 																						ConfigurationManager::VERSION_ALIASES_TABLE_NAME
@@ -576,14 +581,14 @@ void ConfigurationManager::destroyTableGroup(const std::string& theGroup,
 		         contextMemberNames_
 		             .end()) ||  //for context group, deactivate context members AND optional member
 		    (isContext &&
-		     it->first ==
-		         ConfigurationManager::
-		             CONTEXT_SUBSYSTEM_OPTIONAL_TABLE) ||  //optional context member
+		     optionalContextMemberNames_.find(it->first) !=
+		         optionalContextMemberNames_.end()) ||  //optional context member
 		    (isBackbone && backboneFindIt != backboneMemberNames_.end()) ||
 		    (isIterate && iterateFindIt != iterateMemberNames_.end()) ||
 		    (isConfiguration &&  //for configuration group, deactivate all tables not specified in other group types
 		     contextFindIt == contextMemberNames_.end() &&
-		     it->first != ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE &&
+		     optionalContextMemberNames_.find(it->first) ==
+		         optionalContextMemberNames_.end() &&
 		     backboneFindIt == backboneMemberNames_.end() &&
 		     iterateFindIt == iterateMemberNames_.end())))
 		{
@@ -698,7 +703,8 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 		//__COUT__ << "Member name: = "<< memberPair.first << __E__;
 		////////////////////////////////////////
 		inGroup = false;  // check context
-		if(memberPair.first == CONTEXT_SUBSYSTEM_OPTIONAL_TABLE)
+		if(optionalContextMemberNames_.find(memberPair.first) !=
+		   optionalContextMemberNames_.end())
 		{
 			inGroup   = true;
 			inContext = true;
@@ -719,8 +725,8 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 			{
 				__SS__ << "This group is an incomplete match to a Context group.\n";
 				ss << "\nTo be a Context group, the members must exactly match "
-				   << "the following members (w/ or wo/ the optional table "
-				   << CONTEXT_SUBSYSTEM_OPTIONAL_TABLE << "):\n";
+				   << "the following members (w/ or wo/ the optional tables "
+				   << StringMacros::setToString(optionalContextMemberNames_) << "):\n";
 				int i = 0;
 				for(const auto& memberName : fixedContextMemberNames_)
 					ss << ++i << ". " << memberName << "\n";
@@ -806,7 +812,8 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 		i = 0;
 		for(auto& memberName : fixedContextMemberNames_)
 			ss << ++i << ". " << memberName << "\n";
-		ss << "optional. (" << CONTEXT_SUBSYSTEM_OPTIONAL_TABLE << ")\n";
+		for(auto& memberName : optionalContextMemberNames_)
+			ss << "optional. (" << memberName << ")\n";
 		//__COUT_ERR__ << "\n" << ss.str();
 		__SS_ONLY_THROW__;
 	}
@@ -4336,15 +4343,14 @@ const std::set<std::string>& ConfigurationManager::getActiveContextMemberNames()
 	//copy fixed context tables, then add optional tables if active
 	contextMemberNames_ = ConfigurationManager::fixedContextMemberNames_;
 
-	auto it =
-	    nameToTableMap_.find(ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE);
-	if(it == nameToTableMap_.end())
-		return contextMemberNames_;
-
-	if(!it->second->isActive())  //if optional table is active, add it
+	for(const auto& optionalMemberName : optionalContextMemberNames_)
 	{
-		contextMemberNames_.emplace(
-		    ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE);
+		auto it = nameToTableMap_.find(optionalMemberName);
+		if(it == nameToTableMap_.end())
+			continue;
+
+		if(!it->second->isActive())  //if optional table is active, add it
+			contextMemberNames_.emplace(optionalMemberName);
 	}
 	return contextMemberNames_;
 }  // end getContextMemberNames()
@@ -4352,6 +4358,12 @@ const std::set<std::string>& ConfigurationManager::getActiveContextMemberNames()
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getFixedContextMemberNames()
 { return ConfigurationManager::fixedContextMemberNames_; }  // end getContextMemberNames()
+
+//==============================================================================
+const std::set<std::string>& ConfigurationManager::getOptionalContextMemberNames()
+{
+	return ConfigurationManager::optionalContextMemberNames_;
+}  // end getOptionalContextMemberNames()
 
 //==============================================================================
 const std::set<std::string>& ConfigurationManager::getBackboneMemberNames()
@@ -4373,7 +4385,8 @@ const std::set<std::string>& ConfigurationManager::getConfigurationMemberNames(v
 		    //check if not context table
 		    ConfigurationManager::fixedContextMemberNames_.find(tablePair.first) ==
 		        ConfigurationManager::fixedContextMemberNames_.end() &&
-		    tablePair.first != ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE &&
+		    ConfigurationManager::optionalContextMemberNames_.find(tablePair.first) ==
+		        ConfigurationManager::optionalContextMemberNames_.end() &&
 
 		    //check if not backbone table
 		    ConfigurationManager::backboneMemberNames_.find(tablePair.first) ==
