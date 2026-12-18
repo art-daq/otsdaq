@@ -33,6 +33,12 @@ ots_cfg_udp_test [-y] <ip> <port> <RequestType> [name=value ...]
   anonymously or `kinit` first. The principal line is matched case-insensitively
   (MIT `klist` prints `Default principal:`, Heimdal prints `Principal:`); if
   extraction fails with a valid ticket, check `klist` output format.
+- **Kerberos on a remote DAQ host / shared account:** the ticket cache there can be
+  stale (`klist` still prints `Default principal:` for an **expired** `krbtgt`; check
+  the Expires column). Run the tool inside an ssh session that forwards your own
+  ticket (`ssh -K`, i.e. `GSSAPIDelegateCredentials yes`, also through `-J` jump
+  hosts) and do every edit in that same session; `klist` there shows your principal
+  with a fresh `krbtgt` (verified 2026-12-18 on the Mu2e ots_ops system).
 - Run with no arguments for the full usage list.
 
 ### Parameter encoding (the cause of most failures)
@@ -139,7 +145,8 @@ ots_cfg_udp_test 127.0.0.1 2010 saveNewTableGroup \
 ots_cfg_udp_test 127.0.0.1 2010 activateTableGroup \
     groupName=<CONTEXT_GROUP> groupKey=<NEW_KEY> ignoreWarnings=0
 
-# 5. restart ots for Context-group changes to take effect
+# 5. restart ots for Context-group changes to take effect (NOT needed for Desktop
+#    icons: see "Desktop icons" below)
 ```
 
 **If ots fails to start after an activation** (`ots` reports the gateway
@@ -287,11 +294,49 @@ Edits: `table-newRow` (`targetColumn=IconName newValue=<uid>`), then `value` edi
 `link-UID` for the app link (`newValue=XDAQApplicationTable,Supervisor`); persist, save a
 new Context group, activate. `ai_scripts/add_desktop_icon.sh appstatus` does all of it.
 
-Icons are loaded by the Gateway at startup, so restart `ots` afterwards. Verify with the
-Gateway UDP query `GetRemoteDesktopIcons` (see `gateway-udp-fsm.md`); the reply lists
+**No restart is needed for icons.** After `activateTableGroup`, the Desktop shows the new or
+changed icons after a page refresh, within a couple of minutes (verified 2026-12-18 on the Mu2e ots_ops system: seven icons
+added to the DQM subsystem's `DesktopIconTable`, Context key 32 -> 33, activated while the DQM
+was running; they appeared in the top-level Desktop's DQM folder with no restart of any `ots`).
+Earlier versions of this skill said icons are read only at startup: that is wrong. Verify with the
+Gateway UDP query `GetRemoteDesktopIcons` (see `gateway-udp-fsm.md`), or with the Desktop's own
+request `getDesktopIcons`; the reply lists
 `...,App Status,STAT,1,1,icon-SystemStatus.png,http://<host>:<port>/WebPath/html/SystemStatus.html?urn=200&...`.
 A window parameter (`mode=waveform`, below) is a different mechanism: it needs
 `DesktopWindowParameterTable` rows and a parameter link on the icon.
+
+#### Several icons in one new group (cfg_udp_edit_group.sh)
+
+`add_desktop_icon.sh` adds one icon per new group key. For several, use one
+`cfg_udp_edit_group.sh` call: one `+DesktopIconTable/<IconName>` per icon, then one edit per
+column, and rename an existing icon with a plain cell edit. Run it with `-n` first: it prints the
+whole edited table and saves nothing. Example (verified 2026-12-18 on the Mu2e ots_ops system, one new key for all):
+
+```bash
+G='http://localhost:3000/d'; Q='?from=now-30m&to=now&timezone=browser&refresh=auto'
+ai_scripts/cfg_udp_edit_group.sh -n -c "DQM Desktop icons" \
+    "DesktopIconTable/Grafana/Caption=Grafana Trigger" \
+    +DesktopIconTable/GrafanaCRV \
+    DesktopIconTable/GrafanaCRV/Status=On \
+    "DesktopIconTable/GrafanaCRV/Caption=Grafana CRV" \
+    DesktopIconTable/GrafanaCRV/AlternateText=GRAF \
+    DesktopIconTable/GrafanaCRV/ForceOnlyOneInstance=False \
+    DesktopIconTable/GrafanaCRV/RequiredPermissionLevel=1 \
+    DesktopIconTable/GrafanaCRV/ImageURL=icon-Grafana.png \
+    "DesktopIconTable/GrafanaCRV/WindowContentURL=$G/dbfk3icgio56gwa/crv$Q" \
+    DesktopIconTable/GrafanaCRV/FolderPath=DEFAULT
+# then the same without -n
+```
+
+- The script splits each edit at the first `=`, so window URLs that contain `=` and `&` are safe.
+- A new row already has `Status=On`, `ForceOnlyOneInstance=False`, `FolderPath=DEFAULT` and the
+  links at `NO_LINK`; those edits print "(already that value)", which is harmless.
+- `FolderPath=DEFAULT` on a **subsystem's** icon puts it in that subsystem's folder on the top-level
+  Desktop (the folder is the subsystem name, e.g. `DQM/`).
+- A window URL on another host or port, such as Grafana at `http://localhost:3000/...` or a web
+  page at `http://localhost:8968/...`, is used as given; the top-level Desktop adds
+  `remoteServerOrigin` for the subsystem. Opening it then needs that port reachable from the
+  browser (ssh tunnel, or an HTTPS port on the gateway).
 
 General rule: GUI requests are only reachable over ConfigGUI UDP when the
 ConfigurationGUISupervisor implements them. Requests handled by the Gateway
