@@ -5,6 +5,7 @@
 #include "otsdaq/TablePlugins/XDAQContextTable/XDAQContextTable.h"
 
 #include "otsdaq/Macros/CoutMacros.h"
+#include "otsdaq/Macros/StringMacros.h"
 #include "otsdaq/MessageFacility/ITRACEController.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
 
@@ -16,13 +17,17 @@
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
 
 #include <dirent.h>    //for DIR
+#include <fcntl.h>     // open (Single Sign-On settings file is made owner-only)
 #include <sys/stat.h>  // mkdir
+#include <unistd.h>    // write, close
 #include <algorithm>
 #include <chrono>  // std::chrono::seconds
+#include <cstdio>  // rename
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <thread>  // std::this_thread::sleep_for
 namespace filesystem = std::filesystem;
@@ -38,6 +43,17 @@ const std::string WizardSupervisor::SERVICE_DATA_PATH 	= __ENV__("SERVICE_DATA_P
 #define SEQUENCE_FILE_NAME 				WizardSupervisor::SERVICE_DATA_PATH + "/OtsWizardData/sequence.dat"
 #define SEQUENCE_OUT_FILE_NAME 			WizardSupervisor::SERVICE_DATA_PATH + "/OtsWizardData/sequence.out"
 #define USER_IMPORT_EXPORT_PATH 		WizardSupervisor::SERVICE_DATA_PATH + "/"
+// Single Sign-On settings read by the Gateway (see OIDC section of GatewaySupervisor.cc);
+//	the Gateway offers Single Sign-On only while the first file exists and this Gateway is
+//	registered with the Single Sign-On website (WebUsers::singleSignOnReadRegistration)
+#define SINGLE_SIGN_ON_FILE_NAME 			WizardSupervisor::SERVICE_DATA_PATH + "/LoginData/oidc.conf"
+#define SINGLE_SIGN_ON_DISABLED_FILE_NAME 	WizardSupervisor::SERVICE_DATA_PATH + "/LoginData/oidc.conf.off"
+#define SECURITY_SELECTION_SINGLE_SIGN_ON 	"SingleSignOn"
+// reply of editSecurity when the browser must go to the Single Sign-On website to register
+#define SINGLE_SIGN_ON_REGISTER_REPLY 		"SingleSignOnRegister:"
+#define SINGLE_SIGN_ON_REGISTERED_REQUEST 	"SingleSignOnRegistered"
+// how long the answer of the Single Sign-On website to a registration is accepted
+#define SINGLE_SIGN_ON_REGISTRATION_WAIT_SECONDS 	(30 * 60)
 
 #define XML_STATUS 						"editUserData_status"
 
@@ -110,6 +126,9 @@ WizardSupervisor::WizardSupervisor(xdaq::ApplicationStub* s)
 	xgi::bind(this, &WizardSupervisor::request, "Request");
 	xgi::bind(this, &WizardSupervisor::requestIcons, "requestIcons");
 	xgi::bind(this, &WizardSupervisor::editSecurity, "editSecurity");
+	xgi::bind(this,
+	          &WizardSupervisor::singleSignOnRegistered,
+	          SINGLE_SIGN_ON_REGISTERED_REQUEST);
 	xgi::bind(this, &WizardSupervisor::UserSettings, "UserSettings");
 	xgi::bind(this, &WizardSupervisor::tooltipRequest, "TooltipRequest");
 	xgi::bind(this,
@@ -568,6 +587,88 @@ void WizardSupervisor::Default(xgi::Input* /*in*/, xgi::Output* out)
 	*out << "Unauthorized Request.";
 }  //end Default()
 
+namespace
+{
+//==============================================================================
+// readSingleSignOnSettings ~ read the key = value lines of a Single Sign-On settings
+//	file; returns an empty map when the file does not exist
+std::map<std::string, std::string> readSingleSignOnSettings(const std::string& fileName)
+{
+	std::map<std::string, std::string> settings;
+	std::ifstream                      settingsFile(fileName.c_str());
+	if(!settingsFile.is_open())
+		return settings;
+
+	const std::string whitespace = " \t\r\n";
+	auto              trim       = [&whitespace](const std::string& untrimmed) {
+		size_t firstCharacter = untrimmed.find_first_not_of(whitespace);
+		if(firstCharacter == std::string::npos)
+			return std::string("");
+		size_t lastCharacter = untrimmed.find_last_not_of(whitespace);
+		return untrimmed.substr(firstCharacter, lastCharacter - firstCharacter + 1);
+	};
+
+	std::string line;
+	while(std::getline(settingsFile, line))
+	{
+		std::string trimmedLine = trim(line);
+		if(trimmedLine == "" || trimmedLine[0] == '#')
+			continue;
+		size_t equalSign = trimmedLine.find('=');
+		if(equalSign == std::string::npos)
+			continue;
+		settings[trim(trimmedLine.substr(0, equalSign))] =
+		    trim(trimmedLine.substr(equalSign + 1));
+	}
+	settingsFile.close();
+	return settings;
+}  // end readSingleSignOnSettings()
+
+//==============================================================================
+// isSingleLineOfText ~ false if value has a control character (e.g. a new line, which
+//	would add a line to the settings file)
+bool isSingleLineOfText(const std::string& value)
+{
+	for(const auto& character : value)
+		if((unsigned char)character < 32 || character == 127)
+			return false;
+	return true;
+}  // end isSingleLineOfText()
+
+//==============================================================================
+// singleSignOnRandomHex ~ random lower case hex text of byteCount bytes from
+//	/dev/urandom; "" on error
+std::string singleSignOnRandomHex(unsigned int byteCount)
+{
+	std::ifstream randomFile("/dev/urandom", std::ios::in | std::ios::binary);
+	std::string   randomBytes(byteCount, '\0');
+	if(!randomFile.is_open() || !randomFile.read(&randomBytes[0], byteCount))
+		return "";
+
+	static const char hexCharacters[] = "0123456789abcdef";
+	std::string       randomHex;
+	for(unsigned int i = 0; i < byteCount; ++i)
+	{
+		randomHex += hexCharacters[((unsigned char)randomBytes[i]) >> 4];
+		randomHex += hexCharacters[((unsigned char)randomBytes[i]) & 0xF];
+	}
+	return randomHex;
+}  // end singleSignOnRandomHex()
+
+//==============================================================================
+// singleSignOnResultPage ~ the page shown when the browser comes back from the
+//	Single Sign-On website after a registration (message must be fixed text)
+void singleSignOnResultPage(xgi::Output* out, bool success, const std::string& message)
+{
+	*out << "<!DOCTYPE html><html><head><title>Single Sign-On registration</title></head>"
+	     << "<body style='font-family:sans-serif;padding:20px;'><h3>"
+	     << (success ? "Single Sign-On is enabled" : "Single Sign-On was not enabled")
+	     << "</h3><p>" << message << "</p>"
+	     << "<p>You can close this window and go back to Security Settings.</p>"
+	     << "</body></html>";
+}  // end singleSignOnResultPage()
+}  // namespace
+
 //==============================================================================
 void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 {
@@ -603,6 +704,7 @@ void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 		// 	addDesktopIcon
 		//	getSettings
 		//	accountSettings
+		//	getSingleSignOnSettings
 
 		if(requestType == "gatewayLaunchOTS" || requestType == "gatewayLaunchWiz")
 		{
@@ -674,6 +776,54 @@ void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 
 			GatewaySupervisor::theWebUsers_.insertSettingsForUser(
 			    0 /*admin UID*/, &xmlOut, accounts == "1");
+		}
+		else if(requestType == "getSingleSignOnSettings")
+		{
+			// for the Security Settings form
+			bool                              enabled = true;
+			std::map<std::string, std::string> savedSettings =
+			    readSingleSignOnSettings(SINGLE_SIGN_ON_FILE_NAME);
+			if(savedSettings.empty())
+			{
+				enabled = false;
+				savedSettings =
+				    readSingleSignOnSettings(SINGLE_SIGN_ON_DISABLED_FILE_NAME);
+			}
+
+			std::string keyFingerprint, siteSecret, registeredTime;
+			const bool  registered = WebUsers::singleSignOnReadRegistration(
+			    keyFingerprint, siteSecret, registeredTime);
+			if(!registered)
+				enabled = false;
+			std::string registeredDate = "";
+			if(registered && registeredTime != "")
+			{
+				time_t    registeredTimeValue = (time_t)strtoll(registeredTime.c_str(), nullptr, 10);
+				struct tm registeredTimeParts;
+				char      registeredDateText[64];
+				if(localtime_r(&registeredTimeValue, &registeredTimeParts) &&
+				   strftime(registeredDateText,
+				            sizeof(registeredDateText),
+				            "%a %b %e %Y %I:%M %p %Z",
+				            &registeredTimeParts))
+					registeredDate = registeredDateText;
+			}
+			// also true while an already registered Gateway is being registered again
+			const bool waitingForRegistration =
+			    singleSignOnRegistrationState_ != "" &&
+			    time(0) - singleSignOnRegistrationStartTime_ <=
+			        SINGLE_SIGN_ON_REGISTRATION_WAIT_SECONDS;
+
+			xmlOut.addTextElementToData("enabled", enabled ? "1" : "0");
+			xmlOut.addTextElementToData("registered", registered ? "1" : "0");
+			xmlOut.addTextElementToData("registeredDate", registeredDate);
+			xmlOut.addTextElementToData("waitingForRegistration",
+			                            waitingForRegistration ? "1" : "0");
+			xmlOut.addTextElementToData("matchBy", savedSettings["matchBy"]);
+			xmlOut.addTextElementToData(
+			    "otsOwner", StringMacros::decodeURIComponent(WebUsers::OTS_OWNER));
+			xmlOut.addTextElementToData("serviceAddress",
+			                            WebUsers::singleSignOnServiceAddress());
 		}
 		else
 		{
@@ -779,12 +929,156 @@ void WizardSupervisor::editSecurity(xgi::Input* in, xgi::Output* out)
 			*out << submittedSecurity;
 			return;
 		}
+#ifdef OTS_MAXLITE
+		else if(submittedSecurity == SECURITY_SELECTION_SINGLE_SIGN_ON)
+		{
+			*out << "Error: this build of ots has no Single Sign-On support.";
+			return;
+		}
+#else
+		else if(submittedSecurity == SECURITY_SELECTION_SINGLE_SIGN_ON)
+		{
+			// Single Sign-On is Digest Access Authentication plus the Gateway's
+			//	Single Sign-On settings file, so write both.
+			//	The service address, client ID and return address are not settings;
+			//	the Gateway always works them out itself.
+			//	Every save registers this Gateway with the Single Sign-On website: the reply
+			//	sends the admin's browser to the website to register.
+			//	If this Gateway is not yet registered, the settings are saved with Single
+			//	Sign-On off and singleSignOnRegistered() then turns it on. If it is already
+			//	registered, Single Sign-On is on right away with the earlier registration,
+			//	which is kept if the new one is not finished.
+			std::string matchBy = StringMacros::decodeURIComponent(
+			    CgiDataUtilities::postData(cgi, "matchBy"));
+			if(matchBy == "")
+				matchBy = "both";
+
+			std::string settingsError = "";
+			if(WebUsers::OTS_OWNER == "")
+				settingsError = "the environment variable OTS_OWNER is not set.";
+			else if(matchBy != "username" && matchBy != "email" && matchBy != "both")
+				settingsError = "match by must be 'username', 'email' or 'both'.";
+
+			if(settingsError != "")
+			{
+				__COUT_ERR__ << "Single Sign-On settings refused: " << settingsError
+				             << __E__;
+				*out << "Error: Single Sign-On settings were not saved, "
+				     << settingsError;
+				return;
+			}
+
+			// attempt to make directory structure (just in case)
+			mkdir((WizardSupervisor::SERVICE_DATA_PATH).c_str(), 0755);
+			mkdir((WizardSupervisor::SERVICE_DATA_PATH + "/OtsWizardData").c_str(), 0755);
+			mkdir((WizardSupervisor::SERVICE_DATA_PATH + "/LoginData").c_str(), 0755);
+
+			std::string settingsText = "# written by wiz mode Security Settings\n";
+			settingsText += "matchBy       = " + matchBy + "\n";
+
+			std::string keyFingerprint, siteSecret, registeredTime;
+			const bool  registered = WebUsers::singleSignOnReadRegistration(
+			    keyFingerprint, siteSecret, registeredTime);
+
+			// the file being there is what turns Single Sign-On on in the Gateway, so
+			//	the settings are saved as off while this Gateway is not registered
+			if(!registered)
+				unlink((SINGLE_SIGN_ON_FILE_NAME).c_str());
+			int settingsFileDescriptor = open(
+			    (registered ? SINGLE_SIGN_ON_FILE_NAME : SINGLE_SIGN_ON_DISABLED_FILE_NAME)
+			        .c_str(),
+			    O_WRONLY | O_CREAT | O_TRUNC,
+			    0644);
+			if(settingsFileDescriptor < 0 || fchmod(settingsFileDescriptor, 0644) != 0 ||
+			   write(settingsFileDescriptor, settingsText.c_str(), settingsText.size()) !=
+			       (ssize_t)settingsText.size())
+			{
+				if(settingsFileDescriptor >= 0)
+					close(settingsFileDescriptor);
+				__COUT_ERR__ << "Error writing Single Sign-On settings file!" << __E__;
+				*out << "Error: could not write the Single Sign-On settings file.";
+				return;
+			}
+			close(settingsFileDescriptor);
+
+			if(registered)
+			{
+				// already registered: the selection is made now, with the earlier registration
+				std::ofstream writeSecurityFile((SECURITY_FILE_NAME).c_str());
+				if(!writeSecurityFile.is_open())
+				{
+					__COUT_ERR__ << "Error writing file!" << std::endl;
+					*out << "Error";
+					return;
+				}
+				writeSecurityFile << WebUsers::SECURITY_TYPE_DIGEST_ACCESS;
+				writeSecurityFile.close();
+			}
+
+			{
+				// make the key pair of this Gateway and the one-time state, then send
+				//	the admin's browser to the Single Sign-On website
+				std::string       publicKeyBase64Url, publicKeyFingerprint;
+				const std::string keyPairError = WebUsers::singleSignOnMakeKeyPair(
+				    WebUsers::singleSignOnPrivateKeyFileName(),
+				    publicKeyBase64Url,
+				    publicKeyFingerprint);
+				const std::string registrationState = singleSignOnRandomHex(32);
+				if(keyPairError != "" || registrationState == "")
+				{
+					__COUT_ERR__ << "Single Sign-On key pair was not made: " << keyPairError
+					             << __E__;
+					*out << "Error: could not make the Single Sign-On key of this Gateway. "
+					     << keyPairError;
+					return;
+				}
+				singleSignOnRegistrationState_          = registrationState;
+				singleSignOnRegistrationKeyFingerprint_ = publicKeyFingerprint;
+				singleSignOnRegistrationStartTime_      = time(0);
+
+				// the host name of this host, from the Context address (http://<host>:<port>);
+				//	the service keeps it with the registration (the address the browser
+				//	uses can not be used for that: through a tunnel it is localhost)
+				std::string gatewayHostName =
+				    this->getApplicationContext()->getContextDescriptor()->getURL();
+				const size_t schemeEndPosition = gatewayHostName.find("://");
+				if(schemeEndPosition != std::string::npos)
+					gatewayHostName = gatewayHostName.substr(schemeEndPosition + 3);
+				gatewayHostName = gatewayHostName.substr(0, gatewayHostName.find_first_of(":/"));
+
+				// reply: <register address>|<return path at this Wizard>; the page adds
+				//	its own address in front of the return path as 'return_address'
+				*out << SINGLE_SIGN_ON_REGISTER_REPLY
+				     << WebUsers::singleSignOnServiceAddress() << "/register.php?owner="
+				     << StringMacros::encodeURIComponent(
+				            StringMacros::decodeURIComponent(WebUsers::OTS_OWNER))
+				     << "&public_key=" << publicKeyBase64Url << "&state=" << registrationState
+				     << "&gateway_host_name=" << StringMacros::encodeURIComponent(gatewayHostName)
+				     << "|/urn:xdaq-application:lid="
+				     << this->getApplicationDescriptor()->getLocalId() << "/"
+				     << SINGLE_SIGN_ON_REGISTERED_REQUEST;
+				return;
+			}
+		}
+#endif
 		else if(submittedSecurity == WebUsers::SECURITY_TYPE_DIGEST_ACCESS ||
 		        submittedSecurity == WebUsers::SECURITY_TYPE_NONE)
 		{
 			// attempt to make directory structure (just in case)
 			mkdir((WizardSupervisor::SERVICE_DATA_PATH).c_str(), 0755);
 			mkdir((WizardSupervisor::SERVICE_DATA_PATH + "/OtsWizardData").c_str(), 0755);
+
+			// turn Single Sign-On off by setting its settings aside (kept so that
+			//	selecting Single Sign-On again starts from the same settings)
+			if(std::ifstream((SINGLE_SIGN_ON_FILE_NAME).c_str()).is_open() &&
+			   rename((SINGLE_SIGN_ON_FILE_NAME).c_str(),
+			          (SINGLE_SIGN_ON_DISABLED_FILE_NAME).c_str()) != 0)
+			{
+				__COUT_ERR__ << "Error setting aside Single Sign-On settings file!"
+				             << __E__;
+				*out << "Error: could not turn off Single Sign-On.";
+				return;
+			}
 
 			std::ofstream writeSecurityFile;
 
@@ -824,10 +1118,119 @@ void WizardSupervisor::editSecurity(xgi::Input* in, xgi::Output* out)
 			security =
 			    WebUsers::SECURITY_TYPE_DEFAULT;  // default security when no file exists
 
+		// Single Sign-On is on when its settings file exists on top of accounts
+		if(security == WebUsers::SECURITY_TYPE_DIGEST_ACCESS &&
+		   std::ifstream((SINGLE_SIGN_ON_FILE_NAME).c_str()).is_open())
+			security = SECURITY_SELECTION_SINGLE_SIGN_ON;
+
 		*out << security;
 	}
 
 }  // end editSecurity()
+
+//==============================================================================
+/// singleSignOnRegistered ~ the admin's browser comes back here from register.php of the
+///	Single Sign-On website, with the secret of this Gateway sealed to the public key made
+///	in editSecurity(). Only the answer with the one-time state made in editSecurity() is
+///	accepted (so only the admin who started the registration in wiz mode can deliver it).
+///	The secret is stored, and Single Sign-On is turned on.
+void WizardSupervisor::singleSignOnRegistered(xgi::Input* in, xgi::Output* out)
+{
+#ifdef OTS_MAXLITE
+	singleSignOnResultPage(out, false, "This build of ots has no Single Sign-On support.");
+#else
+	cgicc::Cgicc      cgi(in);
+	const std::string submittedState          = CgiDataUtilities::getData(cgi, "state");
+	const std::string submittedKeyFingerprint = CgiDataUtilities::getData(cgi, "key_fingerprint");
+	const std::string sealedSecret            = CgiDataUtilities::getData(cgi, "sealed_secret");
+
+	// SECURITY CHECK START ****
+	if(singleSignOnRegistrationState_ == "" || submittedState == "" ||
+	   !WebUsers::singleSignOnIsSameText(singleSignOnRegistrationState_, submittedState))
+	{
+		__COUT__ << "Unauthorized Request made, Single Sign-On registration state doesn't match!"
+		         << __E__;
+		singleSignOnResultPage(
+		    out,
+		    false,
+		    "No registration is waiting for this answer. Select Single Sign-On in Security "
+		    "Settings again.");
+		return;
+	}
+	// SECURITY CHECK END ****
+
+	const bool        registrationIsTooOld = time(0) - singleSignOnRegistrationStartTime_ >
+	                                         SINGLE_SIGN_ON_REGISTRATION_WAIT_SECONDS;
+	const std::string registrationKeyFingerprint = singleSignOnRegistrationKeyFingerprint_;
+	singleSignOnRegistrationState_               = "";  // one-time use
+	singleSignOnRegistrationKeyFingerprint_      = "";
+
+	if(registrationIsTooOld)
+	{
+		singleSignOnResultPage(out,
+		                       false,
+		                       "The registration took too long. Select Single Sign-On in "
+		                       "Security Settings again.");
+		return;
+	}
+	if(submittedKeyFingerprint != registrationKeyFingerprint)
+	{
+		singleSignOnResultPage(out, false, "The answer is for another key than the key of this Gateway.");
+		return;
+	}
+
+	std::string       siteSecret;
+	const std::string sealError = WebUsers::singleSignOnOpenSeal(
+	    WebUsers::singleSignOnPrivateKeyFileName(), sealedSecret, siteSecret);
+	if(sealError != "" || siteSecret.size() < 32 || !isSingleLineOfText(siteSecret))
+	{
+		__COUT_ERR__ << "Single Sign-On registration answer could not be opened: " << sealError
+		             << __E__;
+		singleSignOnResultPage(out,
+		                       false,
+		                       "The answer of the Single Sign-On website could not be opened "
+		                       "with the key of this Gateway.");
+		return;
+	}
+
+	const std::string registrationError =
+	    WebUsers::singleSignOnWriteRegistration(registrationKeyFingerprint, siteSecret);
+	if(registrationError != "")
+	{
+		__COUT_ERR__ << registrationError << __E__;
+		singleSignOnResultPage(out, false, "The registration could not be saved on the Gateway host.");
+		return;
+	}
+
+	// turn Single Sign-On on: the settings saved in editSecurity() and accounts
+	bool singleSignOnIsOn = std::ifstream((SINGLE_SIGN_ON_FILE_NAME).c_str()).is_open() ||
+	                        rename((SINGLE_SIGN_ON_DISABLED_FILE_NAME).c_str(),
+	                               (SINGLE_SIGN_ON_FILE_NAME).c_str()) == 0;
+	if(singleSignOnIsOn)
+	{
+		std::ofstream writeSecurityFile((SECURITY_FILE_NAME).c_str());
+		if(writeSecurityFile.is_open())
+			writeSecurityFile << WebUsers::SECURITY_TYPE_DIGEST_ACCESS;
+		else
+			singleSignOnIsOn = false;
+	}
+	if(!singleSignOnIsOn)
+	{
+		__COUT_ERR__ << "Error writing Single Sign-On settings file!" << __E__;
+		singleSignOnResultPage(out,
+		                       false,
+		                       "This Gateway is registered, but the settings could not be "
+		                       "saved. Select Single Sign-On in Security Settings again.");
+		return;
+	}
+
+	__COUT__ << "This Gateway is registered with the Single Sign-On website; Single Sign-On is on."
+	         << __E__;
+	singleSignOnResultPage(out,
+	                       true,
+	                       "This Gateway is registered with the Single Sign-On website.");
+#endif
+}  // end singleSignOnRegistered()
 
 //==============================================================================
 void WizardSupervisor::UserSettings(xgi::Input* in, xgi::Output* out)

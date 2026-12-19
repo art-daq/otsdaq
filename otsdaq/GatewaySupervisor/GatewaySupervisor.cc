@@ -32,7 +32,7 @@
 #include <sstream>
 
 #ifndef OTS_MAXLITE
-#include <curl/curl.h>  // for OIDC/SSO HTTP requests to identity provider
+#include <curl/curl.h>  // no longer used by the Single Sign-On code (the Gateway does not call the website)
 #endif
 #include <dirent.h>     // for opendir, readdir (find most recent FSM last alias file)
 #include <sys/stat.h>  // for mkdir
@@ -12760,46 +12760,71 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 	         << " remote gateway(s) command = " << command << __E__;
 }  // end broadcastMessageToRemoteGatewaysComplete()
 
-#ifndef OTS_MAXLITE  // OIDC/SSO needs CURL, which the maxlite build does not have
+#ifndef OTS_MAXLITE  // Single Sign-On is not in the maxlite build
 //==============================================================================
-// OIDC / Single Sign-On (SSO) support
+// Single Sign-On (SSO) support
 //
-// Implements the OpenID Connect authorization-code flow (confidential client) so that
-// users can log in via an external identity provider.
+// A user who is logged in to Single Sign-On at the Single Sign-On website gets in as an
+// existing ots account. The Gateway never calls the website: everything goes through the
+// user's browser, and the website's answer carries an HMAC-SHA256 made with a secret that only
+// the website and this Gateway have (from the registration done in wiz mode, see
+// WizardSupervisor.cc), so the user cannot make up or change the answer.
 //
-//  - oidcLogin    : redirects the browser to the provider's authorization endpoint
-//  - oidcCallback : exchanges the returned code for tokens, extracts the user's email
-//                   from the ID token, establishes an ots session, and completes login.
+//  - oidcLogin    : sends the browser to authorize.php of the website, with a one-time state
+//  - oidcCallback : checks the state, the expiry time and the HMAC of the answer, then lets
+//                   the user in as the ots account matched by email or username.
 //
-// Configuration is read from $SERVICE_DATA_PATH/LoginData/oidc.conf (key=value):
-//     providerUrl   = https://.../.well-known/openid-configuration
-//     clientId      = <client id>
-//     clientSecret  = <client secret>
-//     redirectUri   = http://<host>:<port>/urn:xdaq-application:lid=200/OIDCCallback
-//     scope         = openid email profile   (optional; this is the default)
+// These are not settings, they are always worked out by the Gateway:
+//     service address = https://otsdaq-dev.fnal.gov/deployment-login
+//                       (the environment variable OTS_SSO_SERVICE_URL, when set, replaces it)
+//     login address   = <service address>/authorize.php?owner=<OTS_OWNER>
+//     client ID       = ots-<OTS_OWNER>
+//     return address  = <address of this Gateway>/urn:xdaq-application:lid=<Gateway lid>/OIDCCallback
+//
+// Single Sign-On is on when $SERVICE_DATA_PATH/LoginData/oidc.conf exists and this Gateway is
+// registered with the website ($SERVICE_DATA_PATH/LoginData/oidc_site_secret exists). The
+// oidc.conf file may be empty, or hold (key=value):
+//     matchBy       = both                   (optional; this is the default)
+//                     email:    the Single Sign-On email must exactly match the email of an
+//                               existing, active ots account; no account is created
+//                     username: the Single Sign-On username must exactly match an
+//                               existing, active ots username; no account is created
+//                     both:     email first; if no account is let in by email, username
 namespace
 {
 #define OIDC_CONFIG_FILE_NAME \
 	std::string(__ENV__("SERVICE_DATA_PATH")) + "/LoginData/oidc.conf"
 
-// OIDC 'state' anti-CSRF store: maps issued state -> issue time
-std::mutex                    oidcStateMutex_;
-std::map<std::string, time_t> oidcStateStore_;
+// first line of the text the website signs; must be the same in deployment-login/common.php
+#define OIDC_ANSWER_SIGNATURE_FIRST_LINE std::string("ots-deployment-login-1")
+
+// OIDC 'state' anti-CSRF store: maps issued state -> issue time and the return address
+//	(OIDCCallback of this Gateway, as the browser reaches it) that was sent with that state
+struct OIDCIssuedState
+{
+	time_t      issueTime;
+	std::string returnAddress;
+};
+std::mutex                             oidcStateMutex_;
+std::map<std::string, OIDCIssuedState> oidcStateStore_;
 const time_t                  OIDC_STATE_LIFETIME_SEC = 600;  // 10 minutes
 
 //==============================================================================
 struct OIDCConfig
 {
-	std::string providerUrl;
+	std::string otsOwner;
+	std::string authorizeAddress;
 	std::string clientId;
-	std::string clientSecret;
 	std::string redirectUri;
-	std::string scope = "openid email profile";
+	std::string keyFingerprint;
+	std::string siteSecret;
+	std::string matchBy = "both";
 };  // end OIDCConfig
 
 //==============================================================================
 // oidcReadConfig ~ read the OIDC configuration file; returns "" on success, else error
-std::string oidcReadConfig(OIDCConfig& cfg)
+//	gatewayReturnAddress is this Gateway's own OIDCCallback address
+std::string oidcReadConfig(OIDCConfig& cfg, const std::string& gatewayReturnAddress)
 {
 	const std::string fn = OIDC_CONFIG_FILE_NAME;
 	std::ifstream     in(fn.c_str());
@@ -12833,215 +12858,79 @@ std::string oidcReadConfig(OIDCConfig& cfg)
 		else
 			val = val.substr(vb, ve - vb + 1);
 
-		if(key == "providerUrl")
-			cfg.providerUrl = val;
-		else if(key == "clientId")
-			cfg.clientId = val;
-		else if(key == "clientSecret")
-			cfg.clientSecret = val;
-		else if(key == "redirectUri")
-			cfg.redirectUri = val;
-		else if(key == "scope" && val != "")
-			cfg.scope = val;
+		// any other line (e.g. of older files) is ignored
+		if(key == "matchBy" && val != "")
+			cfg.matchBy = val;
 	}
 	in.close();
 
-	if(cfg.providerUrl == "")
-		return "OIDC configuration missing 'providerUrl'";
-	if(cfg.clientId == "")
-		return "OIDC configuration missing 'clientId'";
-	if(cfg.clientSecret == "")
-		return "OIDC configuration missing 'clientSecret'";
-	if(cfg.redirectUri == "")
-		return "OIDC configuration missing 'redirectUri'";
-	// require TLS for the provider to protect tokens in transit
-	if(cfg.providerUrl.substr(0, 8) != "https://")
-		return "OIDC 'providerUrl' must use https://";
+	if(cfg.matchBy != "username" && cfg.matchBy != "email" && cfg.matchBy != "both")
+		return "OIDC configuration 'matchBy' must be 'username', 'email' or 'both'";
+
+	cfg.otsOwner = StringMacros::decodeURIComponent(WebUsers::OTS_OWNER);
+	if(cfg.otsOwner == "")
+		return "Single Sign-On needs the environment variable OTS_OWNER to be set";
+
+	const std::string serviceAddress = WebUsers::singleSignOnServiceAddress();
+	// require TLS for the website, so that the user's Single Sign-On login is protected
+	if(serviceAddress.substr(0, 8) != "https://")
+		return "The Single Sign-On service address (OTS_SSO_SERVICE_URL) must use https://";
+
+	cfg.authorizeAddress =
+	    serviceAddress + "/authorize.php?owner=" + StringMacros::encodeURIComponent(cfg.otsOwner);
+	cfg.clientId    = "ots-" + cfg.otsOwner;
+	cfg.redirectUri = gatewayReturnAddress;
+
+	std::string registeredTime;
+	if(!WebUsers::singleSignOnReadRegistration(cfg.keyFingerprint, cfg.siteSecret, registeredTime))
+		return "This Gateway is not registered with the Single Sign-On website. An admin "
+		       "must enable Single Sign-On in wiz mode Security Settings.";
 
 	return "";
 }  // end oidcReadConfig()
 
 //==============================================================================
-// oidcCurlWriteCallback ~ libcurl write callback appending to a std::string
-size_t oidcCurlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp)
+// oidcGatewayReturnAddress ~ the OIDCCallback address of this Gateway, from the
+//	Gateway's own context address and lid (never typed by a person)
+std::string oidcGatewayReturnAddress(std::string gatewayAddress, unsigned int gatewayLocalId)
 {
-	size_t total = size * nmemb;
-	static_cast<std::string*>(userp)->append(static_cast<char*>(contents), total);
-	return total;
-}  // end oidcCurlWriteCallback()
+	while(gatewayAddress.size() && gatewayAddress.back() == '/')
+		gatewayAddress.pop_back();
+	return gatewayAddress + "/urn:xdaq-application:lid=" + std::to_string(gatewayLocalId) +
+	       "/OIDCCallback";
+}  // end oidcGatewayReturnAddress()
 
 //==============================================================================
-// oidcHttpRequest ~ perform an HTTPS GET (postFields empty) or POST; returns "" on
-//                   success with response body in 'response', else an error string
-std::string oidcHttpRequest(const std::string& url,
-                            const std::string& postFields,
-                            std::string&       response)
+// oidcIsBrowserGatewayAddress ~ true when the text is only http(s)://host[:port], which is
+//	what the login page sends as the address the browser uses to reach this Gateway
+bool oidcIsBrowserGatewayAddress(const std::string& browserGatewayAddress)
 {
-	static std::once_flag curlInitFlag;
-	std::call_once(curlInitFlag, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
+	size_t hostStart = 0;
+	if(browserGatewayAddress.rfind("http://", 0) == 0)
+		hostStart = 7;
+	else if(browserGatewayAddress.rfind("https://", 0) == 0)
+		hostStart = 8;
+	else
+		return false;
 
-	CURL* curl = curl_easy_init();
-	if(!curl)
-		return "Failed to initialize CURL";
-
-	response.clear();
-	char errbuf[CURL_ERROR_SIZE];
-	errbuf[0] = '\0';
-
-	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, oidcCurlWriteCallback);
-	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-	curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
-	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
-	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-	if(postFields.size())
+	const std::string hostAndPort = browserGatewayAddress.substr(hostStart);
+	if(hostAndPort.size() == 0 || hostAndPort.size() > 255)
+		return false;
+	const size_t      portSeparator = hostAndPort.find(':');
+	const std::string hostName      = hostAndPort.substr(0, portSeparator);
+	if(hostName.size() == 0 ||
+	   hostName.find_first_not_of(
+	       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos)
+		return false;
+	if(portSeparator != std::string::npos)
 	{
-		curl_easy_setopt(curl, CURLOPT_POST, 1L);
-		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, postFields.c_str());
+		const std::string port = hostAndPort.substr(portSeparator + 1);
+		if(port.size() == 0 || port.size() > 5 ||
+		   port.find_first_not_of("0123456789") != std::string::npos)
+			return false;
 	}
-
-	CURLcode res      = curl_easy_perform(curl);
-	long     httpCode = 0;
-	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-	curl_easy_cleanup(curl);
-
-	if(res != CURLE_OK)
-		return std::string("HTTP request failed: ") +
-		       (errbuf[0] ? errbuf : curl_easy_strerror(res));
-	if(httpCode < 200 || httpCode >= 300)
-		return "HTTP request returned status " + std::to_string(httpCode);
-	return "";
-}  // end oidcHttpRequest()
-
-//==============================================================================
-// oidcUrlEncode ~ percent-encode a string for use in URLs / form bodies
-std::string oidcUrlEncode(const std::string& value)
-{
-	CURL* curl = curl_easy_init();
-	if(!curl)
-		return value;
-	char*       escaped = curl_easy_escape(curl, value.c_str(), (int)value.length());
-	std::string result  = escaped ? escaped : value;
-	if(escaped)
-		curl_free(escaped);
-	curl_easy_cleanup(curl);
-	return result;
-}  // end oidcUrlEncode()
-
-//==============================================================================
-// oidcJsonExtractString ~ extract a flat JSON string value for the given key.
-//                         Minimal parser sufficient for OIDC discovery/token/claims.
-std::string oidcJsonExtractString(const std::string& json, const std::string& key)
-{
-	const std::string needle = "\"" + key + "\"";
-	size_t            pos    = json.find(needle);
-	if(pos == std::string::npos)
-		return "";
-	pos = json.find(':', pos + needle.length());
-	if(pos == std::string::npos)
-		return "";
-	++pos;
-	// skip whitespace
-	while(pos < json.length() && (json[pos] == ' ' || json[pos] == '\t' ||
-	                              json[pos] == '\n' || json[pos] == '\r'))
-		++pos;
-	if(pos >= json.length() || json[pos] != '"')
-		return "";  // not a string value
-	++pos;
-	std::string result;
-	for(; pos < json.length(); ++pos)
-	{
-		char c = json[pos];
-		if(c == '\\' && pos + 1 < json.length())
-		{
-			char n = json[++pos];
-			switch(n)
-			{
-			case 'n':
-				result += '\n';
-				break;
-			case 't':
-				result += '\t';
-				break;
-			case 'r':
-				result += '\r';
-				break;
-			case '/':
-				result += '/';
-				break;
-			case '"':
-				result += '"';
-				break;
-			case '\\':
-				result += '\\';
-				break;
-			default:
-				result += n;
-				break;
-			}
-		}
-		else if(c == '"')
-			break;
-		else
-			result += c;
-	}
-	return result;
-}  // end oidcJsonExtractString()
-
-//==============================================================================
-// oidcBase64UrlDecode ~ decode a base64url (no padding) string, e.g. a JWT segment
-std::string oidcBase64UrlDecode(const std::string& input)
-{
-	static const std::string base64Chars =
-	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-	std::string b64 = input;
-	// base64url -> base64
-	for(char& c : b64)
-	{
-		if(c == '-')
-			c = '+';
-		else if(c == '_')
-			c = '/';
-	}
-	while(b64.size() % 4)
-		b64 += '=';
-
-	std::string out;
-	int         val  = 0;
-	int         bits = -8;
-	for(char c : b64)
-	{
-		if(c == '=')
-			break;
-		size_t idx = base64Chars.find(c);
-		if(idx == std::string::npos)
-			continue;
-		val = (val << 6) + (int)idx;
-		bits += 6;
-		if(bits >= 0)
-		{
-			out += char((val >> bits) & 0xFF);
-			bits -= 8;
-		}
-	}
-	return out;
-}  // end oidcBase64UrlDecode()
-
-//==============================================================================
-// oidcJwtPayload ~ return the decoded payload (claims JSON) of a JWT, else ""
-std::string oidcJwtPayload(const std::string& jwt)
-{
-	size_t d1 = jwt.find('.');
-	if(d1 == std::string::npos)
-		return "";
-	size_t d2 = jwt.find('.', d1 + 1);
-	if(d2 == std::string::npos)
-		return "";
-	return oidcBase64UrlDecode(jwt.substr(d1 + 1, d2 - d1 - 1));
-}  // end oidcJwtPayload()
+	return true;
+}  // end oidcIsBrowserGatewayAddress()
 
 //==============================================================================
 // oidcGenRandomHex ~ generate a random hex string of the given length
@@ -13168,32 +13057,28 @@ void oidcErrorPage(xgi::Output* out, const std::string& message)
 }  // namespace
 
 //==============================================================================
-/// oidcLogin ~ begin the OIDC/SSO authorization-code flow by redirecting the browser
-///             (popup) to the identity provider's authorization endpoint.
-void GatewaySupervisor::oidcLogin(xgi::Input* /*in*/, xgi::Output* out)
+/// oidcLogin ~ begin a Single Sign-On login by sending the browser (popup) to the
+///             authorize.php page of the Single Sign-On website.
+void GatewaySupervisor::oidcLogin(xgi::Input* in, xgi::Output* out)
 {
+	cgicc::Cgicc cgi(in);
+
+	// the login page sends the address the browser uses to reach this Gateway (it can be a
+	//	tunnel, e.g. http://localhost:3175), so the answer comes back to an address that
+	//	browser can open; without it (e.g. the link on the website) the context address is used
+	std::string browserGatewayAddress =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "gateway_address"));
+	if(!oidcIsBrowserGatewayAddress(browserGatewayAddress))
+		browserGatewayAddress = this->getApplicationContext()->getContextDescriptor()->getURL();
+
 	OIDCConfig  cfg;
-	std::string err = oidcReadConfig(cfg);
+	std::string err = oidcReadConfig(
+	    cfg,
+	    oidcGatewayReturnAddress(browserGatewayAddress,
+	                             this->getApplicationDescriptor()->getLocalId()));
 	if(err != "")
 	{
 		oidcErrorPage(out, err);
-		return;
-	}
-
-	// fetch the provider discovery document to find the authorization endpoint
-	std::string discovery;
-	err = oidcHttpRequest(cfg.providerUrl, "" /*GET*/, discovery);
-	if(err != "")
-	{
-		oidcErrorPage(out, "Could not reach identity provider: " + err);
-		return;
-	}
-
-	std::string authEndpoint = oidcJsonExtractString(discovery, "authorization_endpoint");
-	if(authEndpoint == "")
-	{
-		oidcErrorPage(out,
-		              "Identity provider discovery missing 'authorization_endpoint'");
 		return;
 	}
 
@@ -13205,19 +13090,19 @@ void GatewaySupervisor::oidcLogin(xgi::Input* /*in*/, xgi::Output* out)
 		time_t now = time(0);
 		for(auto it = oidcStateStore_.begin(); it != oidcStateStore_.end();)
 		{
-			if(now - it->second > OIDC_STATE_LIFETIME_SEC)
+			if(now - it->second.issueTime > OIDC_STATE_LIFETIME_SEC)
 				it = oidcStateStore_.erase(it);
 			else
 				++it;
 		}
-		oidcStateStore_[state] = now;
+		oidcStateStore_[state] = OIDCIssuedState{now, cfg.redirectUri};
 	}
 
 	std::string authUrl =
-	    authEndpoint + (authEndpoint.find('?') == std::string::npos ? "?" : "&") +
-	    "response_type=code" + "&client_id=" + oidcUrlEncode(cfg.clientId) +
-	    "&redirect_uri=" + oidcUrlEncode(cfg.redirectUri) +
-	    "&scope=" + oidcUrlEncode(cfg.scope) + "&state=" + oidcUrlEncode(state);
+	    cfg.authorizeAddress + "&client_id=" + StringMacros::encodeURIComponent(cfg.clientId) +
+	    "&redirect_uri=" + StringMacros::encodeURIComponent(cfg.redirectUri) +
+	    "&state=" + StringMacros::encodeURIComponent(state) +
+	    "&key_fingerprint=" + StringMacros::encodeURIComponent(cfg.keyFingerprint);
 
 	*out << "<!DOCTYPE html><html><head><title>Single Sign-On</title>"
 	     << "<meta http-equiv='refresh' content='0;url=" << oidcHtmlEscape(authUrl)
@@ -13228,34 +13113,29 @@ void GatewaySupervisor::oidcLogin(xgi::Input* /*in*/, xgi::Output* out)
 }  // end oidcLogin()
 
 //==============================================================================
-/// oidcCallback ~ handle the redirect back from the identity provider: validate state,
-///                exchange the authorization code for tokens, extract the user's email
-///                from the ID token, establish an ots session, and complete the login
+/// oidcCallback ~ handle the answer of the Single Sign-On website, which arrives through
+///                the user's browser: check the one-time state, the expiry time and the
+///                HMAC of the answer, establish an ots session, and complete the login
 ///                in the opener window via same-origin localStorage.
 void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 {
 	cgicc::Cgicc cgi(in);
 	std::string  ip = cgi.getEnvironment().getRemoteAddr();
 
-	std::string providerError = CgiDataUtilities::getData(cgi, "error");
-	if(providerError != "")
+	std::string state = StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "state"));
+	std::string email = StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "email"));
+	std::string ssoUsername =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "username"));
+	std::string expires   = CgiDataUtilities::getData(cgi, "expires");
+	std::string signature = CgiDataUtilities::getData(cgi, "signature");
+	if(state == "" || expires == "" || signature == "")
 	{
-		std::string desc = CgiDataUtilities::getData(cgi, "error_description");
-		oidcErrorPage(out,
-		              "Identity provider returned an error: " + providerError +
-		                  (desc != "" ? (" (" + desc + ")") : ""));
+		oidcErrorPage(out, "The answer of the Single Sign-On website is not complete");
 		return;
 	}
 
-	std::string code  = CgiDataUtilities::getData(cgi, "code");
-	std::string state = CgiDataUtilities::getData(cgi, "state");
-	if(code == "")
-	{
-		oidcErrorPage(out, "Missing authorization code in callback");
-		return;
-	}
-
-	// validate and consume the anti-CSRF state
+	// validate and consume the anti-CSRF state; it holds the return address sent with it
+	std::string issuedReturnAddress;
 	{
 		std::lock_guard<std::mutex> lock(oidcStateMutex_);
 		auto                        it = oidcStateStore_.find(state);
@@ -13264,7 +13144,8 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 			oidcErrorPage(out, "Invalid or expired Single Sign-On state");
 			return;
 		}
-		bool expired = (time(0) - it->second > OIDC_STATE_LIFETIME_SEC);
+		bool expired        = (time(0) - it->second.issueTime > OIDC_STATE_LIFETIME_SEC);
+		issuedReturnAddress = it->second.returnAddress;
 		oidcStateStore_.erase(it);  // one-time use
 		if(expired)
 		{
@@ -13274,85 +13155,85 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	}
 
 	OIDCConfig  cfg;
-	std::string err = oidcReadConfig(cfg);
+	std::string err = oidcReadConfig(cfg, issuedReturnAddress);
 	if(err != "")
 	{
 		oidcErrorPage(out, err);
 		return;
 	}
 
-	// fetch discovery for the token endpoint
-	std::string discovery;
-	err = oidcHttpRequest(cfg.providerUrl, "" /*GET*/, discovery);
-	if(err != "")
-	{
-		oidcErrorPage(out, "Could not reach identity provider: " + err);
-		return;
-	}
-	std::string tokenEndpoint = oidcJsonExtractString(discovery, "token_endpoint");
-	if(tokenEndpoint == "")
-	{
-		oidcErrorPage(out, "Identity provider discovery missing 'token_endpoint'");
-		return;
-	}
-
-	// exchange the authorization code for tokens (confidential client)
-	std::string postFields = "grant_type=authorization_code" + std::string("&code=") +
-	                         oidcUrlEncode(code) +
-	                         "&redirect_uri=" + oidcUrlEncode(cfg.redirectUri) +
-	                         "&client_id=" + oidcUrlEncode(cfg.clientId) +
-	                         "&client_secret=" + oidcUrlEncode(cfg.clientSecret);
-
-	std::string tokenResponse;
-	err = oidcHttpRequest(tokenEndpoint, postFields, tokenResponse);
-	if(err != "")
-	{
-		std::string tokErr = oidcJsonExtractString(tokenResponse, "error");
-		oidcErrorPage(out, "Token exchange failed: " + (tokErr != "" ? tokErr : err));
-		return;
-	}
-
-	std::string idToken = oidcJsonExtractString(tokenResponse, "id_token");
-	if(idToken == "")
-	{
-		oidcErrorPage(out, "Identity provider did not return an ID token");
-		return;
-	}
-
-	// decode the ID token claims and extract the user's identity
-	std::string claims = oidcJwtPayload(idToken);
-	if(claims == "")
-	{
-		oidcErrorPage(out, "Could not decode ID token");
-		return;
-	}
-
-	std::string email = oidcJsonExtractString(claims, "email");
-	if(email == "")
+	// the answer is accepted only before its expiry time
+	if(expires.find_first_not_of("0123456789") != std::string::npos || expires.size() > 12 ||
+	   time(0) > (time_t)strtoll(expires.c_str(), nullptr, 10))
 	{
 		oidcErrorPage(out,
-		              "ID token has no 'email' claim (ensure 'email' scope is granted)");
+		              "The answer of the Single Sign-On website expired; please try again");
 		return;
 	}
-	std::string displayNameHint = oidcJsonExtractString(claims, "name");
-	if(displayNameHint == "")
-		displayNameHint = oidcJsonExtractString(claims, "preferred_username");
 
-	// establish an ots session for the authenticated user (auto-creating if needed)
+	// the answer is accepted only with the HMAC that the website makes with the secret of
+	//	this Gateway; the text is built the same way in deployment-login/common.php
+	const std::string expectedSignature = WebUsers::singleSignOnHmacSha256(
+	    cfg.siteSecret,
+	    OIDC_ANSWER_SIGNATURE_FIRST_LINE + "\n" + cfg.otsOwner + "\n" + cfg.redirectUri + "\n" +
+	        state + "\n" + ssoUsername + "\n" + email + "\n" + expires);
+	if(expectedSignature == "" ||
+	   !WebUsers::singleSignOnIsSameText(expectedSignature, signature))
+	{
+		__COUT_WARN__ << "Single Sign-On answer with a wrong signature from ip " << ip << __E__;
+		oidcErrorPage(out,
+		              "The answer was not signed by the Single Sign-On website for this "
+		              "Gateway. If this Gateway was registered again, try again.");
+		return;
+	}
+
 	std::string cookieCode, username, displayName;
-	uint64_t    uid = theWebUsers_.attemptActiveSessionWithEmail(email,
-                                                              displayNameHint,
-                                                              cookieCode,
-                                                              username,
-                                                              displayName,
-                                                              ip,
-                                                              true /*autoCreate*/);
+	uint64_t    uid;
+
+	const bool matchByEmail    = cfg.matchBy == "email" || cfg.matchBy == "both";
+	const bool matchByUsername = cfg.matchBy == "username" || cfg.matchBy == "both";
+	uid                        = theWebUsers_.NOT_FOUND_IN_DATABASE;
+	cookieCode                 = "0";
+
+	if(cfg.matchBy == "email" && email == "")
+	{
+		oidcErrorPage(out, "The Single Sign-On website gave no email");
+		return;
+	}
+	if(cfg.matchBy == "username" && ssoUsername == "")
+	{
+		oidcErrorPage(out, "The Single Sign-On website gave no username");
+		return;
+	}
+	if(email == "" && ssoUsername == "")
+	{
+		oidcErrorPage(out, "The Single Sign-On website gave no email and no username");
+		return;
+	}
+
+	// first priority: match the Single Sign-On email to the email of an existing ots account
+	if(matchByEmail && email != "")
+		uid = theWebUsers_.attemptActiveSessionWithEmail(
+		    email, cookieCode, username, displayName, ip);
+
+	// second priority: match the Single Sign-On username to an existing ots username
+	if(matchByUsername && ssoUsername != "" &&
+	   (uid >= theWebUsers_.ACCOUNT_ERROR_THRESHOLD || cookieCode == "0"))
+		uid = theWebUsers_.attemptActiveSessionWithSsoUsername(
+		    ssoUsername, cookieCode, username, displayName, ip);
 
 	if(uid >= theWebUsers_.ACCOUNT_ERROR_THRESHOLD || cookieCode == "0")
 	{
+		std::string triedIdentity = "";
+		if(matchByEmail && email != "")
+			triedIdentity += "email '" + email + "'";
+		if(matchByUsername && ssoUsername != "")
+			triedIdentity +=
+			    std::string(triedIdentity == "" ? "" : " or ") + "username '" + ssoUsername + "'";
 		oidcErrorPage(out,
-		              "Single Sign-On succeeded but this account could not be "
-		              "activated. Notify admins.");
+		              "Single Sign-On succeeded, but there is no active ots account "
+		              "with " +
+		                  triedIdentity + " here. Notify admins.");
 		return;
 	}
 
@@ -13370,8 +13251,11 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	__COUT__ << "OIDC SSO login successful for '" << username << "' <" << email << ">"
 	         << __E__;
 
-	// complete the login in the opener window: store the login cookie in same-origin
-	// localStorage (keys must match DesktopLogin.js) and reload the opener.
+	// complete the login: store the login cookie in same-origin localStorage (keys must
+	// match DesktopLogin.js). If opened as a popup by the login page, only close: the login
+	// page sees the stored cookie (storage event) and logs in without a page reload, so
+	// the browser does not ask the user about leaving the page. If reached directly (e.g. from a link on the Single Sign-On website),
+	// there is no opener, so go to the Gateway main page in this window.
 	*out << "<!DOCTYPE html><html><head><title>Single Sign-On</title></head>"
 	     << "<body style='font-family:sans-serif;padding:20px;'>"
 	     << "<p>Sign-in successful. Completing login&hellip;</p><script>"
@@ -13379,12 +13263,15 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	     << "localStorage.setItem('otsCookieCode',\"" << oidcJsEscape(cookieCode)
 	     << "\");"
 	     << "localStorage.setItem('otsCookieUser',\"" << oidcJsEscape(username) << "\");"
-	     << "if(window.opener&&!window.opener.closed){window.opener.location.reload();}"
 	     << "}catch(e){}"
-	     << "window.close();"
+	     << "var hasOpener=false;"
+	     << "try{if(window.opener&&!window.opener.closed){"
+	     << "hasOpener=true;}}catch(e){}"
+	     << "if(hasOpener)window.setTimeout(function(){window.close();},300);"
+	     << "else window.location.replace('./');"
 	     << "</script></body></html>";
 }  // end oidcCallback()
-#else  // OTS_MAXLITE: no CURL, so no Single Sign-On
+#else  // OTS_MAXLITE: no Single Sign-On
 //==============================================================================
 void GatewaySupervisor::oidcLogin(xgi::Input* /*in*/, xgi::Output* out)
 {
@@ -13412,6 +13299,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 	// RequestType Commands:
 	// login
 	// sessionId
+	// ssoEnabled
 	// checkCookie
 	// logout
 
@@ -13454,6 +13342,21 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 			//		__COUT__ << "uuid = " << uuid << __E__;
 			//		__COUT__ << "SessionId = " << sid.substr(0, 10) << __E__;
 			*out << sid;
+		}
+		else if(Command == "ssoEnabled")
+		{
+			//	Login page asks, before login, whether to show the Single Sign-On button.
+			//	Returns 1 when Single Sign-On is enabled and this Gateway is registered, else 0.
+#ifndef OTS_MAXLITE
+			OIDCConfig cfg;
+			*out << (oidcReadConfig(
+	    cfg,
+	    oidcGatewayReturnAddress(
+	        this->getApplicationContext()->getContextDescriptor()->getURL(),
+	        this->getApplicationDescriptor()->getLocalId())) == "" ? "1" : "0");
+#else
+			*out << "0";
+#endif
 		}
 		else if(Command == "checkCookie")
 		{

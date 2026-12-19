@@ -1,13 +1,22 @@
 #include "otsdaq/WebUsersUtilities/WebUsers.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
 
+#include <fcntl.h>
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <openssl/pem.h>
+#include <openssl/rsa.h>
 #include <openssl/sha.h>
+#include <openssl/x509.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 #include <cassert>
 #include <cctype>  // for isalnum
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 
 #include <chrono>     // std::chrono::seconds
@@ -1715,18 +1724,17 @@ uint64_t WebUsers::attemptActiveSessionWithCert(const std::string& uuid,
 ///	been authenticated by an external identity provider (e.g. OIDC/SSO single sign-on).
 ///	The caller is responsible for verifying the user's identity before calling this.
 ///
-///	If autoCreate is true and no local account matches the email, a new account is created
-///	(with novice permissions) so any authenticated identity-provider user can sign in.
+///	The email must exactly match the email of an existing ots account (as set in that
+///	account's user settings). No account is ever created here. Inactive accounts and the
+///	reserved accounts (admin, iterator, statechanger) are refused.
 ///
 ///	returns User Id, and by reference the cookieCode, username, and displayName on success
 ///	else returns NOT_FOUND_IN_DATABASE and cookieCode "0"
 uint64_t WebUsers::attemptActiveSessionWithEmail(const std::string& email,
-                                                 const std::string& displayNameHint,
                                                  std::string&       cookieCode,
                                                  std::string&       username,
                                                  std::string&       displayName,
-                                                 const std::string& ip,
-                                                 bool               autoCreate)
+                                                 const std::string& ip)
 {
 	cookieCode = "0";
 
@@ -1753,81 +1761,22 @@ uint64_t WebUsers::attemptActiveSessionWithEmail(const std::string& email,
 		return NOT_FOUND_IN_DATABASE;
 	}
 
-	// search users for matching email
+	// search existing users for matching email (an account is never created here)
 	uint64_t i = searchUsersDatabaseForUserEmail(email);
-
-	// If no local account matches the email, derive a base username from the email's local part
-	// (the part before the '@') and sanitize it to contain only alphanumeric characters, underscores, hyphens, or periods.
-	std::string baseUsername;
 	if(i == NOT_FOUND_IN_DATABASE)
 	{
-		__COUT__ << "No local account found for email: " << email
-		         << ". Attempting to derive a base username from the email." << __E__;
-		// derive a base username from the email local-part (sanitized)
-		for(const char& c : email.substr(0, email.find('@')))
-			if(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' ||
-			   c == '.')
-				baseUsername += c;
-		i = searchUsersDatabaseForUsername(baseUsername);
+		__COUT__ << "SSO email '" << email << "' is not the email of any ots account"
+		         << __E__;
+		return NOT_FOUND_IN_DATABASE;
 	}
 
-	if(i == NOT_FOUND_IN_DATABASE)  // no local account for this email
+	if(Users_[i].username_ == WebUsers::DEFAULT_ADMIN_USERNAME ||
+	   Users_[i].username_ == WebUsers::DEFAULT_ITERATOR_USERNAME ||
+	   Users_[i].username_ == WebUsers::DEFAULT_STATECHANGER_USERNAME)
 	{
-		if(!autoCreate)
-		{
-			__COUT__ << "email: " << email << " is not found" << __E__;
-			return NOT_FOUND_IN_DATABASE;
-		}
-
-		// auto-create a novice account for the authenticated SSO user
-		if(baseUsername == "")
-			baseUsername = "ssouser";
-
-		// derive a base display name from the provided hint, else the email
-		std::string baseDisplayName = displayNameHint;
-		if(baseDisplayName == "")
-			baseDisplayName = email;
-
-		// ensure username and display name are unique (both are enforced unique)
-		std::string newUsername    = baseUsername;
-		std::string newDisplayName = baseDisplayName;
-		for(unsigned int n = 1;
-		    searchUsersDatabaseForUsername(newUsername) != NOT_FOUND_IN_DATABASE ||
-		    searchUsersDatabaseForDisplayName(newDisplayName) != NOT_FOUND_IN_DATABASE;
-		    ++n)
-		{
-			newUsername    = baseUsername + std::to_string(n);
-			newDisplayName = baseDisplayName + " (" + std::to_string(n) + ")";
-			if(n > 1000)  // safety
-			{
-				__COUT_ERR__ << "Unable to find unique username for SSO user " << email
-				             << __E__;
-				return NOT_FOUND_IN_DATABASE;
-			}
-		}
-
-		__COUT__ << "Auto-creating SSO account '" << newUsername << "' for email "
-		         << email << __E__;
-		try
-		{
-			createNewAccount(
-			    newUsername,
-			    newDisplayName,
-			    email,
-			    WebUsers::PERMISSION_LEVEL_NOVICE /*initial permission (100)*/);
-		}
-		catch(const std::runtime_error& e)
-		{
-			__COUT_ERR__ << "Failed to auto-create SSO account: " << e.what() << __E__;
-			return NOT_FOUND_IN_DATABASE;
-		}
-
-		i = searchUsersDatabaseForUserEmail(email);
-		if(i == NOT_FOUND_IN_DATABASE)
-		{
-			__COUT_ERR__ << "SSO account creation did not persist for " << email << __E__;
-			return NOT_FOUND_IN_DATABASE;
-		}
+		__COUT__ << "Rejecting SSO logon for reserved username '" << Users_[i].username_
+		         << "'" << __E__;
+		return NOT_FOUND_IN_DATABASE;
 	}
 
 	Users_[i].lastLoginAttempt_ = time(0);
@@ -1853,6 +1802,89 @@ uint64_t WebUsers::attemptActiveSessionWithEmail(const std::string& email,
                                         ip);  // return cookie code by reference
 	return Users_[i].userId_;                  // return user Id
 }  // end attemptActiveSessionWithEmail()
+
+//==============================================================================
+/// WebUsers::attemptActiveSessionWithSsoUsername ---
+///	Establishes an active session for a user identified by the username reported by an
+///	external identity provider (e.g. OIDC/SSO single sign-on).
+///	The caller is responsible for verifying the user's identity before calling this.
+///
+///	The Single Sign-On username must exactly match an existing ots username. No account
+///	is ever created here. Inactive accounts and the reserved accounts (admin, iterator,
+///	statechanger) are refused.
+///
+///	returns User Id, and by reference the cookieCode, username, and displayName on success
+///	else returns NOT_FOUND_IN_DATABASE and cookieCode "0"
+uint64_t WebUsers::attemptActiveSessionWithSsoUsername(const std::string& ssoUsername,
+                                                       std::string&       cookieCode,
+                                                       std::string&       username,
+                                                       std::string&       displayName,
+                                                       const std::string& ip)
+{
+	cookieCode = "0";
+
+	if(!checkIpAccess(ip))
+	{
+		__COUT_ERR__ << "rejected ip: " << ip << __E__;
+		return NOT_FOUND_IN_DATABASE;
+	}
+
+	cleanupExpiredEntries();  // remove expired active and login sessions
+
+	if(!CareAboutCookieCodes_)  // NO SECURITY
+	{
+		uint64_t uid = getAdminUserID();
+		username     = getUsersUsername(uid);
+		displayName  = getUsersDisplayName(uid);
+		cookieCode   = genCookieCode();  // return "dummy" cookie code by reference
+		return uid;
+	}
+
+	if(ssoUsername == "")
+	{
+		__COUT__ << "Rejecting SSO logon with blank username" << __E__;
+		return NOT_FOUND_IN_DATABASE;
+	}
+
+	if(ssoUsername == WebUsers::DEFAULT_ADMIN_USERNAME ||
+	   ssoUsername == WebUsers::DEFAULT_ITERATOR_USERNAME ||
+	   ssoUsername == WebUsers::DEFAULT_STATECHANGER_USERNAME)
+	{
+		__COUT__ << "Rejecting SSO logon for reserved username '" << ssoUsername << "'"
+		         << __E__;
+		return NOT_FOUND_IN_DATABASE;
+	}
+
+	uint64_t i = searchUsersDatabaseForUsername(ssoUsername);
+	if(i == NOT_FOUND_IN_DATABASE)
+	{
+		__COUT__ << "SSO username '" << ssoUsername << "' has no ots account" << __E__;
+		return NOT_FOUND_IN_DATABASE;
+	}
+
+	Users_[i].lastLoginAttempt_ = time(0);
+	if(isInactiveForGroup(Users_[i].permissions_))
+	{
+		__COUT__ << "User '" << Users_[i].username_
+		         << "' account INACTIVE (could be due to failed logins)." << __E__;
+		return NOT_FOUND_IN_DATABASE;
+	}
+
+	__COUT__ << "SSO login successful for: " << Users_[i].username_ << __E__;
+
+	// Only persist failure count reset if it was previously non-zero
+	if(Users_[i].loginFailureCount_ != 0)
+	{
+		Users_[i].loginFailureCount_ = 0;
+		saveLoginFailureCounts();  // persist reset to separate file
+	}
+
+	username    = Users_[i].username_;     // pass by reference username
+	displayName = Users_[i].displayName_;  // pass by reference displayName
+	cookieCode  = createNewActiveSession(Users_[i].userId_,
+                                        ip);  // return cookie code by reference
+	return Users_[i].userId_;                  // return user Id
+}  // end attemptActiveSessionWithSsoUsername()
 
 //==============================================================================
 /// WebUsers::searchActiveSessionDatabaseForUID ---
@@ -3069,6 +3101,319 @@ std::string WebUsers::sha512(const std::string& user,
 
 	return retHash;
 }  // end sha512()
+
+//==============================================================================
+/// WebUsers::singleSignOnBase64UrlEncode
+///	base64 with - and _ in place of + and /, and no padding (safe inside a web address)
+std::string WebUsers::singleSignOnBase64UrlEncode(const std::string& bytes)
+{
+	static const char base64UrlCharacters[] =
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+	std::string  base64UrlText;
+	unsigned int bitBuffer    = 0;
+	int          bitsInBuffer = 0;
+	for(const unsigned char byte : bytes)
+	{
+		bitBuffer = (bitBuffer << 8) | byte;
+		bitsInBuffer += 8;
+		while(bitsInBuffer >= 6)
+		{
+			bitsInBuffer -= 6;
+			base64UrlText += base64UrlCharacters[(bitBuffer >> bitsInBuffer) & 0x3F];
+		}
+	}
+	if(bitsInBuffer > 0)
+		base64UrlText += base64UrlCharacters[(bitBuffer << (6 - bitsInBuffer)) & 0x3F];
+	return base64UrlText;
+}  // end singleSignOnBase64UrlEncode()
+
+//==============================================================================
+/// WebUsers::singleSignOnBase64UrlDecode
+///	reverse of singleSignOnBase64UrlEncode (also accepts plain base64); returns "" if a
+///	character is not base64
+std::string WebUsers::singleSignOnBase64UrlDecode(const std::string& base64UrlText)
+{
+	std::string  bytes;
+	unsigned int bitBuffer    = 0;
+	int          bitsInBuffer = 0;
+	for(const char character : base64UrlText)
+	{
+		unsigned int characterValue;
+		if(character >= 'A' && character <= 'Z')
+			characterValue = character - 'A';
+		else if(character >= 'a' && character <= 'z')
+			characterValue = character - 'a' + 26;
+		else if(character >= '0' && character <= '9')
+			characterValue = character - '0' + 52;
+		else if(character == '-' || character == '+')
+			characterValue = 62;
+		else if(character == '_' || character == '/')
+			characterValue = 63;
+		else if(character == '=')
+			break;
+		else
+			return "";
+
+		bitBuffer = (bitBuffer << 6) | characterValue;
+		bitsInBuffer += 6;
+		if(bitsInBuffer >= 8)
+		{
+			bitsInBuffer -= 8;
+			bytes += char((bitBuffer >> bitsInBuffer) & 0xFF);
+		}
+	}
+	return bytes;
+}  // end singleSignOnBase64UrlDecode()
+
+//==============================================================================
+/// WebUsers::singleSignOnMakeKeyPair
+///	makes a new RSA key pair for this Gateway. The private key is written to the file (mode
+///	600) and is never given out. The public key is returned as base64url of its DER form, with
+///	its fingerprint (SHA-256 of the DER form, lower case hex).
+///	Returns "" on success, else the error.
+std::string WebUsers::singleSignOnMakeKeyPair(const std::string& privateKeyFileName,
+                                              std::string&       publicKeyBase64Url,
+                                              std::string&       publicKeyFingerprint)
+{
+	publicKeyBase64Url   = "";
+	publicKeyFingerprint = "";
+
+	EVP_PKEY*     keyPair           = nullptr;
+	EVP_PKEY_CTX* keyMakingContext  = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
+	bool          keyPairWasMade    = keyMakingContext &&
+	                                  EVP_PKEY_keygen_init(keyMakingContext) > 0 &&
+	                                  EVP_PKEY_CTX_set_rsa_keygen_bits(keyMakingContext, 2048) > 0 &&
+	                                  EVP_PKEY_keygen(keyMakingContext, &keyPair) > 0;
+	if(keyMakingContext)
+		EVP_PKEY_CTX_free(keyMakingContext);
+	if(!keyPairWasMade || !keyPair)
+	{
+		if(keyPair)
+			EVP_PKEY_free(keyPair);
+		return "Could not make an RSA key pair.";
+	}
+
+	// write the private key: the file is removed first so that it is always made with mode 600
+	unlink(privateKeyFileName.c_str());
+	int   privateKeyFileDescriptor = open(privateKeyFileName.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+	FILE* privateKeyFile = privateKeyFileDescriptor < 0 ? nullptr : fdopen(privateKeyFileDescriptor, "w");
+	if(!privateKeyFile)
+	{
+		if(privateKeyFileDescriptor >= 0)
+			close(privateKeyFileDescriptor);
+		EVP_PKEY_free(keyPair);
+		return "Could not write the private key file " + privateKeyFileName;
+	}
+	bool privateKeyWasWritten =
+	    PEM_write_PrivateKey(privateKeyFile, keyPair, nullptr, nullptr, 0, nullptr, nullptr) == 1;
+	if(fclose(privateKeyFile) != 0)
+		privateKeyWasWritten = false;
+	if(!privateKeyWasWritten)
+	{
+		EVP_PKEY_free(keyPair);
+		unlink(privateKeyFileName.c_str());
+		return "Could not write the private key file " + privateKeyFileName;
+	}
+
+	unsigned char* publicKeyBytes     = nullptr;
+	int            publicKeyByteCount = i2d_PUBKEY(keyPair, &publicKeyBytes);
+	EVP_PKEY_free(keyPair);
+	if(publicKeyByteCount <= 0 || !publicKeyBytes)
+		return "Could not read the public key of the new key pair.";
+
+	unsigned char fingerprintBytes[EVP_MAX_MD_SIZE];
+	unsigned int  fingerprintByteCount = 0;
+	bool          fingerprintWasMade =
+	    EVP_Digest(publicKeyBytes, publicKeyByteCount, fingerprintBytes, &fingerprintByteCount, EVP_sha256(), nullptr) == 1;
+	if(fingerprintWasMade)
+	{
+		publicKeyBase64Url = singleSignOnBase64UrlEncode(std::string((const char*)publicKeyBytes, publicKeyByteCount));
+		char hexByteText[3];
+		for(unsigned int i = 0; i < fingerprintByteCount; ++i)
+		{
+			sprintf(hexByteText, "%02x", fingerprintBytes[i]);
+			publicKeyFingerprint += hexByteText;
+		}
+	}
+	OPENSSL_free(publicKeyBytes);
+
+	return fingerprintWasMade ? "" : "Could not make the fingerprint of the public key.";
+}  // end singleSignOnMakeKeyPair()
+
+//==============================================================================
+/// WebUsers::singleSignOnOpenSeal
+///	opens text that was sealed to this Gateway's public key (RSA-OAEP), using the private key
+///	file made by singleSignOnMakeKeyPair.
+///	Returns "" on success, else the error.
+std::string WebUsers::singleSignOnOpenSeal(const std::string& privateKeyFileName,
+                                           const std::string& sealedBase64Url,
+                                           std::string&       openedText)
+{
+	openedText = "";
+
+	const std::string sealedBytes = singleSignOnBase64UrlDecode(sealedBase64Url);
+	if(sealedBytes.empty())
+		return "The sealed text is not base64.";
+
+	FILE* privateKeyFile = fopen(privateKeyFileName.c_str(), "r");
+	if(!privateKeyFile)
+		return "Could not read the private key file " + privateKeyFileName;
+	EVP_PKEY* privateKey = PEM_read_PrivateKey(privateKeyFile, nullptr, nullptr, nullptr);
+	fclose(privateKeyFile);
+	if(!privateKey)
+		return "The private key file " + privateKeyFileName + " does not hold a private key.";
+
+	std::string   errorMessage    = "The sealed text was not made for this Gateway's key.";
+	EVP_PKEY_CTX* openingContext  = EVP_PKEY_CTX_new(privateKey, nullptr);
+	size_t        openedByteCount = 0;
+	if(openingContext && EVP_PKEY_decrypt_init(openingContext) > 0 &&
+	   EVP_PKEY_CTX_set_rsa_padding(openingContext, RSA_PKCS1_OAEP_PADDING) > 0 &&
+	   EVP_PKEY_decrypt(openingContext, nullptr, &openedByteCount,
+	                    (const unsigned char*)sealedBytes.data(), sealedBytes.size()) > 0 &&
+	   openedByteCount > 0)
+	{
+		std::string openedBytes(openedByteCount, '\0');
+		if(EVP_PKEY_decrypt(openingContext, (unsigned char*)&openedBytes[0], &openedByteCount,
+		                    (const unsigned char*)sealedBytes.data(), sealedBytes.size()) > 0)
+		{
+			openedBytes.resize(openedByteCount);
+			openedText   = openedBytes;
+			errorMessage = "";
+		}
+	}
+	if(openingContext)
+		EVP_PKEY_CTX_free(openingContext);
+	EVP_PKEY_free(privateKey);
+
+	return errorMessage;
+}  // end singleSignOnOpenSeal()
+
+//==============================================================================
+/// WebUsers::singleSignOnHmacSha256
+///	returns the HMAC-SHA256 of the message made with the secret, as lower case hex ("" on error)
+std::string WebUsers::singleSignOnHmacSha256(const std::string& secret, const std::string& message)
+{
+	unsigned char hmacBytes[EVP_MAX_MD_SIZE];
+	unsigned int  hmacByteCount = 0;
+	if(!HMAC(EVP_sha256(), secret.data(), (int)secret.size(),
+	         (const unsigned char*)message.data(), message.size(), hmacBytes, &hmacByteCount))
+		return "";
+
+	std::string hmacHexText;
+	char        hexByteText[3];
+	for(unsigned int i = 0; i < hmacByteCount; ++i)
+	{
+		sprintf(hexByteText, "%02x", hmacBytes[i]);
+		hmacHexText += hexByteText;
+	}
+	return hmacHexText;
+}  // end singleSignOnHmacSha256()
+
+//==============================================================================
+/// WebUsers::singleSignOnIsSameText
+///	returns true when both texts are the same. Takes the same time wherever the texts differ,
+///	so that a secret value cannot be found by timing guesses.
+bool WebUsers::singleSignOnIsSameText(const std::string& firstText, const std::string& secondText)
+{
+	if(firstText.size() != secondText.size())
+		return false;
+	return CRYPTO_memcmp(firstText.data(), secondText.data(), firstText.size()) == 0;
+}  // end singleSignOnIsSameText()
+
+//==============================================================================
+/// WebUsers::singleSignOnServiceAddress
+///	returns the deployment-login folder of the Single Sign-On website (no / at the end).
+///	The environment variable OTS_SSO_SERVICE_URL, when set, replaces the default.
+///	An institution with its own Single Sign-On puts a copy of the deployment-login pages
+///	(otsdaq-web repository) behind it and sets OTS_SSO_SERVICE_URL to that folder; both
+///	the registration (wiz mode) and every login then go there.
+std::string WebUsers::singleSignOnServiceAddress(void)
+{
+	std::string serviceAddress        = "https://otsdaq-dev.fnal.gov/deployment-login";
+	const char* serviceAddressOverride = getenv("OTS_SSO_SERVICE_URL");
+	if(serviceAddressOverride && serviceAddressOverride[0] != '\0')
+		serviceAddress = serviceAddressOverride;
+	while(serviceAddress.size() && serviceAddress.back() == '/')
+		serviceAddress.pop_back();
+	return serviceAddress;
+}  // end singleSignOnServiceAddress()
+
+//==============================================================================
+/// WebUsers::singleSignOnPrivateKeyFileName
+///	the private key of this Gateway (mode 600); it never leaves this host
+std::string WebUsers::singleSignOnPrivateKeyFileName(void)
+{
+	return std::string(__ENV__("SERVICE_DATA_PATH")) + "/LoginData/oidc_gateway_private_key.pem";
+}  // end singleSignOnPrivateKeyFileName()
+
+//==============================================================================
+/// WebUsers::singleSignOnRegistrationFileName
+///	the result of registering this Gateway with the Single Sign-On website (mode 600): the
+///	fingerprint of the registered public key, and the secret the website signs answers with
+std::string WebUsers::singleSignOnRegistrationFileName(void)
+{
+	return std::string(__ENV__("SERVICE_DATA_PATH")) + "/LoginData/oidc_site_secret";
+}  // end singleSignOnRegistrationFileName()
+
+//==============================================================================
+/// WebUsers::singleSignOnReadRegistration
+///	reads the registration file (4 lines: key fingerprint, site secret, time of registration,
+///	service address it was registered at).
+///	Returns false if this Gateway is not registered with the Single Sign-On website.
+bool WebUsers::singleSignOnReadRegistration(std::string& keyFingerprint,
+                                            std::string& siteSecret,
+                                            std::string& registeredTime)
+{
+	keyFingerprint = "";
+	siteSecret     = "";
+	registeredTime = "";
+
+	std::ifstream registrationFile(singleSignOnRegistrationFileName().c_str());
+	if(!registrationFile.is_open())
+		return false;
+	std::getline(registrationFile, keyFingerprint);
+	std::getline(registrationFile, siteSecret);
+	std::getline(registrationFile, registeredTime);
+	std::string registeredServiceAddress;
+	std::getline(registrationFile, registeredServiceAddress);
+	registrationFile.close();
+
+	// a registration made at another Single Sign-On website (OTS_SSO_SERVICE_URL was
+	//	changed) does not count: this Gateway must be registered at the one in use now
+	if(registeredServiceAddress != singleSignOnServiceAddress())
+		return false;
+
+	return keyFingerprint.size() == 64 && siteSecret.size() >= 32;
+}  // end singleSignOnReadRegistration()
+
+//==============================================================================
+/// WebUsers::singleSignOnWriteRegistration
+///	writes the registration file (mode 600). Returns "" on success, else the error.
+std::string WebUsers::singleSignOnWriteRegistration(const std::string& keyFingerprint,
+                                                    const std::string& siteSecret)
+{
+	const std::string registrationFileName = singleSignOnRegistrationFileName();
+	const std::string registrationText =
+	    keyFingerprint + "\n" + siteSecret + "\n" + std::to_string(time(0)) + "\n" +
+	    singleSignOnServiceAddress() + "\n";
+
+	// the file is removed first so that it is always made with mode 600
+	unlink(registrationFileName.c_str());
+	int registrationFileDescriptor =
+	    open(registrationFileName.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if(registrationFileDescriptor < 0)
+		return "Could not write the file " + registrationFileName;
+	const bool registrationWasWritten =
+	    write(registrationFileDescriptor, registrationText.c_str(), registrationText.size()) ==
+	    (ssize_t)registrationText.size();
+	if(close(registrationFileDescriptor) != 0 || !registrationWasWritten)
+	{
+		unlink(registrationFileName.c_str());
+		return "Could not write the file " + registrationFileName;
+	}
+	return "";
+}  // end singleSignOnWriteRegistration()
 
 //==============================================================================
 /// WebUsers::dejumble
