@@ -110,6 +110,9 @@ class WorkLoopManager;
 		void 						tooltipRequest					(xgi::Input* in, xgi::Output* out);
 		void 						XGI_Turtle						(xgi::Input* in, xgi::Output* out);
 
+		void 						oidcLogin						(xgi::Input* in, xgi::Output* out);
+		void 						oidcCallback					(xgi::Input* in, xgi::Output* out);
+
 		void						addStateMachineStatusToXML		(HttpXmlDocument& xmlOut, const std::string& fsmName, bool getRunNumber = true);
 		void						addFilteredConfigAliasesToXML	(HttpXmlDocument& xmlOut, const std::string& fsmName);
 		void						addRequiredFsmLogInputToXML		(HttpXmlDocument& xmlOut, const std::string& fsmName);
@@ -203,6 +206,7 @@ class WorkLoopManager;
 		static void 					launchStartOTSCommand							(const std::string& command, const std::vector<std::string>& hostnames, std::vector<std::string>* ignoredHostnames = nullptr);  ///< no ConfigurationManager access
 		std::vector<std::string> 		getLiveContextHostnames							(void) const;  ///< hosts of running contexts, from allSupervisorInfo_
 		static void 					launchStartOneServerCommand						(const std::string& command, ConfigurationManager* cfgMgr, const std::string& contextName);
+		void 							launchRemoteSubsystemInstances					(const std::string& targetSubsystemCsvList);  ///< relaunch named remote subsystems in normal mode (web gatewayLaunchOTSInstance and UDP LaunchSubsystem)
 
 		static void 					indicateOtsAlive								(const CorePropertySupervisorBase* properties = 0);
 		xoap::MessageReference 			TRACESupervisorRequest							(xoap::MessageReference message);

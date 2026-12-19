@@ -71,12 +71,28 @@ class WebUsers
 
 	static const std::string OTS_OWNER; ///<defined by environment variable, e.g. experiment name
 
+	// Single Sign-On helpers (see ai_skills/single-sign-on.md): the Wizard registers the Gateway
+	//	with the Single Sign-On website, the Gateway checks each login answer of that website
+	static std::string singleSignOnMakeKeyPair		(const std::string& privateKeyFileName, std::string& publicKeyBase64Url, std::string& publicKeyFingerprint); ///< returns "" on success, else the error
+	static std::string singleSignOnOpenSeal			(const std::string& privateKeyFileName, const std::string& sealedBase64Url, std::string& openedText); ///< returns "" on success, else the error
+	static std::string singleSignOnHmacSha256		(const std::string& secret, const std::string& message); ///< returns lower case hex, "" on error
+	static bool        singleSignOnIsSameText		(const std::string& firstText, const std::string& secondText); ///< compare that takes the same time wherever the texts differ
+	static std::string singleSignOnBase64UrlEncode	(const std::string& bytes);
+	static std::string singleSignOnBase64UrlDecode	(const std::string& base64UrlText);
+	static std::string singleSignOnServiceAddress	(void); ///< the deployment-login folder of the Single Sign-On website, no / at the end
+	static std::string singleSignOnPrivateKeyFileName	(void);
+	static std::string singleSignOnRegistrationFileName	(void);
+	static bool        singleSignOnReadRegistration	(std::string& keyFingerprint, std::string& siteSecret, std::string& registeredTime); ///< false if this Gateway is not registered
+	static std::string singleSignOnWriteRegistration	(const std::string& keyFingerprint, const std::string& siteSecret); ///< returns "" on success, else the error
+
 	static const std::string DEFAULT_ADMIN_USERNAME;
 	static const std::string DEFAULT_ADMIN_DISPLAY_NAME;
 	static const std::string DEFAULT_ADMIN_EMAIL;
 	static const std::string DEFAULT_ITERATOR_USERNAME;
 	static const std::string DEFAULT_STATECHANGER_USERNAME;
 	static const std::string DEFAULT_USER_GROUP;
+	static const std::string READ_ONLY_USER_GROUP; ///<reserved permission group: level > 0 marks the account as read-only
+	static const std::string NEVER_LOGOUT_USER_GROUP; ///<reserved permission group: level > 0 marks the account as never logged out (only honored for read-only accounts)
 
 	static const std::string REQ_NO_LOGIN_RESPONSE;
 	static const std::string REQ_NO_PERMISSION_RESPONSE;
@@ -253,6 +269,7 @@ class WebUsers
 		RequestUserInfo(const std::string& requestType, const std::string& cookieCode)
 			: requestType_(requestType)
 			, cookieCode_(cookieCode)
+			, readOnlyAllowedRequest_(false)  ///< init to not allowed, CorePropertySupervisorBase::getRequestUserInfo() sets it
 			, uid_(-1)  ///< init to invalid user, since only WebUser owner will have access
 						///< to uid. RemoteWebUsers will see invalid uid.
 		{
@@ -353,6 +370,14 @@ class WebUsers
 		{
 			return permissionLevel_ == WebUsers::PERMISSION_LEVEL_ADMIN;
 		}
+		/// true if the user account is designated as read-only (see WebUsers::READ_ONLY_USER_GROUP)
+		inline bool isReadOnlyUser() const
+		{
+			auto readOnlyGroupIterator =
+			    groupPermissionLevelMap_.find(WebUsers::READ_ONLY_USER_GROUP);
+			return readOnlyGroupIterator != groupPermissionLevelMap_.end() &&
+			       readOnlyGroupIterator->second != WebUsers::PERMISSION_LEVEL_INACTIVE;
+		}
 
 		// members extracted from supervisor properties on a per request type basis
 		const std::string& requestType_;
@@ -360,6 +385,7 @@ class WebUsers
 
 		bool automatedCommand_, NonXMLRequestType_, NoXmlWhiteSpace_;
 		bool checkLock_, requireLock_, allowNoUser_, requireSecurity_;
+		bool readOnlyAllowedRequest_; ///<true if this request type may be sent by a read-only user (see ReadOnlyAllowedRequestTypes supervisor property)
 
 		std::set<std::string> groupsAllowed_, groupsDisallowed_;
 
@@ -395,7 +421,8 @@ class WebUsers
 
 	void        			createNewAccount				(const std::string& username,
 															 const std::string& displayName,
-															 const std::string& email);
+												 const std::string& email,
+												 WebUsers::permissionLevel_t initialPermission = WebUsers::PERMISSION_LEVEL_NOVICE);
 	void       				cleanupExpiredEntries			(std::vector<std::string>* loggedOutUsernames = 0);
 	void       				cleanupExpiredRemoteEntries		(void);
 	std::string				createNewLoginSession			(const std::string& uuid, const std::string& ip);
@@ -409,6 +436,16 @@ class WebUsers
 															 std::string&       jumbledEmail,
 															 std::string&       cookieCode,
 															 std::string&       username,
+															 const std::string& ip);
+	uint64_t				attemptActiveSessionWithEmail	(const std::string& email,
+															 std::string&       cookieCode,
+															 std::string&       username,
+															 std::string&       displayName,
+															 const std::string& ip);
+	uint64_t				attemptActiveSessionWithSsoUsername(const std::string& ssoUsername,
+															 std::string&       cookieCode,
+															 std::string&       username,
+															 std::string&       displayName,
 															 const std::string& ip);
 	uint64_t				isCookieCodeActiveForLogin		(const std::string& uuid,
 															 std::string&       cookieCode,
@@ -495,6 +532,11 @@ class WebUsers
 	void 					saveActiveSessions				(void);
 	void 					loadActiveSessions				(void);
 
+	static bool 			isReadOnlyForGroups				(const std::map<std::string /*groupName*/, WebUsers::permissionLevel_t>& permissionMap);
+	static bool 			isNeverLogoutForGroups			(const std::map<std::string /*groupName*/, WebUsers::permissionLevel_t>& permissionMap);
+	bool 					isReadOnlyUserId				(uint64_t uid);
+	bool 					isNeverLogoutUserId				(uint64_t uid);
+
   private:
 	inline WebUsers::permissionLevel_t getPermissionLevelForGroup(
 		const std::map<std::string /*groupName*/, WebUsers::permissionLevel_t>& permissionMap,
@@ -510,6 +552,9 @@ class WebUsers
 	void         loadIPAddressSecurity(void);
 	void         loadUserWithLock(void);
 	void         saveLockStateToFile(void); ///< saves usersUsernameWithLock_ to USER_WITH_LOCK_FILE
+	void         saveSessionsToFile(const std::string& fileName, bool onlyNeverLogoutSessions);
+	void         loadSessionsFromFile(const std::string& fileName, bool onlyNeverLogoutSessions, bool clearFileAfterLoading);
+	void         saveNeverLogoutSessions(void); ///< saves the sessions of never-logout users to USERS_NEVER_LOGOUT_SESSIONS_FILE
 	unsigned int hexByteStrToInt(const char* h);
 	void         intToHexStr(uint8_t i, char* h);
 	std::string  sha512(const std::string& user,

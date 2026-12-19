@@ -44,6 +44,10 @@ A user has a permission level **per group**: `<group>:<level>` pairs, always inc
 | 100 | expert |
 | 255 | admin of the group |
 
+Two group names are reserved: `readOnly` (the account can view but change nothing and can never hold the user lock)
+and `neverLogout` (its login never times out; honored only together with `readOnly`). See
+[read-only-and-never-logout-accounts.md](read-only-and-never-logout-accounts.md).
+
 Admins create, change and delete accounts in the Desktop's Settings (request `accountSettings`: createAccount,
 updateAccount, deleteAccount). Rules from the code: only an admin may; the first account (`admin`) can not be modified
 except that its **password can be reset by itself** (clears its salt, so a new NAC is issued); user names and display
@@ -64,6 +68,7 @@ C++), read with `ots_cfg_udp_test`/`configgui-udp.md` like any table:
 | `RequireUserLockRequestTypes` / `CheckUserLockRequestTypes` | request types that need the **user lock** (only the user holding it may edit; Configuration GUI: all, except read-only `get*`) |
 | `AutomatedRequestTypes` | request types without a user (read-only access, e.g. Configuration `get*`) |
 | `AllowNoLoginRequestTypes` | request types that need no login |
+| `ReadOnlyAllowedRequestTypes` | request types a **read-only account** may send (default `get*`); see [read-only-and-never-logout-accounts.md](read-only-and-never-logout-accounts.md) |
 | `RequireSecurityRequestTypes` | request types refused unless security is "sufficient" (below). Code Editor: `codeEditor` (write access) |
 
 *Seen:* the tutorial Context sets none of these properties, so the C++ defaults apply.
@@ -113,3 +118,6 @@ access for accounts; its set-up is not covered here and was not checked.
   (`CorePropertySupervisorBase.cc` lines in the context's quiet-run log).
 
 Not tested: DigestAccessAuthentication logins, account creation, the lock hand-over, IP lists, CILogon.
+
+Related: `single-sign-on.md` (login through a web Single Sign-On service, next to passwords, under
+`DigestAccessAuthentication`).
