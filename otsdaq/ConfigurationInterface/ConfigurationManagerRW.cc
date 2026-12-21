@@ -44,6 +44,16 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 	{
 		firstTimeConstructed_ = false;
 
+		__COUT_INFO__ << "Context group required member tables (built-in plus '"
+		              << ConfigurationManager::CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME
+		              << "'): "
+		              << StringMacros::setToString(getFixedContextMemberNames()) << __E__;
+		__COUT_INFO__ << "Context group optional member tables (built-in plus '"
+		              << ConfigurationManager::CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME
+		              << "'): "
+		              << StringMacros::setToString(getOptionalContextMemberNames())
+		              << __E__;
+
 		// make table group history directory here and at Gateway Supervisor (just in case)
 		mkdir((ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH).c_str(), 0755);
 

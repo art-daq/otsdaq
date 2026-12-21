@@ -330,15 +330,16 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 	}
 
 	// Kafka publishing (see otsdaq/MessageFacility/OtsKafkaPublisher.h), opt-in by an
-	//	enabled record in the optional Context table KafkaPublisherTable:
+	//	enabled record in the Context table KafkaPublisherTable. That table is a Context
+	//	member only if it is listed in the additional optional tables file
+	//	ConfigurationManager::CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME:
 	//	- configure the publisher of this process (errors, system messages, actions)
 	//	- add a Kafka destination for the Console messages, in ots and artdaq processes
 	{
 		OtsKafkaPublisher::Settings_t kafkaSettings;  // default is nothing published
 		std::string                   kafkaConsoleThreshold = "WARNING";
 
-		const std::string& kafkaTableName =
-		    ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE;
+		const std::string kafkaTableName = "KafkaPublisherTable";
 		auto activeVersions = configManager->getActiveVersions();
 		if(activeVersions.find(kafkaTableName) != activeVersions.end())
 		{

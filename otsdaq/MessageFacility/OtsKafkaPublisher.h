@@ -37,6 +37,9 @@ namespace ots
 /// 	Context table KafkaPublisherTable, which MessageFacilityTable::init() reads in every
 /// 	process (see otsdaq/TablePlugins/MessageFacilityTable_table.cc). Without that table
 /// 	in the Context group, nothing is published.
+///	To allow the table in a Context group, add the line KafkaPublisherTable to the file
+/// 	ContextGroupAdditionalOptionalTables.cfg in the ServiceData folder (next to
+/// 	ActiveTableGroups.cfg), then restart ots.
 ///
 ///	Note: publish is non-blocking. If the broker is unreachable, records are queued
 /// 	(and eventually dropped) by librdkafka, and never hold up a request.
