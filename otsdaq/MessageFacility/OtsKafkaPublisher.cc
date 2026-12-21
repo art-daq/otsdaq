@@ -358,13 +358,16 @@ void OtsKafkaPublisher::createProducer(void)
 /// escapeJSON
 ///	Returns str ready to be placed inside a JSON string, i.e. with quotes, backslashes,
 /// 	and all control characters (e.g. terminal color codes) escaped.
+///	Bytes that are not valid UTF-8 (e.g. a character cut in half by a truncation) are
+/// 	replaced by the replacement character, so that the record is always valid JSON.
 std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 {
 	std::string retStr;
 	retStr.reserve(str.size() + 20);
 	char hex[8];
-	for(const unsigned char c : str)
+	for(size_t i = 0; i < str.size(); ++i)
 	{
+		const unsigned char c = str[i];
 		switch(c)
 		{
 		case '\n':
@@ -388,8 +391,35 @@ std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 				snprintf(hex, sizeof(hex), "\\u%04x", c);
 				retStr += hex;
 			}
-			else
+			else if(c < 0x80)
 				retStr += (char)c;
+			else  // character of more than one byte: copy only if complete and valid UTF-8
+			{
+				const size_t characterSize = (c >= 0xC2 && c <= 0xDF)   ? 2
+				                             : (c >= 0xE0 && c <= 0xEF) ? 3
+				                             : (c >= 0xF0 && c <= 0xF4) ? 4
+				                                                        : 0;
+				bool isValid = characterSize && i + characterSize <= str.size();
+				for(size_t j = 1; isValid && j < characterSize; ++j)
+				{
+					const unsigned char nextByte = str[i + j];
+					if((nextByte & 0xC0) != 0x80)
+						isValid = false;
+					else if(j == 1 && ((c == 0xE0 && nextByte < 0xA0) ||
+					                   (c == 0xED && nextByte > 0x9F) ||
+					                   (c == 0xF0 && nextByte < 0x90) ||
+					                   (c == 0xF4 && nextByte > 0x8F)))
+						isValid = false;  // not a valid code point
+				}
+
+				if(isValid)
+				{
+					retStr.append(str, i, characterSize);
+					i += characterSize - 1;
+				}
+				else
+					retStr += "\\ufffd";
+			}
 		}
 	}
 	return retStr;
@@ -416,7 +446,8 @@ static void writeJSONField(std::stringstream& record,
 		const size_t start = value.size() && value[0] == '-' ? 1 : 0;
 		if(value.size() > start && value.size() < 19 &&
 		   value.find_first_not_of("0123456789", start) == std::string::npos)
-			record << value;
+			record << std::stoll(
+			    value);  // not the text itself, e.g. 007 is not a JSON number
 		else
 			record << "null";
 	}
@@ -684,9 +715,19 @@ void OtsKafkaRequestRecord::addParameters(const std::string& urlEncodedData)
 		   (lowerName.size() >= 2 &&
 		    lowerName.compare(lowerName.size() - 2, 2, "pw") == 0))  // e.g. newPw
 		{
-			parameters_.push_back({name, "(not recorded)"});
+			const std::string notRecordedValue = "(not recorded)";
+			parametersSize_ += name.size() + notRecordedValue.size();
+			parameters_.push_back({name, notRecordedValue});
 			continue;
 		}
+
+		//remove an incomplete % escape at the end (e.g. from the cut above), the decoding expects two characters after each %
+		for(size_t i = value.size() > 2 ? value.size() - 2 : 0; i < value.size(); ++i)
+			if(value[i] == '%')
+			{
+				value.resize(i);
+				break;
+			}
 
 		try
 		{

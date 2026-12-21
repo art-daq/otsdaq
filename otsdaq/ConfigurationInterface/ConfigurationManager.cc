@@ -38,14 +38,17 @@ std::string getServiceDataPath()
 ///
 ///	In the file, blank lines and lines starting with '#' are ignored, and so is
 ///	white space around a table name.
-///	Table names in excludedMemberNames are not added (e.g. a table can not be both
+///	Table names in excludedMemberNames are left out, built-in or from the file (e.g. a table can not be both
 ///	a required and an optional Context member; required wins).
 std::set<std::string> loadContextMemberNames(
     const std::set<std::string>& builtInMemberNames,
     const std::string&           additionalTablesFilename,
     const std::set<std::string>& excludedMemberNames = {})
 {
-	std::set<std::string> memberNames = builtInMemberNames;
+	std::set<std::string> memberNames;
+	for(const auto& builtInMemberName : builtInMemberNames)
+		if(excludedMemberNames.find(builtInMemberName) == excludedMemberNames.end())
+			memberNames.emplace(builtInMemberName);
 
 	std::ifstream additionalTablesFile(additionalTablesFilename);
 	if(!additionalTablesFile.is_open())
@@ -4416,7 +4419,7 @@ const std::set<std::string>& ConfigurationManager::getActiveContextMemberNames()
 		if(it == nameToTableMap_.end())
 			continue;
 
-		if(!it->second->isActive())  //if optional table is active, add it
+		if(it->second->isActive())  //if optional table is active, add it
 			contextMemberNames_.emplace(optionalMemberName);
 	}
 	return contextMemberNames_;
