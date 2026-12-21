@@ -340,7 +340,7 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 		std::string                   kafkaConsoleThreshold = "WARNING";
 
 		const std::string kafkaTableName = "KafkaPublisherTable";
-		auto activeVersions = configManager->getActiveVersions();
+		auto              activeVersions = configManager->getActiveVersions();
 		if(activeVersions.find(kafkaTableName) != activeVersions.end())
 		{
 			try

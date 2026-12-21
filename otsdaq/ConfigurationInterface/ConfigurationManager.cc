@@ -790,7 +790,8 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 				i = 0;
 				for(const auto& memberPairTmp : memberMap)
 					ss << ++i << ". " << memberPairTmp.first << "\n";
-				ss << "\nNote: tables can be added to the Context group members, one table "
+				ss << "\nNote: tables can be added to the Context group members, one "
+				      "table "
 				   << "name per line, in the files '"
 				   << CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME << "' (required) and '"
 				   << CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME

@@ -46,8 +46,8 @@ ConfigurationManagerRW::ConfigurationManagerRW(const std::string& username)
 
 		__COUT_INFO__ << "Context group required member tables (built-in plus '"
 		              << ConfigurationManager::CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME
-		              << "'): "
-		              << StringMacros::setToString(getFixedContextMemberNames()) << __E__;
+		              << "'): " << StringMacros::setToString(getFixedContextMemberNames())
+		              << __E__;
 		__COUT_INFO__ << "Context group optional member tables (built-in plus '"
 		              << ConfigurationManager::CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME
 		              << "'): "
