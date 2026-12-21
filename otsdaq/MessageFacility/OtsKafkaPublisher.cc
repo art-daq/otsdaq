@@ -399,7 +399,7 @@ std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 				                             : (c >= 0xE0 && c <= 0xEF) ? 3
 				                             : (c >= 0xF0 && c <= 0xF4) ? 4
 				                                                        : 0;
-				bool isValid = characterSize && i + characterSize <= str.size();
+				bool         isValid = characterSize && i + characterSize <= str.size();
 				for(size_t j = 1; isValid && j < characterSize; ++j)
 				{
 					const unsigned char nextByte = str[i + j];
