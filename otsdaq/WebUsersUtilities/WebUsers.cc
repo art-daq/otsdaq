@@ -381,8 +381,9 @@ bool WebUsers::checkRequestAccess(cgicc::Cgicc& /*cgi*/,
 	   !userInfo.readOnlyAllowedRequest_)
 	{
 		*out << WebUsers::REQ_NO_PERMISSION_RESPONSE;
-		__COUT_INFO__ << "Read-only user '" << userInfo.username_ << "' (@" << userInfo.ip_
-		              << ") was refused requestType '" << userInfo.requestType_
+		__COUT_INFO__ << "Read-only user '" << userInfo.username_ << "' (@"
+		              << userInfo.ip_ << ") was refused requestType '"
+		              << userInfo.requestType_
 		              << "' because it is not in the ReadOnlyAllowedRequestTypes of this "
 		                 "supervisor."
 		              << __E__;
@@ -502,9 +503,9 @@ bool WebUsers::isNeverLogoutUserId(uint64_t uid)
 ///	save active sessions structure so that they can survive restart
 void WebUsers::saveActiveSessions()
 {
-	saveSessionsToFile((std::string)WEB_LOGIN_DB_PATH +
-	                       (std::string)USERS_ACTIVE_SESSIONS_FILE,
-	                   false /*onlyNeverLogoutSessions*/);
+	saveSessionsToFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE,
+	    false /*onlyNeverLogoutSessions*/);
 }  // end saveActiveSessions()
 
 //==============================================================================
@@ -513,9 +514,9 @@ void WebUsers::saveActiveSessions()
 ///	(this file is kept up to date, and is not cleared after loading)
 void WebUsers::saveNeverLogoutSessions()
 {
-	saveSessionsToFile((std::string)WEB_LOGIN_DB_PATH +
-	                       (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
-	                   true /*onlyNeverLogoutSessions*/);
+	saveSessionsToFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
+	    true /*onlyNeverLogoutSessions*/);
 }  // end saveNeverLogoutSessions()
 
 //==============================================================================
@@ -561,16 +562,16 @@ void WebUsers::saveSessionsToFile(const std::string& fileName,
 ///	load active sessions structure so that they can survive restart
 void WebUsers::loadActiveSessions()
 {
-	loadSessionsFromFile((std::string)WEB_LOGIN_DB_PATH +
-	                         (std::string)USERS_ACTIVE_SESSIONS_FILE,
-	                     false /*onlyNeverLogoutSessions*/,
-	                     true /*clearFileAfterLoading*/);
+	loadSessionsFromFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE,
+	    false /*onlyNeverLogoutSessions*/,
+	    true /*clearFileAfterLoading*/);
 
 	// the sessions of never-logout users survive any restart (not only a relaunch from the Gateway)
-	loadSessionsFromFile((std::string)WEB_LOGIN_DB_PATH +
-	                         (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
-	                     true /*onlyNeverLogoutSessions*/,
-	                     false /*clearFileAfterLoading*/);
+	loadSessionsFromFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
+	    true /*onlyNeverLogoutSessions*/,
+	    false /*clearFileAfterLoading*/);
 	saveNeverLogoutSessions();  // drop entries that no longer qualify
 }  // end loadActiveSessions()
 
@@ -2698,8 +2699,7 @@ void WebUsers::cleanupExpiredEntries(std::vector<std::string>* loggedOutUsername
 	//	(the sessions of never-logout users do not expire; if the designation is removed
 	//	from the account, then the normal expiration applies here)
 	for(i = 0; i < ActiveSessions_.size(); ++i)
-		if(ActiveSessions_[i].startTime_ + ACTIVE_SESSION_EXPIRATION_TIME <=
-		       time(0) &&
+		if(ActiveSessions_[i].startTime_ + ACTIVE_SESSION_EXPIRATION_TIME <= time(0) &&
 		   !isNeverLogoutUserId(ActiveSessions_[i].userId_))  // expired
 		{
 			// timeinfo = localtime (&(tmpt=ActiveSessionStartTimeVector[i]));
@@ -3632,8 +3632,8 @@ bool WebUsers::setUserWithLock(uint64_t actingUid, bool lock, const std::string&
 		   WebUsers::isReadOnlyForGroups(Users_[targetUserIndex].permissions_))
 		{
 			__COUT_ERR__ << "User '" << actingUser << "' tried to lock for user '"
-			             << username
-			             << "' which is a read-only account. Not allowed." << __E__;
+			             << username << "' which is a read-only account. Not allowed."
+			             << __E__;
 			return false;
 		}
 

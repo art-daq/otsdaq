@@ -16425,8 +16425,7 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 	__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
 	         << " target subsystem(s) to reboot..." << __E__;
 
-	__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..."
-	         << __E__;
+	__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..." << __E__;
 
 	std::vector<std::string>    notFoundSubsystems;
 	std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
@@ -16448,8 +16447,7 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 				commandSs << ";" << remoteGatewayApp.instanceHost;
 				size_t i = remoteGatewayApp.instancePath.rfind('/');
 				if(i != std::string::npos)
-					commandSs << ";"
-					          << remoteGatewayApp.instancePath.substr(0, i);
+					commandSs << ";" << remoteGatewayApp.instancePath.substr(0, i);
 				else
 					commandSs << ";" << remoteGatewayApp.instancePath;
 				commandSs << ";"
@@ -16461,18 +16459,16 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 				__COUT__ << "gatewayLaunchOTSInstance: about to call "
 				            "launchStartOneServerCommand"
 				         << " for subsystem '" << targetSubsystem
-				         << "' targeting context '" << getContextUID() << "'"
-				         << __E__;
+				         << "' targeting context '" << getContextUID() << "'" << __E__;
 
 				GatewaySupervisor::launchStartOneServerCommand(
 				    commandSs.str(),
 				    CorePropertySupervisorBase::theConfigurationManager_,
 				    getContextUID());
 
-				__COUT__
-				    << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
-				       "returned"
-				    << " for subsystem '" << targetSubsystem << "'" << __E__;
+				__COUT__ << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
+				            "returned"
+				         << " for subsystem '" << targetSubsystem << "'" << __E__;
 
 				remoteGatewayApp.command          = "Reboot";
 				remoteGatewayApp.appInfo.status   = "Rebooting... ";
@@ -16484,16 +16480,15 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 			notFoundSubsystems.push_back(targetSubsystem);
 	}
 
-	__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, "
-	         << notFoundSubsystems.size() << " not found" << __E__;
+	__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, " << notFoundSubsystems.size()
+	         << " not found" << __E__;
 
 	if(!notFoundSubsystems.empty())
 	{
 		__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
 		for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
 		    ++notFoundIndex)
-			ss << (notFoundIndex ? "', '" : "")
-			   << notFoundSubsystems[notFoundIndex];
+			ss << (notFoundIndex ? "', '" : "") << notFoundSubsystems[notFoundIndex];
 		ss << "' attempted!" << __E__;
 		__SUP_SS_THROW__;
 	}
