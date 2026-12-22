@@ -506,6 +506,7 @@ public:	//used by remote subsystem control and status
 				Follow_FSM,
 				DoNotHalt, ///<(e.g. for artdaq)
 				OnlyConfigure, ///<(e.g. for DCS/DQM)
+				IgnoreFSM, ///<never sent FSM commands and never waited for, whatever the include setting (e.g. for DCS)
 			};
 			FSM_ModeTypes 						fsm_mode = FSM_ModeTypes::Follow_FSM; ///< used for remote gateway subapp control
 			bool								fsm_included = true;
@@ -516,6 +517,7 @@ public:	//used by remote subsystem control and status
 					case FSM_ModeTypes::Follow_FSM: return "Follow FSM";
 					case FSM_ModeTypes::DoNotHalt: return "Do Not Halt";
 					case FSM_ModeTypes::OnlyConfigure: return "Only Configure";
+					case FSM_ModeTypes::IgnoreFSM: return "Ignore FSM";
 					default: return "Impossible";
 				}
 			} //end getFsmMode()
@@ -595,6 +597,7 @@ public:	//used by remote subsystem control and status
 		static void 				GetRemoteGatewayIcons						(GatewaySupervisor::RemoteGatewayInfo& remoteGatewayApp, const std::unique_ptr<TransceiverSocket>& remoteGatewaySocket);
 		void						loadRemoteGatewaySettings					(std::vector<GatewaySupervisor::RemoteGatewayInfo>& remoteGateways, bool onlyNotFound = false) const;
 		void						saveRemoteGatewaySettings					(void) const;
+		void						applySavedRemoteGatewaySettings				(GatewaySupervisor::RemoteGatewayInfo& remoteGateway) const;
 		std::string					getSubsystemLaunchRunType					(void);
 		void						setSubsystemLaunchRunType					(const std::string& runType);
 		std::mutex					subsystemLaunchRunTypeMutex_;

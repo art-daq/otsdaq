@@ -135,7 +135,7 @@ int TCPReceiverSocket::receive(char*       buffer,
 	else if(dataRead == static_cast<std::size_t>(0))
 	{
 		__SS__ << "Connection closed!" << std::endl;
-		__SS_THROW__;
+		__SS_ONLY_THROW__;  //a closed connection is not an error printout here, the caller handles it
 	}
 	// std::cout << __PRETTY_FUNCTION__ << "Message: " << buffer << " -> is error free! Socket: " << getSocketId() << std::endl;
 	return dataRead;

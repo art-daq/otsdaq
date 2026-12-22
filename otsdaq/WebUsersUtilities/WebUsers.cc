@@ -1,4 +1,5 @@
 #include "otsdaq/WebUsersUtilities/WebUsers.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
 
 #include <openssl/sha.h>
@@ -258,8 +259,8 @@ bool WebUsers::xmlRequestOnGateway(cgicc::Cgicc&              cgi,
 HANDLE_ACCESS_FAILURE:
 	// print out return string on failure
 	if(!userInfo.automatedCommand_)
-		__COUT_ERR__ << "Failed request (requestType = " << userInfo.requestType_
-		             << "): " << out->str() << __E__;
+		__COUT_WARN__ << "Failed request (requestType = " << userInfo.requestType_
+		              << "): " << out->str() << __E__;
 	return false;  // access failed
 
 }  // end xmlRequestOnGateway()
@@ -1366,8 +1367,8 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
 	// search login sessions for uuid
 	if((i = searchLoginSessionDatabaseForUUID(uuid)) == NOT_FOUND_IN_DATABASE)
 	{
-		__COUT_ERR__ << "Login attempt failed. Session uuid '" << uuid
-		             << "' is not found or inactive." << __E__;
+		__COUT_WARN__ << "Login attempt failed. Session uuid '" << uuid
+		              << "' is not found or inactive." << __E__;
 		newAccountCode = "1";  // to indicate uuid was not found
 
 		incrementIpBlacklistCount(ip);  // increment ip blacklist counter
@@ -2592,9 +2593,41 @@ bool WebUsers::cookieCodeIsActiveForRequest(
 			{
 				uint32_t cookieErrorCount =
 				    ipBlacklistCounts_.count(ip) ? ipBlacklistCounts_[ip] : 0;
-				if(cookieErrorCount <= 1 || cookieErrorCount % 100 == 0)
-					__COUT_ERR__ << "Cookie code not found (ip=" << ip
-					             << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				// Note: an expired or unknown login is not an error of ots, so this is not
+				//	at Error level. For ip "0" (the check of a remote login, see
+				//	incrementIpBlacklistCount) the occurrences are not counted, so the
+				//	message would repeat at every check: keep it at Info level.
+				if(ip == "0")
+					__COUT_INFO__ << "Cookie code not found (ip=" << ip
+					              << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				else
+				{
+					// A browser tab with an expired login repeats this at every poll, and the
+					//	occurrences are only counted with the ip blacklist enabled (and are cleared
+					//	by any valid login from the same ip, e.g. of a proxy): warn at most once
+					//	every 10 minutes for each ip.
+					static std::mutex                    lastWarnMutex;
+					static std::map<std::string, time_t> lastWarnTimes;
+					bool                                 warn = false;
+					{
+						std::lock_guard<std::mutex> lock(lastWarnMutex);
+						time_t&                     lastWarnTime = lastWarnTimes[ip];
+						if(time(0) - lastWarnTime >= 10 * 60)
+						{
+							lastWarnTime = time(0);
+							warn         = true;
+						}
+					}
+					if(warn)
+						__COUT_WARN__
+						    << "Cookie code not found (ip=" << ip
+						    << ", occurrences=" << cookieErrorCount
+						    << "). Repeats from this ip are not reported for 10 minutes."
+						    << __E__;
+					else
+						__COUTT__ << "Cookie code not found (ip=" << ip
+						          << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				}
 			}
 			cookieCode = REQ_NO_LOGIN_RESPONSE;
 
@@ -4027,6 +4060,28 @@ void WebUsers::addSystemMessage(const std::vector<std::string>& targetUsers,
 	__COUT_INFO__ << __SYSTEM_ALERT_PREAMBLE__
 	              << StringMacros::vectorToString(targetUsers)
 	              << "': " << (subject.empty() ? "" : subject + ": ") << message << __E__;
+
+	// publish the system message to Kafka (if enabled)
+	//	kind: report (shown as the large red error box), user (from a user), or system
+	{
+		std::string kind = "system";
+		if(message.find("[REPORT]") != std::string::npos ||
+		   subject.find("[REPORT]") != std::string::npos)
+			kind = "report";
+		else if(message.find("[USER]") != std::string::npos ||
+		        subject.find("[USER]") != std::string::npos)
+			kind = "user";
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::SYSTEM,
+		    "systemMessage",
+		    {{"kind", kind},
+		     {"targets", StringMacros::vectorToString(targetUsers)},
+		     {"subject", subject},
+		     {"email", doEmail ? "true" : "false"}},
+		    message,
+		    StringMacros::vectorToString(targetUsers) + "|" + subject + "|" +
+		        message /*dedupKey*/);
+	}
 
 	systemMessageCleanup();
 
