@@ -443,7 +443,7 @@ void CorePropertySupervisorBase::setSupervisorPropertyDefaults(void)
 	// request types that a read-only user account may send (anything else is refused for a read-only user)
 	CorePropertySupervisorBase::setSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.ReadOnlyAllowedRequestTypes,
-	    "get*");
+	    "get* | Get*");
 
 	//	__SUP_COUT__ << "Done setting up Core Supervisor Base property defaults for
 	// supervisor" <<

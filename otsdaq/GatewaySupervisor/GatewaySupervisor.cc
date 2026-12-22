@@ -35,7 +35,7 @@
 #ifndef OTS_MAXLITE
 #include <curl/curl.h>  // no longer used by the Single Sign-On code (the Gateway does not call the website)
 #endif
-#include <dirent.h>     // for opendir, readdir (find most recent FSM last alias file)
+#include <dirent.h>    // for opendir, readdir (find most recent FSM last alias file)
 #include <sys/stat.h>  // for mkdir
 #include <algorithm>
 #include <cctype>  // for std::isspace
@@ -12892,7 +12892,7 @@ struct OIDCIssuedState
 };
 std::mutex                             oidcStateMutex_;
 std::map<std::string, OIDCIssuedState> oidcStateStore_;
-const time_t                  OIDC_STATE_LIFETIME_SEC = 600;  // 10 minutes
+const time_t                           OIDC_STATE_LIFETIME_SEC = 600;  // 10 minutes
 
 //==============================================================================
 struct OIDCConfig
@@ -12959,15 +12959,17 @@ std::string oidcReadConfig(OIDCConfig& cfg, const std::string& gatewayReturnAddr
 	const std::string serviceAddress = WebUsers::singleSignOnServiceAddress();
 	// require TLS for the website, so that the user's Single Sign-On login is protected
 	if(serviceAddress.substr(0, 8) != "https://")
-		return "The Single Sign-On service address (OTS_SSO_SERVICE_URL) must use https://";
+		return "The Single Sign-On service address (OTS_SSO_SERVICE_URL) must use "
+		       "https://";
 
-	cfg.authorizeAddress =
-	    serviceAddress + "/authorize.php?owner=" + StringMacros::encodeURIComponent(cfg.otsOwner);
-	cfg.clientId    = "ots-" + cfg.otsOwner;
-	cfg.redirectUri = gatewayReturnAddress;
+	cfg.authorizeAddress = serviceAddress + "/authorize.php?owner=" +
+	                       StringMacros::encodeURIComponent(cfg.otsOwner);
+	cfg.clientId         = "ots-" + cfg.otsOwner;
+	cfg.redirectUri      = gatewayReturnAddress;
 
 	std::string registeredTime;
-	if(!WebUsers::singleSignOnReadRegistration(cfg.keyFingerprint, cfg.siteSecret, registeredTime))
+	if(!WebUsers::singleSignOnReadRegistration(
+	       cfg.keyFingerprint, cfg.siteSecret, registeredTime))
 		return "This Gateway is not registered with the Single Sign-On website. An admin "
 		       "must enable Single Sign-On in wiz mode Security Settings.";
 
@@ -12977,11 +12979,13 @@ std::string oidcReadConfig(OIDCConfig& cfg, const std::string& gatewayReturnAddr
 //==============================================================================
 // oidcGatewayReturnAddress ~ the OIDCCallback address of this Gateway, from the
 //	Gateway's own context address and lid (never typed by a person)
-std::string oidcGatewayReturnAddress(std::string gatewayAddress, unsigned int gatewayLocalId)
+std::string oidcGatewayReturnAddress(std::string  gatewayAddress,
+                                     unsigned int gatewayLocalId)
 {
 	while(gatewayAddress.size() && gatewayAddress.back() == '/')
 		gatewayAddress.pop_back();
-	return gatewayAddress + "/urn:xdaq-application:lid=" + std::to_string(gatewayLocalId) +
+	return gatewayAddress +
+	       "/urn:xdaq-application:lid=" + std::to_string(gatewayLocalId) +
 	       "/OIDCCallback";
 }  // end oidcGatewayReturnAddress()
 
@@ -13005,7 +13009,8 @@ bool oidcIsBrowserGatewayAddress(const std::string& browserGatewayAddress)
 	const std::string hostName      = hostAndPort.substr(0, portSeparator);
 	if(hostName.size() == 0 ||
 	   hostName.find_first_not_of(
-	       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos)
+	       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+	       std::string::npos)
 		return false;
 	if(portSeparator != std::string::npos)
 	{
@@ -13151,10 +13156,11 @@ void GatewaySupervisor::oidcLogin(xgi::Input* in, xgi::Output* out)
 	// the login page sends the address the browser uses to reach this Gateway (it can be a
 	//	tunnel, e.g. http://localhost:3175), so the answer comes back to an address that
 	//	browser can open; without it (e.g. the link on the website) the context address is used
-	std::string browserGatewayAddress =
-	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "gateway_address"));
+	std::string browserGatewayAddress = StringMacros::decodeURIComponent(
+	    CgiDataUtilities::getData(cgi, "gateway_address"));
 	if(!oidcIsBrowserGatewayAddress(browserGatewayAddress))
-		browserGatewayAddress = this->getApplicationContext()->getContextDescriptor()->getURL();
+		browserGatewayAddress =
+		    this->getApplicationContext()->getContextDescriptor()->getURL();
 
 	OIDCConfig  cfg;
 	std::string err = oidcReadConfig(
@@ -13184,7 +13190,8 @@ void GatewaySupervisor::oidcLogin(xgi::Input* in, xgi::Output* out)
 	}
 
 	std::string authUrl =
-	    cfg.authorizeAddress + "&client_id=" + StringMacros::encodeURIComponent(cfg.clientId) +
+	    cfg.authorizeAddress +
+	    "&client_id=" + StringMacros::encodeURIComponent(cfg.clientId) +
 	    "&redirect_uri=" + StringMacros::encodeURIComponent(cfg.redirectUri) +
 	    "&state=" + StringMacros::encodeURIComponent(state) +
 	    "&key_fingerprint=" + StringMacros::encodeURIComponent(cfg.keyFingerprint);
@@ -13207,8 +13214,10 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	cgicc::Cgicc cgi(in);
 	std::string  ip = cgi.getEnvironment().getRemoteAddr();
 
-	std::string state = StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "state"));
-	std::string email = StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "email"));
+	std::string state =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "state"));
+	std::string email =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "email"));
 	std::string ssoUsername =
 	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "username"));
 	std::string expires   = CgiDataUtilities::getData(cgi, "expires");
@@ -13248,11 +13257,11 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	}
 
 	// the answer is accepted only before its expiry time
-	if(expires.find_first_not_of("0123456789") != std::string::npos || expires.size() > 12 ||
-	   time(0) > (time_t)strtoll(expires.c_str(), nullptr, 10))
+	if(expires.find_first_not_of("0123456789") != std::string::npos ||
+	   expires.size() > 12 || time(0) > (time_t)strtoll(expires.c_str(), nullptr, 10))
 	{
-		oidcErrorPage(out,
-		              "The answer of the Single Sign-On website expired; please try again");
+		oidcErrorPage(
+		    out, "The answer of the Single Sign-On website expired; please try again");
 		return;
 	}
 
@@ -13260,12 +13269,13 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	//	this Gateway; the text is built the same way in deployment-login/common.php
 	const std::string expectedSignature = WebUsers::singleSignOnHmacSha256(
 	    cfg.siteSecret,
-	    OIDC_ANSWER_SIGNATURE_FIRST_LINE + "\n" + cfg.otsOwner + "\n" + cfg.redirectUri + "\n" +
-	        state + "\n" + ssoUsername + "\n" + email + "\n" + expires);
+	    OIDC_ANSWER_SIGNATURE_FIRST_LINE + "\n" + cfg.otsOwner + "\n" + cfg.redirectUri +
+	        "\n" + state + "\n" + ssoUsername + "\n" + email + "\n" + expires);
 	if(expectedSignature == "" ||
 	   !WebUsers::singleSignOnIsSameText(expectedSignature, signature))
 	{
-		__COUT_WARN__ << "Single Sign-On answer with a wrong signature from ip " << ip << __E__;
+		__COUT_WARN__ << "Single Sign-On answer with a wrong signature from ip " << ip
+		              << __E__;
 		oidcErrorPage(out,
 		              "The answer was not signed by the Single Sign-On website for this "
 		              "Gateway. If this Gateway was registered again, try again.");
@@ -13313,8 +13323,8 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 		if(matchByEmail && email != "")
 			triedIdentity += "email '" + email + "'";
 		if(matchByUsername && ssoUsername != "")
-			triedIdentity +=
-			    std::string(triedIdentity == "" ? "" : " or ") + "username '" + ssoUsername + "'";
+			triedIdentity += std::string(triedIdentity == "" ? "" : " or ") +
+			                 "username '" + ssoUsername + "'";
 		oidcErrorPage(out,
 		              "Single Sign-On succeeded, but there is no active ots account "
 		              "with " +
@@ -13356,16 +13366,18 @@ void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
 	     << "else window.location.replace('./');"
 	     << "</script></body></html>";
 }  // end oidcCallback()
-#else  // OTS_MAXLITE: no Single Sign-On
+#else   // OTS_MAXLITE: no Single Sign-On
 //==============================================================================
 void GatewaySupervisor::oidcLogin(xgi::Input* /*in*/, xgi::Output* out)
 {
-	*out << "<html><body><h3>Single Sign-On is not available in the ots maxlite build.</h3></body></html>";
+	*out << "<html><body><h3>Single Sign-On is not available in the ots maxlite "
+	        "build.</h3></body></html>";
 }  // end oidcLogin()
 //==============================================================================
 void GatewaySupervisor::oidcCallback(xgi::Input* /*in*/, xgi::Output* out)
 {
-	*out << "<html><body><h3>Single Sign-On is not available in the ots maxlite build.</h3></body></html>";
+	*out << "<html><body><h3>Single Sign-On is not available in the ots maxlite "
+	        "build.</h3></body></html>";
 }  // end oidcCallback()
 #endif  // OTS_MAXLITE
 
@@ -13435,10 +13447,14 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 #ifndef OTS_MAXLITE
 			OIDCConfig cfg;
 			*out << (oidcReadConfig(
-	    cfg,
-	    oidcGatewayReturnAddress(
-	        this->getApplicationContext()->getContextDescriptor()->getURL(),
-	        this->getApplicationDescriptor()->getLocalId())) == "" ? "1" : "0");
+			             cfg,
+			             oidcGatewayReturnAddress(
+			                 this->getApplicationContext()
+			                     ->getContextDescriptor()
+			                     ->getURL(),
+			                 this->getApplicationDescriptor()->getLocalId())) == ""
+			             ? "1"
+			             : "0");
 #else
 			*out << "0";
 #endif

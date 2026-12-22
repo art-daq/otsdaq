@@ -1801,7 +1801,7 @@ uint64_t WebUsers::attemptActiveSessionWithEmail(const std::string& email,
 	username    = Users_[i].username_;     // pass by reference username
 	displayName = Users_[i].displayName_;  // pass by reference displayName
 	cookieCode  = createNewActiveSession(Users_[i].userId_,
-                                        ip);  // return cookie code by reference
+	                                     ip);  // return cookie code by reference
 	return Users_[i].userId_;                  // return user Id
 }  // end attemptActiveSessionWithEmail()
 
@@ -1884,7 +1884,7 @@ uint64_t WebUsers::attemptActiveSessionWithSsoUsername(const std::string& ssoUse
 	username    = Users_[i].username_;     // pass by reference username
 	displayName = Users_[i].displayName_;  // pass by reference displayName
 	cookieCode  = createNewActiveSession(Users_[i].userId_,
-                                        ip);  // return cookie code by reference
+	                                     ip);  // return cookie code by reference
 	return Users_[i].userId_;                  // return user Id
 }  // end attemptActiveSessionWithSsoUsername()
 
@@ -3212,12 +3212,12 @@ std::string WebUsers::singleSignOnMakeKeyPair(const std::string& privateKeyFileN
 	publicKeyBase64Url   = "";
 	publicKeyFingerprint = "";
 
-	EVP_PKEY*     keyPair           = nullptr;
-	EVP_PKEY_CTX* keyMakingContext  = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
-	bool          keyPairWasMade    = keyMakingContext &&
-	                                  EVP_PKEY_keygen_init(keyMakingContext) > 0 &&
-	                                  EVP_PKEY_CTX_set_rsa_keygen_bits(keyMakingContext, 2048) > 0 &&
-	                                  EVP_PKEY_keygen(keyMakingContext, &keyPair) > 0;
+	EVP_PKEY*     keyPair          = nullptr;
+	EVP_PKEY_CTX* keyMakingContext = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
+	bool keyPairWasMade = keyMakingContext &&
+	                      EVP_PKEY_keygen_init(keyMakingContext) > 0 &&
+	                      EVP_PKEY_CTX_set_rsa_keygen_bits(keyMakingContext, 2048) > 0 &&
+	                      EVP_PKEY_keygen(keyMakingContext, &keyPair) > 0;
 	if(keyMakingContext)
 		EVP_PKEY_CTX_free(keyMakingContext);
 	if(!keyPairWasMade || !keyPair)
@@ -3229,8 +3229,10 @@ std::string WebUsers::singleSignOnMakeKeyPair(const std::string& privateKeyFileN
 
 	// write the private key: the file is removed first so that it is always made with mode 600
 	unlink(privateKeyFileName.c_str());
-	int   privateKeyFileDescriptor = open(privateKeyFileName.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
-	FILE* privateKeyFile = privateKeyFileDescriptor < 0 ? nullptr : fdopen(privateKeyFileDescriptor, "w");
+	int privateKeyFileDescriptor =
+	    open(privateKeyFileName.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+	FILE* privateKeyFile =
+	    privateKeyFileDescriptor < 0 ? nullptr : fdopen(privateKeyFileDescriptor, "w");
 	if(!privateKeyFile)
 	{
 		if(privateKeyFileDescriptor >= 0)
@@ -3239,7 +3241,8 @@ std::string WebUsers::singleSignOnMakeKeyPair(const std::string& privateKeyFileN
 		return "Could not write the private key file " + privateKeyFileName;
 	}
 	bool privateKeyWasWritten =
-	    PEM_write_PrivateKey(privateKeyFile, keyPair, nullptr, nullptr, 0, nullptr, nullptr) == 1;
+	    PEM_write_PrivateKey(
+	        privateKeyFile, keyPair, nullptr, nullptr, 0, nullptr, nullptr) == 1;
 	if(fclose(privateKeyFile) != 0)
 		privateKeyWasWritten = false;
 	if(!privateKeyWasWritten)
@@ -3257,11 +3260,16 @@ std::string WebUsers::singleSignOnMakeKeyPair(const std::string& privateKeyFileN
 
 	unsigned char fingerprintBytes[EVP_MAX_MD_SIZE];
 	unsigned int  fingerprintByteCount = 0;
-	bool          fingerprintWasMade =
-	    EVP_Digest(publicKeyBytes, publicKeyByteCount, fingerprintBytes, &fingerprintByteCount, EVP_sha256(), nullptr) == 1;
+	bool          fingerprintWasMade   = EVP_Digest(publicKeyBytes,
+	                                                publicKeyByteCount,
+	                                                fingerprintBytes,
+	                                                &fingerprintByteCount,
+	                                                EVP_sha256(),
+	                                                nullptr) == 1;
 	if(fingerprintWasMade)
 	{
-		publicKeyBase64Url = singleSignOnBase64UrlEncode(std::string((const char*)publicKeyBytes, publicKeyByteCount));
+		publicKeyBase64Url = singleSignOnBase64UrlEncode(
+		    std::string((const char*)publicKeyBytes, publicKeyByteCount));
 		char hexByteText[3];
 		for(unsigned int i = 0; i < fingerprintByteCount; ++i)
 		{
@@ -3295,20 +3303,27 @@ std::string WebUsers::singleSignOnOpenSeal(const std::string& privateKeyFileName
 	EVP_PKEY* privateKey = PEM_read_PrivateKey(privateKeyFile, nullptr, nullptr, nullptr);
 	fclose(privateKeyFile);
 	if(!privateKey)
-		return "The private key file " + privateKeyFileName + " does not hold a private key.";
+		return "The private key file " + privateKeyFileName +
+		       " does not hold a private key.";
 
-	std::string   errorMessage    = "The sealed text was not made for this Gateway's key.";
-	EVP_PKEY_CTX* openingContext  = EVP_PKEY_CTX_new(privateKey, nullptr);
+	std::string   errorMessage   = "The sealed text was not made for this Gateway's key.";
+	EVP_PKEY_CTX* openingContext = EVP_PKEY_CTX_new(privateKey, nullptr);
 	size_t        openedByteCount = 0;
 	if(openingContext && EVP_PKEY_decrypt_init(openingContext) > 0 &&
 	   EVP_PKEY_CTX_set_rsa_padding(openingContext, RSA_PKCS1_OAEP_PADDING) > 0 &&
-	   EVP_PKEY_decrypt(openingContext, nullptr, &openedByteCount,
-	                    (const unsigned char*)sealedBytes.data(), sealedBytes.size()) > 0 &&
+	   EVP_PKEY_decrypt(openingContext,
+	                    nullptr,
+	                    &openedByteCount,
+	                    (const unsigned char*)sealedBytes.data(),
+	                    sealedBytes.size()) > 0 &&
 	   openedByteCount > 0)
 	{
 		std::string openedBytes(openedByteCount, '\0');
-		if(EVP_PKEY_decrypt(openingContext, (unsigned char*)&openedBytes[0], &openedByteCount,
-		                    (const unsigned char*)sealedBytes.data(), sealedBytes.size()) > 0)
+		if(EVP_PKEY_decrypt(openingContext,
+		                    (unsigned char*)&openedBytes[0],
+		                    &openedByteCount,
+		                    (const unsigned char*)sealedBytes.data(),
+		                    sealedBytes.size()) > 0)
 		{
 			openedBytes.resize(openedByteCount);
 			openedText   = openedBytes;
@@ -3325,12 +3340,18 @@ std::string WebUsers::singleSignOnOpenSeal(const std::string& privateKeyFileName
 //==============================================================================
 /// WebUsers::singleSignOnHmacSha256
 ///	returns the HMAC-SHA256 of the message made with the secret, as lower case hex ("" on error)
-std::string WebUsers::singleSignOnHmacSha256(const std::string& secret, const std::string& message)
+std::string WebUsers::singleSignOnHmacSha256(const std::string& secret,
+                                             const std::string& message)
 {
 	unsigned char hmacBytes[EVP_MAX_MD_SIZE];
 	unsigned int  hmacByteCount = 0;
-	if(!HMAC(EVP_sha256(), secret.data(), (int)secret.size(),
-	         (const unsigned char*)message.data(), message.size(), hmacBytes, &hmacByteCount))
+	if(!HMAC(EVP_sha256(),
+	         secret.data(),
+	         (int)secret.size(),
+	         (const unsigned char*)message.data(),
+	         message.size(),
+	         hmacBytes,
+	         &hmacByteCount))
 		return "";
 
 	std::string hmacHexText;
@@ -3347,7 +3368,8 @@ std::string WebUsers::singleSignOnHmacSha256(const std::string& secret, const st
 /// WebUsers::singleSignOnIsSameText
 ///	returns true when both texts are the same. Takes the same time wherever the texts differ,
 ///	so that a secret value cannot be found by timing guesses.
-bool WebUsers::singleSignOnIsSameText(const std::string& firstText, const std::string& secondText)
+bool WebUsers::singleSignOnIsSameText(const std::string& firstText,
+                                      const std::string& secondText)
 {
 	if(firstText.size() != secondText.size())
 		return false;
@@ -3363,7 +3385,7 @@ bool WebUsers::singleSignOnIsSameText(const std::string& firstText, const std::s
 ///	the registration (wiz mode) and every login then go there.
 std::string WebUsers::singleSignOnServiceAddress(void)
 {
-	std::string serviceAddress        = "https://otsdaq-dev.fnal.gov/deployment-login";
+	std::string serviceAddress         = "https://otsdaq-dev.fnal.gov/deployment-login";
 	const char* serviceAddressOverride = getenv("OTS_SSO_SERVICE_URL");
 	if(serviceAddressOverride && serviceAddressOverride[0] != '\0')
 		serviceAddress = serviceAddressOverride;
@@ -3377,7 +3399,8 @@ std::string WebUsers::singleSignOnServiceAddress(void)
 ///	the private key of this Gateway (mode 600); it never leaves this host
 std::string WebUsers::singleSignOnPrivateKeyFileName(void)
 {
-	return std::string(__ENV__("SERVICE_DATA_PATH")) + "/LoginData/oidc_gateway_private_key.pem";
+	return std::string(__ENV__("SERVICE_DATA_PATH")) +
+	       "/LoginData/oidc_gateway_private_key.pem";
 }  // end singleSignOnPrivateKeyFileName()
 
 //==============================================================================
@@ -3427,9 +3450,9 @@ std::string WebUsers::singleSignOnWriteRegistration(const std::string& keyFinger
                                                     const std::string& siteSecret)
 {
 	const std::string registrationFileName = singleSignOnRegistrationFileName();
-	const std::string registrationText =
-	    keyFingerprint + "\n" + siteSecret + "\n" + std::to_string(time(0)) + "\n" +
-	    singleSignOnServiceAddress() + "\n";
+	const std::string registrationText     = keyFingerprint + "\n" + siteSecret + "\n" +
+	                                         std::to_string(time(0)) + "\n" +
+	                                         singleSignOnServiceAddress() + "\n";
 
 	// the file is removed first so that it is always made with mode 600
 	unlink(registrationFileName.c_str());
@@ -3438,8 +3461,9 @@ std::string WebUsers::singleSignOnWriteRegistration(const std::string& keyFinger
 	if(registrationFileDescriptor < 0)
 		return "Could not write the file " + registrationFileName;
 	const bool registrationWasWritten =
-	    write(registrationFileDescriptor, registrationText.c_str(), registrationText.size()) ==
-	    (ssize_t)registrationText.size();
+	    write(registrationFileDescriptor,
+	          registrationText.c_str(),
+	          registrationText.size()) == (ssize_t)registrationText.size();
 	if(close(registrationFileDescriptor) != 0 || !registrationWasWritten)
 	{
 		unlink(registrationFileName.c_str());
