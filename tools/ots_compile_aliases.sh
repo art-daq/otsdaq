@@ -177,10 +177,31 @@ ots_mpd_install_direct() {
 #	prefixes and skips registering the packages with Spack, which is needed only after a clean build or new package
 #	hashes (spack-mpd does the full install by itself if a package prefix is not prepared yet). Without it: full install.
 # Second parameter "projectAlreadySelected": the caller selected the project just before the build.
+# Warn when ots of this area is running: the install replaces libraries that the running processes have loaded, which
+#	can crash them, and on NFS the install can wait for minutes until the other hosts let go of the files.
+#	A running ots script rewrites Data_<subsystem>/ServiceData/StartOTS_action_<host>.cmd about every second.
+ots_mpd_install_warn_if_ots_running() {
+	local now actionFile subsystem runningList=""
+	now=$(date +%s)
+	for actionFile in "$Base"/Data_*/ServiceData/StartOTS_action_*.cmd; do
+		[ -e "$actionFile" ] || continue
+		[[ "$actionFile" == *"/StartOTS_action_quit.cmd" ]] && continue
+		[ $(( now - $(stat -c %Y "$actionFile" 2>/dev/null || echo 0) )) -le 10 ] || continue
+		subsystem="${actionFile%/ServiceData/*}"
+		subsystem="${subsystem##*/Data_}"
+		[[ " $runningList " == *" $subsystem "* ]] || runningList="$runningList $subsystem"
+	done
+	[ -z "$runningList" ] && return 0
+	echo -e "\033[0;31mWARNING: ots is running in$runningList. The install replaces libraries that the running processes" \
+		"have loaded (they can crash), and it can wait for minutes until the other hosts let go of the files." \
+		"Stop ots first, or restart it after the install.\033[0m"
+}
+
 ots_mpd_install() {
 	local installMode="${1:-full}"
 	local projectAlreadySelected="$2"
 	local installStatus
+	ots_mpd_install_warn_if_ots_running
 	if [ "$installMode" == "incremental" ] && [ -e "$(ots_mpd_install_pending_marker)" ]; then
 		echo "The last install did not finish; doing a full install."
 		installMode="full"
