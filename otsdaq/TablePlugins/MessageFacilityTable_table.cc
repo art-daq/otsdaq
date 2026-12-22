@@ -343,22 +343,24 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 	}
 
 	// Kafka publishing (see otsdaq/MessageFacility/OtsKafkaPublisher.h), opt-in by an
-	//	enabled record in the optional Context table KafkaPublisherTable:
+	//	enabled record in the Context table KafkaPublisherTable. That table is a Context
+	//	member only if it is listed in the additional optional tables file
+	//	ConfigurationManager::CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME:
 	//	- configure the publisher of this process (errors, system messages, actions)
 	//	- add a Kafka destination for the Console messages, in ots and artdaq processes
 	{
 		OtsKafkaPublisher::Settings_t kafkaSettings;  // default is nothing published
 		std::string                   kafkaConsoleThreshold = "WARNING";
 
-		const std::string& kafkaTableName =
-		    ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE;
-		auto activeVersions = configManager->getActiveVersions();
+		const std::string kafkaTableName = "KafkaPublisherTable";
+		auto              activeVersions = configManager->getActiveVersions();
 		if(activeVersions.find(kafkaTableName) != activeVersions.end())
 		{
 			try
 			{
 				std::string usedRecord, ignoredRecords;
-				for(auto& kafkaRecord : configManager->getNode(kafkaTableName).getChildren())
+				for(auto& kafkaRecord :
+				    configManager->getNode(kafkaTableName).getChildren())
 				{
 					bool kafkaStatus;
 					kafkaRecord.second.getNode(COL_STATUS).getValue(kafkaStatus);
@@ -367,8 +369,8 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 
 					if(usedRecord.size())  // only the first enabled row is used!
 					{
-						ignoredRecords +=
-						    (ignoredRecords.size() ? ", '" : "'") + kafkaRecord.first + "'";
+						ignoredRecords += (ignoredRecords.size() ? ", '" : "'") +
+						                  kafkaRecord.first + "'";
 						continue;
 					}
 					usedRecord = kafkaRecord.first;
@@ -382,30 +384,37 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 					    .getValue(kafkaSettings
 					                  .publish[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
 					kafkaRecord.second.getNode("PublishActions")
-					    .getValue(kafkaSettings
-					                  .publish[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
+					    .getValue(
+					        kafkaSettings
+					            .publish[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
 					kafkaRecord.second.getNode("PublishConsole")
-					    .getValue(kafkaSettings
-					                  .publish[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
+					    .getValue(
+					        kafkaSettings
+					            .publish[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
 					kafkaRecord.second.getNode("ErrorTopic")
-					    .getValue(kafkaSettings
-					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::ERROR]);
+					    .getValue(
+					        kafkaSettings
+					            .topicNames[(size_t)OtsKafkaPublisher::Topic::ERROR]);
 					kafkaRecord.second.getNode("SystemMessagesTopic")
-					    .getValue(kafkaSettings
-					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
+					    .getValue(
+					        kafkaSettings
+					            .topicNames[(size_t)OtsKafkaPublisher::Topic::SYSTEM]);
 					kafkaRecord.second.getNode("ActionsTopic")
-					    .getValue(kafkaSettings
-					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
+					    .getValue(
+					        kafkaSettings
+					            .topicNames[(size_t)OtsKafkaPublisher::Topic::ACTIONS]);
 					kafkaRecord.second.getNode("ConsoleTopic")
-					    .getValue(kafkaSettings
-					                  .topicNames[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
+					    .getValue(
+					        kafkaSettings
+					            .topicNames[(size_t)OtsKafkaPublisher::Topic::CONSOLE]);
 					kafkaRecord.second.getNode("ConsoleThreshold")
 					    .getValue(kafkaConsoleThreshold);
 					// The extra fields only add labels to the records, so an error here (e.g. an
 					//	environment variable that is not defined) does not turn off the publishing
 					try
 					{
-						if(!kafkaRecord.second.getNode("ExtraRecordFields").isDefaultValue())
+						if(!kafkaRecord.second.getNode("ExtraRecordFields")
+						        .isDefaultValue())
 							kafkaRecord.second.getNode("ExtraRecordFields")
 							    .getValue(kafkaSettings.extraFieldsCSV);
 					}
@@ -413,9 +422,11 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 					{
 						kafkaSettings.extraFieldsCSV = "";
 						__COUT_WARN__
-						    << "Kafka records are published without the ExtraRecordFields of "
+						    << "Kafka records are published without the "
+						       "ExtraRecordFields of "
 						    << kafkaTableName << " record '" << kafkaRecord.first
-						    << "', because of an error reading them: " << e.what() << __E__;
+						    << "', because of an error reading them: " << e.what()
+						    << __E__;
 					}
 					if(!kafkaRecord.second.getNode("ActionsExcludeRequestTypes")
 					        .isDefaultValue())
@@ -426,7 +437,8 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 				if(ignoredRecords.size())
 					__COUT_WARN__
 					    << "The " << kafkaTableName
-					    << " has more than one enabled record, and only the first is used. "
+					    << " has more than one enabled record, and only the first is "
+					       "used. "
 					       "Used record: '"
 					    << usedRecord << "'. Ignored record(s): " << ignoredRecords
 					    << ". To remove this warning, disable the ignored record(s)."
@@ -491,7 +503,8 @@ void MessageFacilityTable::init(ConfigurationManager* configManager)
 			{
 				if(field.first == "partition" || field.first == "host")
 					continue;  // the plugin adds these, per process
-				fclSs << (first ? "" : ", ") << fclString(field.first + "=" + field.second);
+				fclSs << (first ? "" : ", ")
+				      << fclString(field.first + "=" + field.second);
 				first = false;
 			}
 			fclSs << "]\n";

@@ -10,7 +10,7 @@
 #include <unistd.h>  //for gethostname, getpid
 #include <algorithm>
 #include <atomic>
-#include <cctype>  //for tolower
+#include <cctype>   //for tolower
 #include <cstdio>   //for snprintf
 #include <cstdlib>  //for getenv
 #include <sstream>
@@ -271,9 +271,7 @@ bool OtsKafkaPublisher::isEnabled(Topic topic) const
 
 //==============================================================================
 const std::string& OtsKafkaPublisher::getTopicName(Topic topic) const
-{
-	return topics_[(size_t)topic].name;
-}  // end getTopicName()
+{ return topics_[(size_t)topic].name; }  // end getTopicName()
 
 //==============================================================================
 bool OtsKafkaPublisher::isActionExcluded(const std::string& requestType) const
@@ -329,8 +327,9 @@ void OtsKafkaPublisher::createProducer(void)
 	producer_ = rd_kafka_new(RD_KAFKA_PRODUCER, conf, errstr, sizeof(errstr));
 	if(!producer_)
 	{
-		__COUT_WARN__ << "Kafka publishing is disabled, the producer could not be created: "
-		              << errstr << __E__;
+		__COUT_WARN__
+		    << "Kafka publishing is disabled, the producer could not be created: "
+		    << errstr << __E__;
 		rd_kafka_conf_destroy(conf);  //conf is only owned by producer on success
 		return;
 	}
@@ -359,13 +358,16 @@ void OtsKafkaPublisher::createProducer(void)
 /// escapeJSON
 ///	Returns str ready to be placed inside a JSON string, i.e. with quotes, backslashes,
 /// 	and all control characters (e.g. terminal color codes) escaped.
+///	Bytes that are not valid UTF-8 (e.g. a character cut in half by a truncation) are
+/// 	replaced by the replacement character, so that the record is always valid JSON.
 std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 {
 	std::string retStr;
 	retStr.reserve(str.size() + 20);
 	char hex[8];
-	for(const unsigned char c : str)
+	for(size_t i = 0; i < str.size(); ++i)
 	{
+		const unsigned char c = str[i];
 		switch(c)
 		{
 		case '\n':
@@ -389,8 +391,35 @@ std::string OtsKafkaPublisher::escapeJSON(const std::string& str)
 				snprintf(hex, sizeof(hex), "\\u%04x", c);
 				retStr += hex;
 			}
-			else
+			else if(c < 0x80)
 				retStr += (char)c;
+			else  // character of more than one byte: copy only if complete and valid UTF-8
+			{
+				const size_t characterSize = (c >= 0xC2 && c <= 0xDF)   ? 2
+				                             : (c >= 0xE0 && c <= 0xEF) ? 3
+				                             : (c >= 0xF0 && c <= 0xF4) ? 4
+				                                                        : 0;
+				bool         isValid = characterSize && i + characterSize <= str.size();
+				for(size_t j = 1; isValid && j < characterSize; ++j)
+				{
+					const unsigned char nextByte = str[i + j];
+					if((nextByte & 0xC0) != 0x80)
+						isValid = false;
+					else if(j == 1 && ((c == 0xE0 && nextByte < 0xA0) ||
+					                   (c == 0xED && nextByte > 0x9F) ||
+					                   (c == 0xF0 && nextByte < 0x90) ||
+					                   (c == 0xF4 && nextByte > 0x8F)))
+						isValid = false;  // not a valid code point
+				}
+
+				if(isValid)
+				{
+					retStr.append(str, i, characterSize);
+					i += characterSize - 1;
+				}
+				else
+					retStr += "\\ufffd";
+			}
 		}
 	}
 	return retStr;
@@ -417,7 +446,8 @@ static void writeJSONField(std::stringstream& record,
 		const size_t start = value.size() && value[0] == '-' ? 1 : 0;
 		if(value.size() > start && value.size() < 19 &&
 		   value.find_first_not_of("0123456789", start) == std::string::npos)
-			record << value;
+			record << std::stoll(
+			    value);  // not the text itself, e.g. 007 is not a JSON number
 		else
 			record << "null";
 	}
@@ -485,7 +515,7 @@ void OtsKafkaPublisher::publish(Topic              topic,
 	size_t rateDropped = 0;
 	if(now - topicInfo.rateWindowStart >= RATE_WINDOW_S)
 	{
-		rateDropped                 = topicInfo.rateWindowDropped;  //report drops of previous window
+		rateDropped = topicInfo.rateWindowDropped;  //report drops of previous window
 		topicInfo.rateWindowStart   = now;
 		topicInfo.rateWindowCount   = 0;
 		topicInfo.rateWindowDropped = 0;
@@ -511,15 +541,16 @@ void OtsKafkaPublisher::publish(Topic              topic,
 		bool first = true;
 		for(const auto& parameter : parameters)
 		{
-			record << (first ? "" : ",") << "\"" << escapeJSON(parameter.first)
-			       << "\":\"" << escapeJSON(parameter.second) << "\"";
+			record << (first ? "" : ",") << "\"" << escapeJSON(parameter.first) << "\":\""
+			       << escapeJSON(parameter.second) << "\"";
 			first = false;
 		}
 		record << "}";
 	}
 	//repeats is in every record, it is 0 for the records that are never suppressed (no dedupKey)
-	record << ",\"pid\":" << getpid() << ",\"repeats\":"
-	       << (dedup ? dedup->suppressedCount : 0) << ",\"dropped\":" << rateDropped << ",\"message\":\""
+	record << ",\"pid\":" << getpid()
+	       << ",\"repeats\":" << (dedup ? dedup->suppressedCount : 0)
+	       << ",\"dropped\":" << rateDropped << ",\"message\":\""
 	       << escapeJSON(message.size() > MAX_MESSAGE_SIZE
 	                         ? message.substr(0, MAX_MESSAGE_SIZE) + "..."
 	                         : message)
@@ -607,12 +638,13 @@ std::string OtsKafkaPublisher::getStatusString(void) const
 }  // end getStatusString()
 
 //==============================================================================
-OtsKafkaRequestRecord::OtsKafkaRequestRecord(const std::string&           source,
-                                             const std::string&           requestType,
-                                             const std::string&           username,
-                                             const std::string&           ip,
-                                             bool                         automated,
-                                             std::function<std::string()> getErrorFunction)
+OtsKafkaRequestRecord::OtsKafkaRequestRecord(
+    const std::string&           source,
+    const std::string&           requestType,
+    const std::string&           username,
+    const std::string&           ip,
+    bool                         automated,
+    std::function<std::string()> getErrorFunction)
     : source_(source)
     , requestType_(requestType)
     , username_(username)
@@ -622,8 +654,8 @@ OtsKafkaRequestRecord::OtsKafkaRequestRecord(const std::string&           source
     , startTime_(std::chrono::steady_clock::now())
 {
 	OtsKafkaPublisher& publisher = OtsKafkaPublisher::getInstance();
-	enabled_ = publisher.isEnabled(OtsKafkaPublisher::Topic::ERROR) ||
-	           publisher.isEnabled(OtsKafkaPublisher::Topic::ACTIONS);
+	enabled_                     = publisher.isEnabled(OtsKafkaPublisher::Topic::ERROR) ||
+	                               publisher.isEnabled(OtsKafkaPublisher::Topic::ACTIONS);
 }  // end OtsKafkaRequestRecord constructor()
 
 //==============================================================================
@@ -637,7 +669,8 @@ void OtsKafkaRequestRecord::addParameters(const std::string& urlEncodedData)
 	if(!enabled_)
 		return;
 
-	if(urlEncodedData.compare(0, 2, "--") == 0)  // multipart POST data, e.g. a file upload
+	if(urlEncodedData.compare(0, 2, "--") ==
+	   0)  // multipart POST data, e.g. a file upload
 	{
 		parameters_.push_back({"multipartData", "(not recorded)"});
 		return;
@@ -682,9 +715,19 @@ void OtsKafkaRequestRecord::addParameters(const std::string& urlEncodedData)
 		   (lowerName.size() >= 2 &&
 		    lowerName.compare(lowerName.size() - 2, 2, "pw") == 0))  // e.g. newPw
 		{
-			parameters_.push_back({name, "(not recorded)"});
+			const std::string notRecordedValue = "(not recorded)";
+			parametersSize_ += name.size() + notRecordedValue.size();
+			parameters_.push_back({name, notRecordedValue});
 			continue;
 		}
+
+		//remove an incomplete % escape at the end (e.g. from the cut above), the decoding expects two characters after each %
+		for(size_t i = value.size() > 2 ? value.size() - 2 : 0; i < value.size(); ++i)
+			if(value[i] == '%')
+			{
+				value.resize(i);
+				break;
+			}
 
 		try
 		{
@@ -762,11 +805,11 @@ OtsKafkaRequestRecord::~OtsKafkaRequestRecord(void)
 			std::string message = requestType_;
 			{
 				const size_t maxValueSize = 150, maxMessageSize = 500;
-				bool         first        = true;
+				bool         first = true;
 				for(const auto& parameter : parameters_)
 				{
-					if(parameter.first == "CookieCode" || parameter.first == "RequestOrigin" ||
-					   parameter.second == "")
+					if(parameter.first == "CookieCode" ||
+					   parameter.first == "RequestOrigin" || parameter.second == "")
 						continue;
 					message += (first ? ": " : ", ") + parameter.first + "=" +
 					           (parameter.second.size() > maxValueSize

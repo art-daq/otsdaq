@@ -19,6 +19,60 @@ using namespace ots;
 #undef __MF_SUBJECT__
 #define __MF_SUBJECT__ "ConfigurationManager"
 
+namespace
+{
+//==============================================================================
+/// getServiceDataPath
+///	Returns the ServiceData folder (the folder of the active groups file).
+std::string getServiceDataPath()
+{
+	return (getenv("SERVICE_DATA_PATH") == NULL)
+	           ? (std::string(__ENV__("USER_DATA")) + "/ServiceData")
+	           : (std::string(__ENV__("SERVICE_DATA_PATH")));
+}  // end getServiceDataPath()
+
+//==============================================================================
+/// loadContextMemberNames
+///	Returns the built-in Context member table names plus the additional table names
+///	found in the given file (one table name per line). A missing file adds nothing.
+///
+///	In the file, blank lines and lines starting with '#' are ignored, and so is
+///	white space around a table name.
+///	Table names in excludedMemberNames are left out, built-in or from the file (e.g. a table can not be both
+///	a required and an optional Context member; required wins).
+std::set<std::string> loadContextMemberNames(
+    const std::set<std::string>& builtInMemberNames,
+    const std::string&           additionalTablesFilename,
+    const std::set<std::string>& excludedMemberNames = {})
+{
+	std::set<std::string> memberNames;
+	for(const auto& builtInMemberName : builtInMemberNames)
+		if(excludedMemberNames.find(builtInMemberName) == excludedMemberNames.end())
+			memberNames.emplace(builtInMemberName);
+
+	std::ifstream additionalTablesFile(additionalTablesFilename);
+	if(!additionalTablesFile.is_open())
+		return memberNames;  // file is optional
+
+	const std::string whiteSpace = " \t\r\n";
+	std::string       line;
+	while(std::getline(additionalTablesFile, line))
+	{
+		const size_t firstCharacter = line.find_first_not_of(whiteSpace);
+		if(firstCharacter == std::string::npos || line[firstCharacter] == '#')
+			continue;  // skip blank lines and comments
+		const size_t lastCharacter = line.find_last_not_of(whiteSpace);
+
+		const std::string tableName =
+		    line.substr(firstCharacter, lastCharacter - firstCharacter + 1);
+		if(excludedMemberNames.find(tableName) != excludedMemberNames.end())
+			continue;
+		memberNames.emplace(tableName);
+	}
+	return memberNames;
+}  // end loadContextMemberNames()
+}  // end anonymous namespace
+
 // clang-format off
 
 const std::string 		ConfigurationManager::LAST_TABLE_GROUP_SAVE_PATH 			= ((getenv("SERVICE_DATA_PATH") == NULL)
@@ -96,6 +150,10 @@ const std::string 		ConfigurationManager::ACTIVE_GROUPS_FILENAME 				= ((getenv(
 																						: (std::string(__ENV__("SERVICE_DATA_PATH")))) +
 																						"/ActiveTableGroups.cfg";
 
+/// optional files next to the active groups file: one table name per line, added to the Context group member tables
+const std::string 		ConfigurationManager::CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME	= getServiceDataPath() + "/ContextGroupAdditionalRequiredTables.cfg";
+const std::string 		ConfigurationManager::CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME	= getServiceDataPath() + "/ContextGroupAdditionalOptionalTables.cfg";
+
 const std::string 		ConfigurationManager::ALIAS_VERSION_PREAMBLE 					= "ALIAS:";
 const std::string 		ConfigurationManager::SCRATCH_VERSION_ALIAS  					= "Scratch";
 const std::string 		ConfigurationManager::SUBSYSTEM_COMMON_VERSION_ALIAS			= "SubsystemCommon";
@@ -121,7 +179,7 @@ const uint8_t 			ConfigurationManager::METADATA_COL_TIMESTAMP				= 4;
 const std::string 		ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE 		= "SubsystemUserDataPathsTable";
 
 
-const std::set<std::string> ConfigurationManager::fixedContextMemberNames_ 			= {
+const std::set<std::string> ConfigurationManager::fixedContextMemberNames_ 			= loadContextMemberNames({
 																						ConfigurationManager::XDAQ_CONTEXT_TABLE_NAME,
 																						ConfigurationManager::XDAQ_APPLICATION_TABLE_NAME,
 																						"XDAQApplicationPropertyTable",
@@ -131,12 +189,13 @@ const std::set<std::string> ConfigurationManager::fixedContextMemberNames_ 			= 
 																						"StateMachineTable",
 																						"DesktopWindowParameterTable",
 																						"SlowControlsDashboardSupervisorTable"
-																					};
-const std::string 		ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE 	= "KafkaPublisherTable";
-const std::set<std::string> ConfigurationManager::optionalContextMemberNames_ 		= {
-																						ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE,
-																						ConfigurationManager::CONTEXT_KAFKA_PUBLISHER_OPTIONAL_TABLE
-																					};
+																					},
+																					ConfigurationManager::CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME);
+const std::set<std::string> ConfigurationManager::optionalContextMemberNames_ 		= loadContextMemberNames({
+																						ConfigurationManager::CONTEXT_SUBSYSTEM_OPTIONAL_TABLE
+																					},
+																					ConfigurationManager::CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME,
+																					ConfigurationManager::fixedContextMemberNames_ /*required wins*/);
 const std::set<std::string> ConfigurationManager::backboneMemberNames_ 				= {
 																						ConfigurationManager::GROUP_ALIASES_TABLE_NAME,
 																						ConfigurationManager::VERSION_ALIASES_TABLE_NAME
@@ -734,6 +793,12 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 				i = 0;
 				for(const auto& memberPairTmp : memberMap)
 					ss << ++i << ". " << memberPairTmp.first << "\n";
+				ss << "\nNote: tables can be added to the Context group members, one "
+				      "table "
+				   << "name per line, in the files '"
+				   << CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME << "' (required) and '"
+				   << CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME
+				   << "' (optional); then restart ots.\n";
 				__SS_ONLY_THROW__;
 			}
 		}
@@ -814,6 +879,11 @@ ConfigurationManager::GroupType ConfigurationManager::getTypeOfGroup(
 			ss << ++i << ". " << memberName << "\n";
 		for(auto& memberName : optionalContextMemberNames_)
 			ss << "optional. (" << memberName << ")\n";
+		ss << "\nNote: tables can be added to the Context group members, one table "
+		   << "name per line, in the files '"
+		   << CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME << "' (required) and '"
+		   << CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME
+		   << "' (optional); then restart ots.\n";
 		//__COUT_ERR__ << "\n" << ss.str();
 		__SS_ONLY_THROW__;
 	}
@@ -4349,7 +4419,7 @@ const std::set<std::string>& ConfigurationManager::getActiveContextMemberNames()
 		if(it == nameToTableMap_.end())
 			continue;
 
-		if(!it->second->isActive())  //if optional table is active, add it
+		if(it->second->isActive())  //if optional table is active, add it
 			contextMemberNames_.emplace(optionalMemberName);
 	}
 	return contextMemberNames_;
