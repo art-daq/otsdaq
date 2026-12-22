@@ -128,7 +128,8 @@ class CorePropertySupervisorBase
 		                    &AllowNoLoginRequestTypes,
 							&RequireSecurityRequestTypes,
 		                    &NoXmlWhiteSpaceRequestTypes,
-		                    &NonXMLRequestTypes})
+		                    &NonXMLRequestTypes,
+		                    &ReadOnlyAllowedRequestTypes})
 		{
 		}
 
@@ -144,6 +145,9 @@ class CorePropertySupervisorBase
 
 		const std::string NoXmlWhiteSpaceRequestTypes = "NoXmlWhiteSpaceRequestTypes";
 		const std::string NonXMLRequestTypes          = "NonXMLRequestTypes";
+
+		/// request types that a read-only user account may send (must stay the last request type set, in the same position as in CoreSupervisorPropertyStruct)
+		const std::string ReadOnlyAllowedRequestTypes = "ReadOnlyAllowedRequestTypes";
 
 		const std::set<const std::string*> allSetNames_;
 	} SUPERVISOR_PROPERTIES;
@@ -166,7 +170,8 @@ class CorePropertySupervisorBase
 		                &AllowNoLoginRequestTypes,
 						&RequireSecurityRequestTypes,
 		                &NoXmlWhiteSpaceRequestTypes,
-		                &NonXMLRequestTypes})
+		                &NonXMLRequestTypes,
+		                &ReadOnlyAllowedRequestTypes})
 		{
 		}
 
@@ -182,6 +187,8 @@ class CorePropertySupervisorBase
 
 		std::set<std::string> NoXmlWhiteSpaceRequestTypes;
 		std::set<std::string> NonXMLRequestTypes;
+
+		std::set<std::string> ReadOnlyAllowedRequestTypes;
 
 		std::set<std::set<std::string>*> allSets_;
 	} propertyStruct_;

@@ -203,6 +203,7 @@ class WorkLoopManager;
 		static void 					launchStartOTSCommand							(const std::string& command, const std::vector<std::string>& hostnames, std::vector<std::string>* ignoredHostnames = nullptr);  ///< no ConfigurationManager access
 		std::vector<std::string> 		getLiveContextHostnames							(void) const;  ///< hosts of running contexts, from allSupervisorInfo_
 		static void 					launchStartOneServerCommand						(const std::string& command, ConfigurationManager* cfgMgr, const std::string& contextName);
+		void 							launchRemoteSubsystemInstances					(const std::string& targetSubsystemCsvList);  ///< relaunch named remote subsystems in normal mode (web gatewayLaunchOTSInstance and UDP LaunchSubsystem)
 
 		static void 					indicateOtsAlive								(const CorePropertySupervisorBase* properties = 0);
 		xoap::MessageReference 			TRACESupervisorRequest							(xoap::MessageReference message);
@@ -505,6 +506,7 @@ public:	//used by remote subsystem control and status
 				Follow_FSM,
 				DoNotHalt, ///<(e.g. for artdaq)
 				OnlyConfigure, ///<(e.g. for DCS/DQM)
+				IgnoreFSM, ///<never sent FSM commands and never waited for, whatever the include setting (e.g. for DCS)
 			};
 			FSM_ModeTypes 						fsm_mode = FSM_ModeTypes::Follow_FSM; ///< used for remote gateway subapp control
 			bool								fsm_included = true;
@@ -515,6 +517,7 @@ public:	//used by remote subsystem control and status
 					case FSM_ModeTypes::Follow_FSM: return "Follow FSM";
 					case FSM_ModeTypes::DoNotHalt: return "Do Not Halt";
 					case FSM_ModeTypes::OnlyConfigure: return "Only Configure";
+					case FSM_ModeTypes::IgnoreFSM: return "Ignore FSM";
 					default: return "Impossible";
 				}
 			} //end getFsmMode()
@@ -594,6 +597,7 @@ public:	//used by remote subsystem control and status
 		static void 				GetRemoteGatewayIcons						(GatewaySupervisor::RemoteGatewayInfo& remoteGatewayApp, const std::unique_ptr<TransceiverSocket>& remoteGatewaySocket);
 		void						loadRemoteGatewaySettings					(std::vector<GatewaySupervisor::RemoteGatewayInfo>& remoteGateways, bool onlyNotFound = false) const;
 		void						saveRemoteGatewaySettings					(void) const;
+		void						applySavedRemoteGatewaySettings				(GatewaySupervisor::RemoteGatewayInfo& remoteGateway) const;
 		std::string					getSubsystemLaunchRunType					(void);
 		void						setSubsystemLaunchRunType					(const std::string& runType);
 		std::mutex					subsystemLaunchRunTypeMutex_;

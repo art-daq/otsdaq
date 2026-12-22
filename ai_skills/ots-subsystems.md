@@ -113,6 +113,10 @@ activated only in the satellite:
 
 ## Subsystem Launch page (monitor, configure/start, relaunch satellites)
 
+Relaunch without the page: the Gateway UDP command `LaunchSubsystem,<subsystem>[,<subsystem>...]`,
+sent to the top-level Gateway, does the same as the page's relaunch (see `gateway-udp-fsm.md`;
+added 2026-12-10, not seen running yet).
+
 `/WebPath/html/SubsystemLaunch.html` (otsdaq-utilities) is the top-level page for subsystems. It is
 not in the demo Context; add it with
 `../ai_scripts/add_desktop_icon.sh -w subsystemlaunch` (link to the Gateway, LID 200, no

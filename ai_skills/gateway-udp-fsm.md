@@ -71,6 +71,7 @@ chunks, so a client must keep receiving until it sees `</ROOT>`. A single
 | `GetRemoteAppStatus` | XML: per supervisor, in order, `name`, `id`, `status`, `time`, `stale`, ..., `progress`, `detail`, ..., `class` |
 | `GetRemoteGatewayStatusXML` | same data, one `<supervisor .../>` element each |
 | `GetRemoteDesktopIcons` | the Desktop icon list as the Gateway loaded it (comma separated: ..., caption, alt text, permission, unique, image, window URL with `?urn=<LID>`, folder, ...); use it to confirm a new icon after activating its Context group (no restart needed, verified 2026-12-18 on the Mu2e ots_ops system) |
+| `LaunchSubsystem,<subsystem>[,<subsystem>...]` | relaunch the named remote subsystems in normal mode; `Done`, or an error text (see below) |
 | `<FSMName>,<Command>[,<param>...]` | FSM transition (reply only if acks enabled) |
 
 Find the Gateway in `GetRemoteAppStatus` by `<class value='ots::GatewaySupervisor'/>`,
@@ -95,6 +96,31 @@ run number as an optional first parameter (omitted: next number from
 ai_scripts/gateway_udp_cmd.sh 127.0.0.1 2014 PhysicsRuns0,Configure,defaultSystemAlias
 ai_scripts/gateway_udp_cmd.sh 127.0.0.1 2014 PhysicsRuns0,Start,1
 ai_scripts/gateway_udp_cmd.sh 127.0.0.1 2014 PhysicsRuns0,Halt
+```
+
+## Launching a subsystem: LaunchSubsystem (added 2026-12-10, not seen running yet)
+
+`LaunchSubsystem,<subsystem>[,<subsystem>...]` relaunches remote subsystems in normal mode. It
+calls `GatewaySupervisor::launchRemoteSubsystemInstances()`, the same code the Subsystem Launch
+page uses through the web request `gatewayLaunchOTSInstance` (see `ots-subsystems.md`).
+
+- **Send it to the top-level Gateway** (the one that lists the subsystem as a Remote Gateway),
+  not to the subsystem itself: a subsystem that is down cannot receive a packet.
+- The names are the subsystem names the top-level Gateway knows (as shown in Subsystem Launch
+  and in `GetRemoteGatewayStatusXML`).
+- Reply `Done` when the launch command was sent for every name. An empty list, or a name that
+  is not one of this Gateway's remote subsystems, gives an error instead (the subsystems that
+  did match are still launched). `Done` means the launch was requested, not that the subsystem
+  is up: its status goes to "Rebooting... ", then poll the status until it is back.
+- There is no login or permission check, as for every Gateway UDP command: anyone who can reach
+  the UDP port can relaunch a subsystem. The Gateway log gets a warning line
+  `Remote request to launch subsystem(s): ...`.
+- It relaunches only remote subsystems. It cannot launch the top-level Gateway itself.
+
+```bash
+ai_scripts/gateway_udp_cmd.sh <top-level gateway ip> <udp port> LaunchSubsystem,calo
+ai_scripts/gateway_udp_cmd.sh <top-level gateway ip> <udp port> LaunchSubsystem,calo,HWDev
+ots_drive_udp_test <top-level gateway ip> <udp port> raw "LaunchSubsystem,calo"
 ```
 
 ## Acknowledgements vs status
