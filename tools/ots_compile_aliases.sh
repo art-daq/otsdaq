@@ -177,11 +177,27 @@ ots_mpd_install_direct() {
 #	prefixes and skips registering the packages with Spack, which is needed only after a clean build or new package
 #	hashes (spack-mpd does the full install by itself if a package prefix is not prepared yet). Without it: full install.
 # Second parameter "projectAlreadySelected": the caller selected the project just before the build.
-# Warn when ots of this area is running: the install replaces libraries that the running processes have loaded, which
-#	can crash them, and on NFS the install can wait for minutes until the other hosts let go of the files.
+# time of the last install that finished, to know which built libraries and programs an incremental install replaces
+ots_mpd_last_install_stamp() {
+	echo "$Base/build/.ots_mpd_last_install"
+}
+# Built libraries (*.so) and programs (ELF executables) that are newer than the last finished install
+ots_mpd_binaries_to_install() {
+	local builtFile
+	[ -e "$(ots_mpd_last_install_stamp)" ] || { echo "(no record of the last install)"; return; }
+	find "$Base/build" -newer "$(ots_mpd_last_install_stamp)" -type f \( -name '*.so' -o -perm -u+x \) 2>/dev/null |
+		while read -r builtFile; do
+			[ "$(head -c 4 "$builtFile" 2>/dev/null | tail -c 3)" == "ELF" ] && echo "$builtFile"
+		done
+}
+
+# Warn when ots of this area is running and the install replaces libraries or programs that the running processes
+#	have loaded: they can crash, and on NFS the install can wait for minutes until the other hosts let go of the files.
+#	A full install replaces all of them; an incremental install only the ones built since the last install.
 #	A running ots script rewrites Data_<subsystem>/ServiceData/StartOTS_action_<host>.cmd about every second.
 ots_mpd_install_warn_if_ots_running() {
-	local now actionFile subsystem runningList=""
+	local installMode="$1"
+	local now actionFile subsystem runningList="" replacedBinaries=""
 	now=$(date +%s)
 	for actionFile in "$Base"/Data_*/ServiceData/StartOTS_action_*.cmd; do
 		[ -e "$actionFile" ] || continue
@@ -192,16 +208,22 @@ ots_mpd_install_warn_if_ots_running() {
 		[[ " $runningList " == *" $subsystem "* ]] || runningList="$runningList $subsystem"
 	done
 	[ -z "$runningList" ] && return 0
-	echo -e "\033[0;31mWARNING: ots is running in$runningList. The install replaces libraries that the running processes" \
-		"have loaded (they can crash), and it can wait for minutes until the other hosts let go of the files." \
-		"Stop ots first, or restart it after the install.\033[0m"
+	if [ "$installMode" == "incremental" ]; then
+		replacedBinaries="$(ots_mpd_binaries_to_install)"
+		[ -z "$replacedBinaries" ] && return 0 #only scripts, web pages, fcl, ...: nothing that is loaded
+		replacedBinaries=" ($(echo "$replacedBinaries" | sed "s#^$Base/build/##" | cut -d/ -f1 | sort -u | tr '\n' ' ' | sed 's/ $//'))"
+	else
+		replacedBinaries=" (full install: all packages)"
+	fi
+	echo -e "\033[0;31mWARNING: ots is running in$runningList. The install replaces libraries and programs$replacedBinaries" \
+		"that the running processes have loaded (they can crash), and it can wait for minutes until the other hosts let go" \
+		"of the files. Stop ots first, or restart it after the install.\033[0m"
 }
 
 ots_mpd_install() {
 	local installMode="${1:-full}"
 	local projectAlreadySelected="$2"
 	local installStatus
-	ots_mpd_install_warn_if_ots_running
 	if [ "$installMode" == "incremental" ] && [ -e "$(ots_mpd_install_pending_marker)" ]; then
 		echo "The last install did not finish; doing a full install."
 		installMode="full"
@@ -211,6 +233,7 @@ ots_mpd_install() {
 		echo "This spack-mpd has no 'spack mpd install --incremental'; doing a full install."
 		installMode="full"
 	fi
+	ots_mpd_install_warn_if_ots_running "$installMode"
 	touch "$(ots_mpd_install_pending_marker)"
 	if [ "$installMode" == "incremental" ] && [ "$(ots_incremental_method)" == "direct-cmake" ]; then
 		otsMpdInstallDescription="cmake --install for each package (direct-cmake)"
@@ -241,6 +264,7 @@ ots_mpd_install() {
 			"(run 'spack mpd install' in $Base to see the error).\033[0m"
 	else
 		rm -f "$(ots_mpd_install_pending_marker)"
+		touch "$(ots_mpd_last_install_stamp)"
 	fi
 	return $installStatus
 }
