@@ -23,6 +23,7 @@ using namespace ots;
 #define SECURITY_FILE_NAME 					std::string(__ENV__("SERVICE_DATA_PATH")) + "/OtsWizardData/security.dat"
 
 #define USERS_ACTIVE_SESSIONS_FILE 			USERS_DB_PATH + "/activeSessions.sv"
+#define USERS_NEVER_LOGOUT_SESSIONS_FILE 	USERS_DB_PATH + "/neverLogoutSessions.sv"
 
 #define HASHES_DB_FILE 						HASHES_DB_PATH + "/hashes.xml"
 #define USERS_DB_FILE 						USERS_DB_PATH + "/users.xml"
@@ -73,6 +74,8 @@ const std::string WebUsers::DEFAULT_ADMIN_EMAIL           	= "root@otsdaq.fnal.g
 const std::string WebUsers::DEFAULT_ITERATOR_USERNAME     	= "iterator";
 const std::string WebUsers::DEFAULT_STATECHANGER_USERNAME 	= "statechanger";
 const std::string WebUsers::DEFAULT_USER_GROUP            	= "allUsers";
+const std::string WebUsers::READ_ONLY_USER_GROUP          	= "readOnly";
+const std::string WebUsers::NEVER_LOGOUT_USER_GROUP       	= "neverLogout";
 
 const std::string WebUsers::REQ_NO_LOGIN_RESPONSE      		= "NoLogin";
 const std::string WebUsers::REQ_NO_PERMISSION_RESPONSE 		= "NoPermission";
@@ -238,7 +241,9 @@ bool WebUsers::xmlRequestOnGateway(cgicc::Cgicc&              cgi,
 	userInfo.displayName_ = Users_[i].displayName_;
 
 	// If request requires lock and no user currently has lock, auto-take lock
-	if(userInfo.requireLock_ && userInfo.usernameWithLock_ == "")
+	//	(a read-only user can never hold the lock)
+	if(userInfo.requireLock_ && userInfo.usernameWithLock_ == "" &&
+	   !userInfo.isReadOnlyUser())
 	{
 		__COUT__ << "Auto-taking lock for user '" << userInfo.username_
 		         << "' because no user has the lock and lock is required." << __E__;
@@ -370,6 +375,21 @@ bool WebUsers::checkRequestAccess(cgicc::Cgicc& /*cgi*/,
 		              << __E__;
 		return false;  // invalid permissions
 	}
+
+	// a read-only user may only send the request types that the supervisor lists as reads
+	//	(see supervisor property ReadOnlyAllowedRequestTypes)
+	if(!isWizardMode && !userInfo.allowNoUser_ && userInfo.isReadOnlyUser() &&
+	   !userInfo.readOnlyAllowedRequest_)
+	{
+		*out << WebUsers::REQ_NO_PERMISSION_RESPONSE;
+		__COUT_INFO__ << "Read-only user '" << userInfo.username_ << "' (@"
+		              << userInfo.ip_ << ") was refused requestType '"
+		              << userInfo.requestType_
+		              << "' because it is not in the ReadOnlyAllowedRequestTypes of this "
+		                 "supervisor."
+		              << __E__;
+		return false;  // read-only user and not a read request
+	}
 	// end check access -------
 
 	if(isWizardMode)
@@ -427,32 +447,102 @@ bool WebUsers::checkRequestAccess(cgicc::Cgicc& /*cgi*/,
 }  // end checkRequestAccess()
 
 //==============================================================================
+/// isReadOnlyForGroups
+///	-- static function
+///	true if the permission map designates a read-only account
+bool WebUsers::isReadOnlyForGroups(
+    const std::map<std::string /*groupName*/, WebUsers::permissionLevel_t>& permissionMap)
+{
+	auto readOnlyIt = permissionMap.find(WebUsers::READ_ONLY_USER_GROUP);
+	return readOnlyIt != permissionMap.end() &&
+	       readOnlyIt->second != WebUsers::PERMISSION_LEVEL_INACTIVE;
+}  // end isReadOnlyForGroups()
+
+//==============================================================================
+/// isNeverLogoutForGroups
+///	-- static function
+///	true if the permission map designates a never-logout account.
+///	Only honored when the account is also read-only and active.
+bool WebUsers::isNeverLogoutForGroups(
+    const std::map<std::string /*groupName*/, WebUsers::permissionLevel_t>& permissionMap)
+{
+	auto neverLogoutIt = permissionMap.find(WebUsers::NEVER_LOGOUT_USER_GROUP);
+	if(neverLogoutIt == permissionMap.end() ||
+	   neverLogoutIt->second == WebUsers::PERMISSION_LEVEL_INACTIVE)
+		return false;
+
+	auto defaultGroupIt = permissionMap.find(WebUsers::DEFAULT_USER_GROUP);
+	if(defaultGroupIt == permissionMap.end() ||
+	   defaultGroupIt->second == WebUsers::PERMISSION_LEVEL_INACTIVE)
+		return false;
+
+	return WebUsers::isReadOnlyForGroups(permissionMap);
+}  // end isNeverLogoutForGroups()
+
+//==============================================================================
+/// isReadOnlyUserId
+bool WebUsers::isReadOnlyUserId(uint64_t uid)
+{
+	uint64_t userIndex = searchUsersDatabaseForUserId(uid);
+	if(userIndex >= Users_.size())
+		return false;
+	return WebUsers::isReadOnlyForGroups(Users_[userIndex].permissions_);
+}  // end isReadOnlyUserId()
+
+//==============================================================================
+/// isNeverLogoutUserId
+bool WebUsers::isNeverLogoutUserId(uint64_t uid)
+{
+	uint64_t userIndex = searchUsersDatabaseForUserId(uid);
+	if(userIndex >= Users_.size())
+		return false;
+	return WebUsers::isNeverLogoutForGroups(Users_[userIndex].permissions_);
+}  // end isNeverLogoutUserId()
+
+//==============================================================================
 /// saveActiveSessions
 ///	save active sessions structure so that they can survive restart
 void WebUsers::saveActiveSessions()
 {
-	std::string fn;
+	saveSessionsToFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE,
+	    false /*onlyNeverLogoutSessions*/);
+}  // end saveActiveSessions()
 
-	fn = (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE;
-	__COUT__ << fn << __E__;
+//==============================================================================
+/// saveNeverLogoutSessions
+///	save the sessions of never-logout users so that they survive any restart
+///	(this file is kept up to date, and is not cleared after loading)
+void WebUsers::saveNeverLogoutSessions()
+{
+	saveSessionsToFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
+	    true /*onlyNeverLogoutSessions*/);
+}  // end saveNeverLogoutSessions()
 
-	FILE* fp = fopen(fn.c_str(), "w");
+//==============================================================================
+/// saveSessionsToFile
+///	if onlyNeverLogoutSessions, then only the sessions of never-logout users are saved
+void WebUsers::saveSessionsToFile(const std::string& fileName,
+                                  bool               onlyNeverLogoutSessions)
+{
+	__COUT__ << fileName << __E__;
+
+	FILE* fp = fopen(fileName.c_str(), "w");
 	if(!fp)
 	{
 		__COUT_ERR__ << "Error! Persistent active sessions could not be saved to file: "
-		             << fn << __E__;
+		             << fileName << __E__;
 		return;
 	}
 
-	int version = 1;
+	int          version           = 1;
+	unsigned int savedSessionCount = 0;
 	fprintf(fp, "%d\n", version);
 	for(unsigned int i = 0; i < ActiveSessions_.size(); ++i)
 	{
-		//		__COUT__ << "SAVE " << ActiveSessionCookieCodeVector[i] << __E__;
-		//		__COUT__ << "SAVE " << ActiveSessionIpVector[i] << __E__;
-		//		__COUT__ << "SAVE " << ActiveSessionUserIdVector[i] << __E__;
-		//		__COUT__ << "SAVE " << ActiveSessionIndex[i] << __E__;
-		//		__COUT__ << "SAVE " << ActiveSessionStartTimeVector[i] << __E__;
+		if(onlyNeverLogoutSessions && !isNeverLogoutUserId(ActiveSessions_[i].userId_))
+			continue;
 
 		fprintf(fp, "%s\n", ActiveSessions_[i].cookieCode_.c_str());
 		fprintf(fp, "%s\n", ActiveSessions_[i].ip_.c_str());
@@ -460,32 +550,51 @@ void WebUsers::saveActiveSessions()
 		fprintf(fp, "%" PRIu64 "\n", ActiveSessions_[i].sessionIndex_);
 		fprintf(fp, "%ld\n", ActiveSessions_[i].startTime_);
 		fprintf(fp, "%ld\n", ActiveSessions_[i].lastActivityTime_);
+		++savedSessionCount;
 	}
 
-	__COUT__ << "Active Sessions saved with size " << ActiveSessions_.size() << __E__;
+	__COUT__ << "Active Sessions saved with size " << savedSessionCount << __E__;
 
 	fclose(fp);
-}  // end saveActiveSessions()
+}  // end saveSessionsToFile()
 
 //====================================================================================================================
 /// loadActiveSessions
 ///	load active sessions structure so that they can survive restart
 void WebUsers::loadActiveSessions()
 {
-	std::string fn;
+	loadSessionsFromFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE,
+	    false /*onlyNeverLogoutSessions*/,
+	    true /*clearFileAfterLoading*/);
 
-	fn = (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE;
-	__COUT__ << fn << __E__;
-	FILE* fp = fopen(fn.c_str(), "r");
+	// the sessions of never-logout users survive any restart (not only a relaunch from the Gateway)
+	loadSessionsFromFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
+	    true /*onlyNeverLogoutSessions*/,
+	    false /*clearFileAfterLoading*/);
+	saveNeverLogoutSessions();  // drop entries that no longer qualify
+}  // end loadActiveSessions()
+
+//====================================================================================================================
+/// loadSessionsFromFile
+///	Sessions with a cookie code that is already loaded are skipped.
+///	if onlyNeverLogoutSessions, then sessions of users that are not designated never-logout are skipped
+void WebUsers::loadSessionsFromFile(const std::string& fileName,
+                                    bool               onlyNeverLogoutSessions,
+                                    bool               clearFileAfterLoading)
+{
+	__COUT__ << fileName << __E__;
+	FILE* fp = fopen(fileName.c_str(), "r");
 	if(!fp)
 	{
 		__COUT_INFO__
-		    << "Persistent active sessions were not found to be loaded at file: " << fn
-		    << __E__;
+		    << "Persistent active sessions were not found to be loaded at file: "
+		    << fileName << __E__;
 		return;
 	}
 
-	int version;
+	int version = 0;
 
 	const int LINELEN = 1000;
 	char      line[LINELEN];
@@ -511,43 +620,58 @@ void WebUsers::loadActiveSessions()
 			fclose(fp);
 			return;
 		}
-		ActiveSessions_.push_back(ActiveSession());
-		ActiveSessions_.back().cookieCode_ = line;
+		ActiveSession loadedSession;
+		loadedSession.cookieCode_ = line;
 
 		fgets(line, LINELEN, fp);
 		if(strlen(line))
 			line[strlen(line) - 1] = '\0';  // remove new line
-		ActiveSessions_.back().ip_ = line;
+		loadedSession.ip_ = line;
 
 		fgets(line, LINELEN, fp);
-		sscanf(line, "%" SCNu64, &(ActiveSessions_.back().userId_));
+		sscanf(line, "%" SCNu64, &(loadedSession.userId_));
 
 		fgets(line, LINELEN, fp);
-		sscanf(line, "%" SCNu64, &(ActiveSessions_.back().sessionIndex_));
+		sscanf(line, "%" SCNu64, &(loadedSession.sessionIndex_));
 
 		fgets(line, LINELEN, fp);
-		sscanf(line, "%ld", &(ActiveSessions_.back().startTime_));
+		sscanf(line, "%ld", &(loadedSession.startTime_));
 
 		if(version >= 1)
 		{
 			fgets(line, LINELEN, fp);
-			sscanf(line, "%ld", &(ActiveSessions_.back().lastActivityTime_));
+			sscanf(line, "%ld", &(loadedSession.lastActivityTime_));
 		}
 		else
 		{
 			// default last activity to start time for backward compatibility
-			ActiveSessions_.back().lastActivityTime_ = ActiveSessions_.back().startTime_;
+			loadedSession.lastActivityTime_ = loadedSession.startTime_;
 		}
+
+		if(onlyNeverLogoutSessions && !isNeverLogoutUserId(loadedSession.userId_))
+		{
+			__COUT__ << "Skipping saved session of user ID " << loadedSession.userId_
+			         << " because the account is not designated as never-logout."
+			         << __E__;
+			continue;
+		}
+		if(searchActiveSessionDatabaseForCookie(loadedSession.cookieCode_) !=
+		   NOT_FOUND_IN_DATABASE)
+			continue;  // already loaded
+
+		ActiveSessions_.push_back(loadedSession);
 	}
 
 	__COUT__ << "Active Sessions loaded with size " << ActiveSessions_.size() << __E__;
 
 	fclose(fp);
-	// clear file after loading
-	fp = fopen(fn.c_str(), "w");
-	if(fp)
-		fclose(fp);
-}  // end loadActiveSessions()
+	if(clearFileAfterLoading)
+	{
+		fp = fopen(fileName.c_str(), "w");
+		if(fp)
+			fclose(fp);
+	}
+}  // end loadSessionsFromFile()
 
 //==============================================================================
 /// loadDatabaseFromFile
@@ -1418,7 +1542,12 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
 
 	__COUTTV__(ActiveSessions_.size());
 	// if only one user, then attempt to take lock for user friendliness
-	if(ActiveSessions_.size() == 1)
+	//	(a read-only user never takes the lock, and the sessions of read-only users are not counted)
+	uint64_t lockCapableSessionCount = 0;
+	for(const auto& activeSession : ActiveSessions_)
+		if(!isReadOnlyUserId(activeSession.userId_))
+			++lockCapableSessionCount;
+	if(lockCapableSessionCount == 1 && !isReadOnlyUserId(Users_[i].userId_))
 	{
 		__COUT__ << "Attempting to auto-lock for first login user '"
 		         << Users_[i].username_ << "'... " << __E__;
@@ -1644,6 +1773,9 @@ uint64_t WebUsers::checkRemoteLoginVerification(std::string&       cookieCode,
 		__COUTT__ << "lambda lockHandling()" << __E__;
 		__COUTTV__(ActiveSessions_.size());
 		__COUTTV__(RemoteSessions_.size());
+
+		if(isReadOnlyUserId(verifiedUserId))
+			return verifiedUserId;  // a read-only user account can never hold the lock
 
 		if((!CareAboutCookieCodes_)  //if passwords not on for subsystem
 		   && refresh &&
@@ -1970,6 +2102,10 @@ std::string WebUsers::createNewActiveSession(uint64_t           uid,
 		ActiveSessions_.back().sessionIndex_ = (max ? max + 1 : 1);  // 0 is illegal
 	}
 
+	// keep the saved sessions of never-logout users up to date, so they survive any restart
+	if(isNeverLogoutUserId(uid))
+		saveNeverLogoutSessions();
+
 	return ActiveSessions_.back().cookieCode_;
 }  // end createNewActiveSession()
 
@@ -2014,8 +2150,11 @@ std::string WebUsers::refreshCookieCode(unsigned int i, bool enableRefresh)
 				ActiveSessions_[j].lastActivityTime_ = time(0);
 
 			// If half of expiration time is up, a new cookie is generated as most recent
-			if(enableRefresh && (time(0) - ActiveSessions_[j].startTime_ >
-			                     ACTIVE_SESSION_EXPIRATION_TIME / 2))
+			//	(the cookie of a never-logout user is not rotated, since its session does not expire)
+			if(enableRefresh &&
+			   (time(0) - ActiveSessions_[j].startTime_ >
+			    ACTIVE_SESSION_EXPIRATION_TIME / 2) &&
+			   !isNeverLogoutUserId(ActiveSessions_[j].userId_))
 			{
 				// but previous is maintained and start time is changed to accommodate
 				// overlap time.
@@ -2303,6 +2442,10 @@ uint64_t WebUsers::cookieCodeLogout(const std::string& cookieCode,
 
 	__COUT__ << "Found and removed active session count = " << logoutCount << __E__;
 
+	// keep the saved sessions of never-logout users up to date
+	if(logoutCount && isNeverLogoutUserId(uid))
+		saveNeverLogoutSessions();
+
 	// if the logged-out user held the lock and is now completely logged out, release the lock
 	if(CareAboutCookieCodes_ && usersUsernameWithLock_ != "" && !isUserIdActive(uid) &&
 	   getUsersUsername(uid) == usersUsernameWithLock_)
@@ -2586,9 +2729,11 @@ void WebUsers::cleanupExpiredEntries(std::vector<std::string>* loggedOutUsername
 	//__COUT__ << "Current time is: " << time(0) << " " << tstr << __E__;
 
 	// remove expired entries from Active Session
+	//	(the sessions of never-logout users do not expire; if the designation is removed
+	//	from the account, then the normal expiration applies here)
 	for(i = 0; i < ActiveSessions_.size(); ++i)
-		if(ActiveSessions_[i].startTime_ + ACTIVE_SESSION_EXPIRATION_TIME <=
-		   time(0))  // expired
+		if(ActiveSessions_[i].startTime_ + ACTIVE_SESSION_EXPIRATION_TIME <= time(0) &&
+		   !isNeverLogoutUserId(ActiveSessions_[i].userId_))  // expired
 		{
 			// timeinfo = localtime (&(tmpt=ActiveSessionStartTimeVector[i]));
 			// sprintf(tstr,"\"%s\"",asctime (timeinfo)); tstr[strlen(tstr)-2] = '\"';
@@ -3514,6 +3659,17 @@ bool WebUsers::setUserWithLock(uint64_t actingUid, bool lock, const std::string&
 	if(lock &&
 	   (isUserActive || !WebUsers::CareAboutCookieCodes_))  // lock and currently active
 	{
+		// a read-only user account can never hold the lock
+		uint64_t targetUserIndex = searchUsersDatabaseForUsername(username);
+		if(targetUserIndex < Users_.size() &&
+		   WebUsers::isReadOnlyForGroups(Users_[targetUserIndex].permissions_))
+		{
+			__COUT_ERR__ << "User '" << actingUser << "' tried to lock for user '"
+			             << username << "' which is a read-only account. Not allowed."
+			             << __E__;
+			return false;
+		}
+
 		if(!WebUsers::CareAboutCookieCodes_ && !isUserActive &&
 		   username !=
 		       DEFAULT_ADMIN_USERNAME)  // enforce wiz mode & no security only use admin account

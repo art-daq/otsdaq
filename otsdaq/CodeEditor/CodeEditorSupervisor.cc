@@ -42,6 +42,12 @@ void CodeEditorSupervisor::setSupervisorPropertyDefaults()
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.RequireSecurityRequestTypes,
 	    "codeEditor");
 
+	// requests that a read-only user account may send (reads that change nothing)
+	//	(viewing source only)
+	CorePropertySupervisorBase::setSupervisorProperty(
+	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.ReadOnlyAllowedRequestTypes,
+	    "readOnlycodeEditor");
+
 }  // end setSupervisorPropertyDefaults()
 
 //==============================================================================

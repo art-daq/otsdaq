@@ -440,6 +440,11 @@ void CorePropertySupervisorBase::setSupervisorPropertyDefaults(void)
 	CorePropertySupervisorBase::setSupervisorProperty(
 	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.NonXMLRequestTypes, "");
 
+	// request types that a read-only user account may send (anything else is refused for a read-only user)
+	CorePropertySupervisorBase::setSupervisorProperty(
+	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.ReadOnlyAllowedRequestTypes,
+	    "get*");
+
 	//	__SUP_COUT__ << "Done setting up Core Supervisor Base property defaults for
 	// supervisor" <<
 	//			"..." << __E__;
@@ -810,6 +815,12 @@ void CorePropertySupervisorBase::getRequestUserInfo(WebUsers::RequestUserInfo& u
 		    << __E__;
 		userInfo.requireSecurity_ = StringMacros::inWildCardSet(
 		    userInfo.requestType_, propertyStruct_.RequireSecurityRequestTypes);
+
+		// a read-only user account may only send automated (polling) requests, no-login requests, and the listed reads
+		userInfo.readOnlyAllowedRequest_ =
+		    userInfo.automatedCommand_ || userInfo.allowNoUser_ ||
+		    StringMacros::inWildCardSet(userInfo.requestType_,
+		                                propertyStruct_.ReadOnlyAllowedRequestTypes);
 
 		userInfo.permissionsThreshold_ = -1;  // default to max
 		try

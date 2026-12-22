@@ -230,7 +230,7 @@ particular instance is hard-coded.
 | editNodeType | targetColumn | newValue | effect |
 |--------------|--------------|----------|--------|
 | `value` | the field | new value (URI-encoded) | set one cell on an existing row |
-| `link-GroupID` | the link column, e.g. `LinkToParameterTable` | `<tableName>,<groupID>` (raw comma) | point a group link at a table and group |
+| `link-GroupID` | the link column, e.g. `LinkToParameterTable` | `<tableName>,<groupID>,<tableVersion>,<memberUID>,...` (raw commas) | point a group link at a table and group; `<tableVersion>` is the linked table's current (possibly temporary) version, and the member UIDs are the **whole** group (rows not listed are removed from it). With only `<tableName>,<groupID>` the server reads past the end of the value and loads an arbitrary stored version (seen 2026-12-10: v57 of XDAQApplicationTable, which then failed the table check). `cfg_udp_edit_group.sh` takes `<table>,<groupID>,<member>...` and inserts the version |
 | `link-UID` | the link column | `<tableName>,<uid>` | point a UID link at a table and row |
 | `table-newGroupRow` | any column of the table (required, unused) | `<linkIndex>,<groupID>,<newRowUID>` | add a row to group `<groupID>`; `linkIndex` is the link index of the table's GroupID column |
 
