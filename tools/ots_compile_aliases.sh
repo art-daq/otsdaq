@@ -197,7 +197,8 @@ ots_mpd_binaries_to_install() {
 #	A running ots script rewrites Data_<subsystem>/ServiceData/StartOTS_action_<host>.cmd about every second.
 ots_mpd_install_warn_if_ots_running() {
 	local installMode="$1"
-	local now actionFile subsystem runningList="" replacedBinaries=""
+	local now actionFile subsystem host runningList="" replacedBinaries="" hostsOfSubsystem
+	local -A runningHosts=()
 	now=$(date +%s)
 	for actionFile in "$Base"/Data_*/ServiceData/StartOTS_action_*.cmd; do
 		[ -e "$actionFile" ] || continue
@@ -205,7 +206,12 @@ ots_mpd_install_warn_if_ots_running() {
 		[ $(( now - $(stat -c %Y "$actionFile" 2>/dev/null || echo 0) )) -le 10 ] || continue
 		subsystem="${actionFile%/ServiceData/*}"
 		subsystem="${subsystem##*/Data_}"
+		host="${actionFile##*/StartOTS_action_}"
+		host="${host%.cmd}"
+		host="${host%%.*}"
+		host="${host%-data}"
 		[[ " $runningList " == *" $subsystem "* ]] || runningList="$runningList $subsystem"
+		[[ " ${runningHosts[$subsystem]} " == *" $host "* ]] || runningHosts[$subsystem]="${runningHosts[$subsystem]} $host"
 	done
 	[ -z "$runningList" ] && return 0
 	if [ "$installMode" == "incremental" ]; then
@@ -215,9 +221,16 @@ ots_mpd_install_warn_if_ots_running() {
 	else
 		replacedBinaries=" (full install: all packages)"
 	fi
-	echo -e "\033[0;31mWARNING: ots is running in$runningList. The install replaces libraries and programs$replacedBinaries" \
-		"that the running processes have loaded (they can crash), and it can wait for minutes until the other hosts let go" \
-		"of the files. Stop ots first, or restart it after the install.\033[0m"
+	echo -e "\033[0;31mWARNING: ots is running. The install replaces libraries and programs$replacedBinaries that the" \
+		"running processes have loaded (they can crash), and it can wait for minutes until the other hosts let go of the" \
+		"files. Running ots areas and their hosts:"
+	for subsystem in $runningList; do
+		hostsOfSubsystem="$(echo ${runningHosts[$subsystem]} | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+		printf "  %-10s %s\n" "$subsystem" "$hostsOfSubsystem"
+	done
+	echo "To stop them (the same as 'ots -k' in each area), then wait about 10 s:"
+	echo "  for s in$runningList; do echo KILL_ALL > $Base/Data_\$s/ServiceData/StartOTS_action_quit.cmd; done"
+	echo -e "Or press Ctrl-C now and install ('mi') the next time ots is stopped.\033[0m"
 }
 
 ots_mpd_install() {
