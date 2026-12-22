@@ -8,9 +8,9 @@
                                 parameters, and is undone with on)
   options for off/on/delete:    -n dry run, -w accept tree warnings (passed to cfg_udp_edit_group.sh)
 
-Changes save a new DesktopIconTable version and a new Context group key, and activate it. The
-Gateway reads the icons at start: apply with apply_config_reload.sh <fsm> (Shutdown/Startup) or
-restart ots. Check with: gateway_udp_cmd.sh <ip> <gateway UDP port> GetRemoteDesktopIcons
+Changes save a new DesktopIconTable version and a new Context group key, and activate it. No
+restart is needed: the Desktop shows the change after a page refresh, within a couple of minutes
+(verified 2026-12-18 on the Mu2e ots_ops system). Check with: gateway_udp_cmd.sh <ip> <gateway UDP port> GetRemoteDesktopIcons
 
 Prerequisites: source setup_ots.sh; ots running with OTS_CONFIG_UDP_IP/OTS_CONFIG_UDP_PORT; a
 Kerberos ticket for changes.

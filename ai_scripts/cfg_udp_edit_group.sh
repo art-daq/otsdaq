@@ -49,7 +49,8 @@
 #       XDAQApplicationTable/FESupervisor/Status=Off
 #
 # Activation writes $USER_DATA/ServiceData/ActiveTableGroups.cfg of the instance edited only.
-# Restart ots afterwards for Context/Backbone changes. If the result equals an existing
+# Restart ots afterwards for Context/Backbone changes to running processes; DesktopIconTable
+# changes need no restart (refresh the Desktop page). If the result equals an existing
 # group, that group's key is activated instead (no duplicate is saved).
 
 set -e
@@ -231,4 +232,4 @@ echo "Saved group $TARGET key $KEY"
 
 r=$(cfg activateTableGroup groupName="$TARGET" groupKey="$KEY" ignoreWarnings=$IGNW)
 echo "Active $GROUP_TYPE: $(echo "$r" | grep -oP "${GROUP_TYPE}-ActiveGroupName value='\K[^']+" || true) key $(echo "$r" | grep -oP "${GROUP_TYPE}-ActiveGroupKey value='\K[^']+" || true)"
-echo "=== Done. Restart ots for Context/Backbone changes. ==="
+echo "=== Done. Restart ots for Context/Backbone changes to running processes (Desktop icon edits: just refresh the Desktop). ==="

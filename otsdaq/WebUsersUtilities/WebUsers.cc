@@ -1,4 +1,5 @@
 #include "otsdaq/WebUsersUtilities/WebUsers.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
 
 #include <fcntl.h>
@@ -268,8 +269,8 @@ bool WebUsers::xmlRequestOnGateway(cgicc::Cgicc&              cgi,
 HANDLE_ACCESS_FAILURE:
 	// print out return string on failure
 	if(!userInfo.automatedCommand_)
-		__COUT_ERR__ << "Failed request (requestType = " << userInfo.requestType_
-		             << "): " << out->str() << __E__;
+		__COUT_WARN__ << "Failed request (requestType = " << userInfo.requestType_
+		              << "): " << out->str() << __E__;
 	return false;  // access failed
 
 }  // end xmlRequestOnGateway()
@@ -391,8 +392,9 @@ bool WebUsers::checkRequestAccess(cgicc::Cgicc& /*cgi*/,
 	   !userInfo.readOnlyAllowedRequest_)
 	{
 		*out << WebUsers::REQ_NO_PERMISSION_RESPONSE;
-		__COUT_INFO__ << "Read-only user '" << userInfo.username_ << "' (@" << userInfo.ip_
-		              << ") was refused requestType '" << userInfo.requestType_
+		__COUT_INFO__ << "Read-only user '" << userInfo.username_ << "' (@"
+		              << userInfo.ip_ << ") was refused requestType '"
+		              << userInfo.requestType_
 		              << "' because it is not in the ReadOnlyAllowedRequestTypes of this "
 		                 "supervisor."
 		              << __E__;
@@ -512,9 +514,9 @@ bool WebUsers::isNeverLogoutUserId(uint64_t uid)
 ///	save active sessions structure so that they can survive restart
 void WebUsers::saveActiveSessions()
 {
-	saveSessionsToFile((std::string)WEB_LOGIN_DB_PATH +
-	                       (std::string)USERS_ACTIVE_SESSIONS_FILE,
-	                   false /*onlyNeverLogoutSessions*/);
+	saveSessionsToFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE,
+	    false /*onlyNeverLogoutSessions*/);
 }  // end saveActiveSessions()
 
 //==============================================================================
@@ -523,9 +525,9 @@ void WebUsers::saveActiveSessions()
 ///	(this file is kept up to date, and is not cleared after loading)
 void WebUsers::saveNeverLogoutSessions()
 {
-	saveSessionsToFile((std::string)WEB_LOGIN_DB_PATH +
-	                       (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
-	                   true /*onlyNeverLogoutSessions*/);
+	saveSessionsToFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
+	    true /*onlyNeverLogoutSessions*/);
 }  // end saveNeverLogoutSessions()
 
 //==============================================================================
@@ -571,16 +573,16 @@ void WebUsers::saveSessionsToFile(const std::string& fileName,
 ///	load active sessions structure so that they can survive restart
 void WebUsers::loadActiveSessions()
 {
-	loadSessionsFromFile((std::string)WEB_LOGIN_DB_PATH +
-	                         (std::string)USERS_ACTIVE_SESSIONS_FILE,
-	                     false /*onlyNeverLogoutSessions*/,
-	                     true /*clearFileAfterLoading*/);
+	loadSessionsFromFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_ACTIVE_SESSIONS_FILE,
+	    false /*onlyNeverLogoutSessions*/,
+	    true /*clearFileAfterLoading*/);
 
 	// the sessions of never-logout users survive any restart (not only a relaunch from the Gateway)
-	loadSessionsFromFile((std::string)WEB_LOGIN_DB_PATH +
-	                         (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
-	                     true /*onlyNeverLogoutSessions*/,
-	                     false /*clearFileAfterLoading*/);
+	loadSessionsFromFile(
+	    (std::string)WEB_LOGIN_DB_PATH + (std::string)USERS_NEVER_LOGOUT_SESSIONS_FILE,
+	    true /*onlyNeverLogoutSessions*/,
+	    false /*clearFileAfterLoading*/);
 	saveNeverLogoutSessions();  // drop entries that no longer qualify
 }  // end loadActiveSessions()
 
@@ -1377,8 +1379,8 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
 	// search login sessions for uuid
 	if((i = searchLoginSessionDatabaseForUUID(uuid)) == NOT_FOUND_IN_DATABASE)
 	{
-		__COUT_ERR__ << "Login attempt failed. Session uuid '" << uuid
-		             << "' is not found or inactive." << __E__;
+		__COUT_WARN__ << "Login attempt failed. Session uuid '" << uuid
+		              << "' is not found or inactive." << __E__;
 		newAccountCode = "1";  // to indicate uuid was not found
 
 		incrementIpBlacklistCount(ip);  // increment ip blacklist counter
@@ -2771,9 +2773,41 @@ bool WebUsers::cookieCodeIsActiveForRequest(
 			{
 				uint32_t cookieErrorCount =
 				    ipBlacklistCounts_.count(ip) ? ipBlacklistCounts_[ip] : 0;
-				if(cookieErrorCount <= 1 || cookieErrorCount % 100 == 0)
-					__COUT_ERR__ << "Cookie code not found (ip=" << ip
-					             << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				// Note: an expired or unknown login is not an error of ots, so this is not
+				//	at Error level. For ip "0" (the check of a remote login, see
+				//	incrementIpBlacklistCount) the occurrences are not counted, so the
+				//	message would repeat at every check: keep it at Info level.
+				if(ip == "0")
+					__COUT_INFO__ << "Cookie code not found (ip=" << ip
+					              << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				else
+				{
+					// A browser tab with an expired login repeats this at every poll, and the
+					//	occurrences are only counted with the ip blacklist enabled (and are cleared
+					//	by any valid login from the same ip, e.g. of a proxy): warn at most once
+					//	every 10 minutes for each ip.
+					static std::mutex                    lastWarnMutex;
+					static std::map<std::string, time_t> lastWarnTimes;
+					bool                                 warn = false;
+					{
+						std::lock_guard<std::mutex> lock(lastWarnMutex);
+						time_t&                     lastWarnTime = lastWarnTimes[ip];
+						if(time(0) - lastWarnTime >= 10 * 60)
+						{
+							lastWarnTime = time(0);
+							warn         = true;
+						}
+					}
+					if(warn)
+						__COUT_WARN__
+						    << "Cookie code not found (ip=" << ip
+						    << ", occurrences=" << cookieErrorCount
+						    << "). Repeats from this ip are not reported for 10 minutes."
+						    << __E__;
+					else
+						__COUTT__ << "Cookie code not found (ip=" << ip
+						          << ", occurrences=" << cookieErrorCount << ")" << __E__;
+				}
 			}
 			cookieCode = REQ_NO_LOGIN_RESPONSE;
 
@@ -2878,8 +2912,7 @@ void WebUsers::cleanupExpiredEntries(std::vector<std::string>* loggedOutUsername
 	//	(the sessions of never-logout users do not expire; if the designation is removed
 	//	from the account, then the normal expiration applies here)
 	for(i = 0; i < ActiveSessions_.size(); ++i)
-		if(ActiveSessions_[i].startTime_ + ACTIVE_SESSION_EXPIRATION_TIME <=
-		       time(0) &&
+		if(ActiveSessions_[i].startTime_ + ACTIVE_SESSION_EXPIRATION_TIME <= time(0) &&
 		   !isNeverLogoutUserId(ActiveSessions_[i].userId_))  // expired
 		{
 			// timeinfo = localtime (&(tmpt=ActiveSessionStartTimeVector[i]));
@@ -4125,8 +4158,8 @@ bool WebUsers::setUserWithLock(uint64_t actingUid, bool lock, const std::string&
 		   WebUsers::isReadOnlyForGroups(Users_[targetUserIndex].permissions_))
 		{
 			__COUT_ERR__ << "User '" << actingUser << "' tried to lock for user '"
-			             << username
-			             << "' which is a read-only account. Not allowed." << __E__;
+			             << username << "' which is a read-only account. Not allowed."
+			             << __E__;
 			return false;
 		}
 
@@ -4520,6 +4553,28 @@ void WebUsers::addSystemMessage(const std::vector<std::string>& targetUsers,
 	__COUT_INFO__ << __SYSTEM_ALERT_PREAMBLE__
 	              << StringMacros::vectorToString(targetUsers)
 	              << "': " << (subject.empty() ? "" : subject + ": ") << message << __E__;
+
+	// publish the system message to Kafka (if enabled)
+	//	kind: report (shown as the large red error box), user (from a user), or system
+	{
+		std::string kind = "system";
+		if(message.find("[REPORT]") != std::string::npos ||
+		   subject.find("[REPORT]") != std::string::npos)
+			kind = "report";
+		else if(message.find("[USER]") != std::string::npos ||
+		        subject.find("[USER]") != std::string::npos)
+			kind = "user";
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::SYSTEM,
+		    "systemMessage",
+		    {{"kind", kind},
+		     {"targets", StringMacros::vectorToString(targetUsers)},
+		     {"subject", subject},
+		     {"email", doEmail ? "true" : "false"}},
+		    message,
+		    StringMacros::vectorToString(targetUsers) + "|" + subject + "|" +
+		        message /*dedupKey*/);
+	}
 
 	systemMessageCleanup();
 

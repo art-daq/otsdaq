@@ -3,6 +3,7 @@
 #include "otsdaq/Macros/CoutMacros.h"
 #include "otsdaq/MessageFacility/ITRACEController.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/SOAPUtilities/SOAPCommand.h"
 #include "otsdaq/SOAPUtilities/SOAPUtilities.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
@@ -1703,6 +1704,8 @@ try
 										         << __E__;
 										theSupervisor->remoteGatewayApps_.push_back(
 										    remoteApps[r]);
+										theSupervisor->applySavedRemoteGatewaySettings(
+										    theSupervisor->remoteGatewayApps_.back());
 									}
 								}  //end handle copy into primary gateway structure of updated info
 
@@ -2586,6 +2589,8 @@ try
 									         << "' to Gateway app list." << __E__;
 									theSupervisor->remoteGatewayApps_.push_back(
 									    remoteGatewayApp);
+									theSupervisor->applySavedRemoteGatewaySettings(
+									    theSupervisor->remoteGatewayApps_.back());
 								}
 							}  //end copy over updated status info, if in correct thread role
 
@@ -5410,7 +5415,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					       &userWithLock,
 					       &userSessionIndex))
 					{
-						__COUT_ERR__ << "Remote login failed!" << __E__;
+						// e.g. the login expired, or was made before this Gateway was restarted
+						__COUT_INFO__ << "Remote login failed!" << __E__;
 						sock.acknowledge("0", false /* verbose */);
 						continue;
 					}
@@ -6248,6 +6254,18 @@ void GatewaySupervisor::makeSystemLogEntry(const std::string& entryText,
 	__COUT__ << "Making System Logbook Entry: " << entryText << __E__;
 	if(subjectText.size())
 		__COUTV__(subjectText);
+
+	// publish the system logbook entry to Kafka (if enabled)
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ACTIONS,
+	    "logbook",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"subject", subjectText},
+	     {"state", theStateMachine_.getCurrentStateName()},
+	     {"runNumber", activeStateMachineRunNumber_},
+	     {"runAlias", activeStateMachineRunAlias_},
+	     {"configAlias", activeStateMachineConfigurationAlias_}},
+	    entryText);
 	lastLogbookEntry_     = entryText;
 	lastLogbookEntryTime_ = time(0);
 
@@ -6552,6 +6570,25 @@ void GatewaySupervisor::stateMachineXgiHandler(xgi::Input* in, xgi::Output* out)
 	fsmWindowName             = StringMacros::decodeURIComponent(fsmWindowName);
 	std::string currentState  = theStateMachine_.getCurrentStateName();
 
+	// publish the state machine command and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    false /*automated*/,
+	    [&xmlOut]() {
+		    std::string err = xmlOut.getMatchingValue("Error");
+		    return err.size() ? err
+		                      : xmlOut.getMatchingValue("state_transition_attempted_err");
+	    });
+	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
+	kafkaRecord.addField("command", command);
+	kafkaRecord.addField("fsmName", fsmName);
+	kafkaRecord.addField("fromState", currentState);
+
 	// the Iterator command handler takes one parameter; for an experiment plugin
 	// command pack "<plugin>:<pluginCommand>" into it (see Iterator::handlePluginCommand)
 	std::string iteratorParameter = fsmWindowName;
@@ -6650,12 +6687,17 @@ try
 	__COUTV__(StringMacros::vectorToString(commandParameters));
 
 	//check if logEntry is in parameters
+	//	Note: there it is URI encoded, as sent by the top-level Gateway, so it is decoded here,
+	//	as the top-level Gateway decodes the logEntry of the user (e.g. for the run comment,
+	//	the logbook, and the log entry forwarded to the next level of remote subsystems)
+	bool logEntryIsFromParameters = false;
 	if(!logEntry.size() && commandParameters.size() &&
 	   commandParameters.back().find(COMMAND_PARAM_LOG_ENTRY_PREAMBLE) == 0 &&
 	   commandParameters.back().size() > COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size())
 	{
-		logEntry =
-		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size());
+		logEntry = StringMacros::decodeURIComponent(
+		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		logEntryIsFromParameters = true;
 		__COUTV__(logEntry);
 	}
 
@@ -6906,6 +6948,33 @@ try
 	}
 
 	setLastLogEntry(command, logEntry);
+
+	// publish the state machine transition attempt to Kafka (if enabled)
+	//	Note: a log entry that arrived in the command parameters (i.e. from the top-level
+	//	Gateway) is URI encoded, so it is decoded here to be published as plain text
+	{
+		std::vector<std::string> kafkaCommandParameters = commandParameters;
+		if(logEntryIsFromParameters)
+			kafkaCommandParameters.back() =
+			    COMMAND_PARAM_LOG_ENTRY_PREAMBLE +
+			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
+			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		// the message is the log entry of the user, or else what was requested, e.g. "Configure from Halted"
+		std::string kafkaMessage = logEntry;  // already decoded
+		if(kafkaMessage == "")
+			kafkaMessage = command + " from " + currentState;
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::ACTIONS,
+		    "transition",
+		    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+		     {"command", command},
+		     {"fsmName", fsmName},
+		     {"fsmWindowName", fsmWindowName},
+		     {"fromState", currentState},
+		     {"user", username},
+		     {"commandParameters", StringMacros::vectorToString(kafkaCommandParameters)}},
+		    kafkaMessage);
+	}
 
 	SOAPParameters parameters;
 	if(command == RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
@@ -8182,6 +8251,21 @@ void GatewaySupervisor::enteringError(toolbox::Event::Reference event)
 	__COUT_ERR__ << "\n" << ss.str();
 
 	theStateMachine_.setErrorMessage(ss.str());
+
+	// publish the failed transition to Kafka (if enabled). The state machine request already
+	//	returned without error when the transition started, so the user sees this failure
+	//	(red box) only through the state machine status polling.
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ERROR,
+	    "transitionError",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"fsmName", activeStateMachineName_},
+	     {"fsmWindowName", activeStateMachineWindowName_},
+	     {"fromState", theStateMachine_.getStateName(failedEvent.getFromState())},
+	     {"toState", theStateMachine_.getStateName(failedEvent.getToState())},
+	     {"user", stateMachineTransitionUsername_},
+	     {"asynchronous", asyncFailureIdentified ? "1" : "0"}},
+	    ss.str());
 
 	if(!asyncFailureIdentified && theStateMachine_.getCurrentStateName() ==
 	                                  RunControlStateMachine::FAILED_STATE_NAME)
@@ -11515,7 +11599,8 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 		std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
 		broadcastIncludedRemoteGatewayNames_.clear();
 		for(const auto& remoteGatewayApp : remoteGatewayApps_)
-			if(remoteGatewayApp.fsm_included)
+			if(remoteGatewayApp.fsm_included &&
+			   remoteGatewayApp.fsm_mode != RemoteGatewayInfo::FSM_ModeTypes::IgnoreFSM)
 				broadcastIncludedRemoteGatewayNames_.insert(remoteGatewayApp.fullName);
 	}
 
@@ -13826,6 +13911,18 @@ try
 	if(!theWebUsers_.xmlRequestOnGateway(cgiIn, out, &xmlOut, userInfo))
 		return;  // access failed
 
+	// publish user action and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    userInfo.automatedCommand_,
+	    [&xmlOut]() { return xmlOut.getMatchingValue("Error"); });
+	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
+
 	// RequestType Commands:
 	// getSettings
 	// setSettings
@@ -15603,7 +15700,11 @@ try
 						        ? RemoteGatewayInfo::FSM_ModeTypes::DoNotHalt
 						        : (setValue == "Only Configure"
 						               ? RemoteGatewayInfo::FSM_ModeTypes::OnlyConfigure
-						               : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM);
+						               : (setValue == "Ignore FSM"
+						                      ? RemoteGatewayInfo::FSM_ModeTypes::
+						                            IgnoreFSM
+						                      : RemoteGatewayInfo::FSM_ModeTypes::
+						                            Follow_FSM));
 				}
 
 			if(!changedSomething)
@@ -16986,8 +17087,7 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 	__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
 	         << " target subsystem(s) to reboot..." << __E__;
 
-	__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..."
-	         << __E__;
+	__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..." << __E__;
 
 	std::vector<std::string>    notFoundSubsystems;
 	std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
@@ -17009,8 +17109,7 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 				commandSs << ";" << remoteGatewayApp.instanceHost;
 				size_t i = remoteGatewayApp.instancePath.rfind('/');
 				if(i != std::string::npos)
-					commandSs << ";"
-					          << remoteGatewayApp.instancePath.substr(0, i);
+					commandSs << ";" << remoteGatewayApp.instancePath.substr(0, i);
 				else
 					commandSs << ";" << remoteGatewayApp.instancePath;
 				commandSs << ";"
@@ -17022,18 +17121,16 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 				__COUT__ << "gatewayLaunchOTSInstance: about to call "
 				            "launchStartOneServerCommand"
 				         << " for subsystem '" << targetSubsystem
-				         << "' targeting context '" << getContextUID() << "'"
-				         << __E__;
+				         << "' targeting context '" << getContextUID() << "'" << __E__;
 
 				GatewaySupervisor::launchStartOneServerCommand(
 				    commandSs.str(),
 				    CorePropertySupervisorBase::theConfigurationManager_,
 				    getContextUID());
 
-				__COUT__
-				    << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
-				       "returned"
-				    << " for subsystem '" << targetSubsystem << "'" << __E__;
+				__COUT__ << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
+				            "returned"
+				         << " for subsystem '" << targetSubsystem << "'" << __E__;
 
 				remoteGatewayApp.command          = "Reboot";
 				remoteGatewayApp.appInfo.status   = "Rebooting... ";
@@ -17045,16 +17142,15 @@ void GatewaySupervisor::launchRemoteSubsystemInstances(
 			notFoundSubsystems.push_back(targetSubsystem);
 	}
 
-	__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, "
-	         << notFoundSubsystems.size() << " not found" << __E__;
+	__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, " << notFoundSubsystems.size()
+	         << " not found" << __E__;
 
 	if(!notFoundSubsystems.empty())
 	{
 		__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
 		for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
 		    ++notFoundIndex)
-			ss << (notFoundIndex ? "', '" : "")
-			   << notFoundSubsystems[notFoundIndex];
+			ss << (notFoundIndex ? "', '" : "") << notFoundSubsystems[notFoundIndex];
 		ss << "' attempted!" << __E__;
 		__SUP_SS_THROW__;
 	}
@@ -18278,7 +18374,9 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 		        ? RemoteGatewayInfo::FSM_ModeTypes::DoNotHalt
 		        : (values[1] == "Only Configure"
 		               ? RemoteGatewayInfo::FSM_ModeTypes::OnlyConfigure
-		               : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM);
+		               : (values[1] == "Ignore FSM"
+		                      ? RemoteGatewayInfo::FSM_ModeTypes::IgnoreFSM
+		                      : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM));
 		remoteGateways[i].fsm_included = values[2] == "1" ? true : false;
 		if(values.size() > 3)
 			remoteGateways[i].selected_config_alias = values[3];
@@ -18293,6 +18391,40 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 
 	settingsFile.close();
 }  //end loadRemoteGatewaySettings()
+
+//==============================================================================
+/// applySavedRemoteGatewaySettings
+///	For a Remote Gateway that is added to the list while running (e.g. after its Desktop
+///	Icon was edited, or its status came back): take the FSM mode, the include setting and
+///	the configuration alias from the settings file, instead of the defaults (included,
+///	Follow FSM) of a new entry.
+void GatewaySupervisor::applySavedRemoteGatewaySettings(
+    GatewaySupervisor::RemoteGatewayInfo& remoteGateway) const
+{
+	try
+	{
+		std::vector<GatewaySupervisor::RemoteGatewayInfo> savedRemoteGateways;
+		loadRemoteGatewaySettings(savedRemoteGateways);
+		for(const auto& saved : savedRemoteGateways)
+			if(saved.appInfo.name == remoteGateway.appInfo.name)
+			{
+				remoteGateway.fsm_mode     = saved.fsm_mode;
+				remoteGateway.fsm_included = saved.fsm_included;
+				if(saved.selected_config_alias != "")
+					remoteGateway.selected_config_alias = saved.selected_config_alias;
+				__SUP_COUT_INFO__ << "Applied saved settings to Remote Gateway '"
+				                  << remoteGateway.appInfo.name
+				                  << "': " << remoteGateway.getFsmMode()
+				                  << ", included=" << remoteGateway.fsm_included << __E__;
+				return;
+			}
+	}
+	catch(const std::exception& e)
+	{
+		__SUP_COUT_WARN__ << "Could not apply saved settings to Remote Gateway '"
+		                  << remoteGateway.appInfo.name << "': " << e.what() << __E__;
+	}
+}  //end applySavedRemoteGatewaySettings()
 
 //==============================================================================
 void GatewaySupervisor::saveRemoteGatewaySettings() const

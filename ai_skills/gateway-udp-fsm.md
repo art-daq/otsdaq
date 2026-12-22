@@ -70,7 +70,7 @@ chunks, so a client must keep receiving until it sees `</ROOT>`. A single
 | `GetStateMachineNames` | XML `<fsm value='...'/>` per FSM name |
 | `GetRemoteAppStatus` | XML: per supervisor, in order, `name`, `id`, `status`, `time`, `stale`, ..., `progress`, `detail`, ..., `class` |
 | `GetRemoteGatewayStatusXML` | same data, one `<supervisor .../>` element each |
-| `GetRemoteDesktopIcons` | the Desktop icon list as the Gateway loaded it (comma separated: ..., caption, alt text, permission, unique, image, window URL with `?urn=<LID>`, folder, ...); use it to confirm a new icon after a restart |
+| `GetRemoteDesktopIcons` | the Desktop icon list as the Gateway loaded it (comma separated: ..., caption, alt text, permission, unique, image, window URL with `?urn=<LID>`, folder, ...); use it to confirm a new icon after activating its Context group (no restart needed, verified 2026-12-18 on the Mu2e ots_ops system) |
 | `LaunchSubsystem,<subsystem>[,<subsystem>...]` | relaunch the named remote subsystems in normal mode; `Done`, or an error text (see below) |
 | `<FSMName>,<Command>[,<param>...]` | FSM transition (reply only if acks enabled) |
 
@@ -240,6 +240,10 @@ Which restart a change needs is in "Applying Active Context changes" below.
 
 Three ways to make running processes follow a newly activated Context group. They renew
 different things; pick the lightest one that covers the change.
+
+**Desktop icons need none of them:** a `DesktopIconTable` change shows on the Desktop after a page
+refresh, within a couple of minutes of `activateTableGroup` (verified 2026-12-18 on the Mu2e ots_ops system; see
+`configgui-udp.md`, "Desktop icons").
 
 ### How to run each
 
