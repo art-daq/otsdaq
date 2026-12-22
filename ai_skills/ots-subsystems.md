@@ -121,8 +121,8 @@ added 2026-12-10, not seen running yet).
 not in the demo Context; add it with
 `../ai_scripts/add_desktop_icon.sh -w subsystemlaunch` (link to the Gateway, LID 200, no
 `fsm_name` so the page offers a Run Type dropdown kept on the gateway in
-`ServiceData/SubsystemLaunchRunType.txt`), then restart the top level. App Status (`add_desktop_icon.sh -w
-appstatus`) also lists remote subsystems.
+`ServiceData/SubsystemLaunchRunType.txt`), then refresh the Desktop page: the icon shows within a couple of minutes, no
+restart needed (see `configgui-udp.md`, "Desktop icons"). App Status (`add_desktop_icon.sh -w appstatus`) also lists remote subsystems.
 
 ## Creating a new instance from an existing one (recipe)
 

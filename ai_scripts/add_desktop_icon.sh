@@ -33,7 +33,8 @@
 # The icon record UID is generatedIcon<caption letters and digits>, like the GUI. An icon
 # with that UID already in the group is refused (no duplicates).
 #
-# Icons are read by the Gateway at startup: restart ots afterwards. Check with
+# No restart needed: the Desktop shows the icon after a page refresh, within a couple of minutes
+# (verified 2026-12-18 on the Mu2e ots_ops system). Check with
 #   gateway_udp_cmd.sh <ip> <gateway UDP port> GetRemoteDesktopIcons | grep "<caption>"
 
 set -e
@@ -195,4 +196,4 @@ echo "Active Context key: $(echo "$ACT" | grep -oP "Context-ActiveGroupKey value
 
 echo
 echo "=== Done: '$CAPTION' icon added in $GROUP_NAME key $NEW_KEY ==="
-echo "Restart ots for the Desktop to show it."
+echo "Refresh the Desktop page: the icon shows within a couple of minutes (no ots restart needed)."
