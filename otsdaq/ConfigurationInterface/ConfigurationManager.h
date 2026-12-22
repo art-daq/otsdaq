@@ -121,6 +121,8 @@ class ConfigurationManager
 	static const uint8_t METADATA_COL_TIMESTAMP;
 
 	static const std::string CONTEXT_SUBSYSTEM_OPTIONAL_TABLE;
+	static const std::string CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME;
+	static const std::string CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME;
 	static const std::string UNKNOWN_INFO;
 	static const std::string UNKNOWN_TIME;
 
@@ -143,6 +145,7 @@ class ConfigurationManager
 	// clang-format off
 
 	static const std::set<std::string>& getFixedContextMemberNames	(void);
+	static const std::set<std::string>& getOptionalContextMemberNames(void);
 	static const std::set<std::string>& getBackboneMemberNames		(void);
 	static const std::set<std::string>& getIterateMemberNames		(void);
 	const std::set<std::string>& 		getActiveContextMemberNames	(void);
@@ -374,7 +377,9 @@ class ConfigurationManager
 	std::mutex    										metaDataTableMutex_;
 
 	static const std::set<std::string>
-	    fixedContextMemberNames_;  ///< list of context members (not including optiona context tables)
+	    fixedContextMemberNames_;  ///< list of required context members: built-in tables plus the tables listed in CONTEXT_ADDITIONAL_REQUIRED_TABLES_FILENAME (not including optional context tables)
+	static const std::set<std::string>
+	    optionalContextMemberNames_;  ///< list of optional context members: built-in table plus the tables listed in CONTEXT_ADDITIONAL_OPTIONAL_TABLES_FILENAME. A Context group is valid with or without them
 	static const std::set<std::string>
 	    backboneMemberNames_;                                ///< list of backbone members
 	static const std::set<std::string> iterateMemberNames_;  ///< list of iterate members

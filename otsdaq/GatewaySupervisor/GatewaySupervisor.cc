@@ -3,6 +3,7 @@
 #include "otsdaq/Macros/CoutMacros.h"
 #include "otsdaq/MessageFacility/ITRACEController.h"
 #include "otsdaq/MessageFacility/MessageFacility.h"
+#include "otsdaq/MessageFacility/OtsKafkaPublisher.h"
 #include "otsdaq/SOAPUtilities/SOAPCommand.h"
 #include "otsdaq/SOAPUtilities/SOAPUtilities.h"
 #include "otsdaq/XmlUtilities/HttpXmlDocument.h"
@@ -31,6 +32,9 @@
 #include <cinttypes>  // PRIu64/SCNu64: uint64_t is not long on 32-bit ARM
 #include <sstream>
 
+#ifndef OTS_MAXLITE
+#include <curl/curl.h>  // no longer used by the Single Sign-On code (the Gateway does not call the website)
+#endif
 #include <dirent.h>    // for opendir, readdir (find most recent FSM last alias file)
 #include <sys/stat.h>  // for mkdir
 #include <algorithm>
@@ -40,6 +44,8 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>  // std::setw etc.
+#include <map>      // for OIDC state store
+#include <mutex>    // for OIDC state store
 #include <thread>   // std::this_thread::sleep_for
 
 using namespace ots;
@@ -165,6 +171,8 @@ GatewaySupervisor::GatewaySupervisor(xdaq::ApplicationStub* s)
 	          "StateMachineIterationBreakpoint");
 	xgi::bind(this, &GatewaySupervisor::tooltipRequest, "TooltipRequest");
 	xgi::bind(this, &GatewaySupervisor::XGI_Turtle, "XGI_Turtle");
+	xgi::bind(this, &GatewaySupervisor::oidcLogin, "OIDCLogin");
+	xgi::bind(this, &GatewaySupervisor::oidcCallback, "OIDCCallback");
 
 	xoap::bind(this,
 	           &GatewaySupervisor::supervisorCookieCheck,
@@ -1696,6 +1704,8 @@ try
 										         << __E__;
 										theSupervisor->remoteGatewayApps_.push_back(
 										    remoteApps[r]);
+										theSupervisor->applySavedRemoteGatewaySettings(
+										    theSupervisor->remoteGatewayApps_.back());
 									}
 								}  //end handle copy into primary gateway structure of updated info
 
@@ -2579,6 +2589,8 @@ try
 									         << "' to Gateway app list." << __E__;
 									theSupervisor->remoteGatewayApps_.push_back(
 									    remoteGatewayApp);
+									theSupervisor->applySavedRemoteGatewaySettings(
+									    theSupervisor->remoteGatewayApps_.back());
 								}
 							}  //end copy over updated status info, if in correct thread role
 
@@ -4397,6 +4409,9 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					       "<groupName>,<groupKey>,<comment>...],<author> - all fields "
 					       "URI-encoded; saves and activates a new Backbone"
 					    << "\n"
+					    << "LaunchSubsystem,<subsystem>[,<subsystem>...] - relaunches "
+					       "the named remote subsystems of this Gateway in normal mode"
+					    << "\n"
 					    << "FiniteStateMachineName,Command,Parameter(s)"
 					    << "\n";
 
@@ -5286,6 +5301,19 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					sock.acknowledge(out.str(), false /* verbose */);
 					continue;
 				}
+				if(buffer.find("LaunchSubsystem,") == 0)
+				{
+					// LaunchSubsystem,<subsystem>[,<subsystem>...]
+					//	relaunch the named remote subsystems in normal mode
+					//	(same as the web request gatewayLaunchOTSInstance)
+					std::string targetSubsystemCsvList =
+					    buffer.substr(std::string("LaunchSubsystem,").size());
+					__COUT_WARN__ << "Remote request to launch subsystem(s): "
+					              << targetSubsystemCsvList << __E__;
+					theSupervisor->launchRemoteSubsystemInstances(targetSubsystemCsvList);
+					sock.acknowledge("Done", false /* verbose */);
+					continue;
+				}  //end LaunchSubsystem
 				if(buffer.find("ResetConsoleCounts") == 0)
 				{
 					__COUT__ << "Remote request to reset Console Counts..." << __E__;
@@ -5387,7 +5415,8 @@ void GatewaySupervisor::StateChangerWorkLoop(GatewaySupervisor* theSupervisor,
 					       &userWithLock,
 					       &userSessionIndex))
 					{
-						__COUT_ERR__ << "Remote login failed!" << __E__;
+						// e.g. the login expired, or was made before this Gateway was restarted
+						__COUT_INFO__ << "Remote login failed!" << __E__;
 						sock.acknowledge("0", false /* verbose */);
 						continue;
 					}
@@ -6225,6 +6254,18 @@ void GatewaySupervisor::makeSystemLogEntry(const std::string& entryText,
 	__COUT__ << "Making System Logbook Entry: " << entryText << __E__;
 	if(subjectText.size())
 		__COUTV__(subjectText);
+
+	// publish the system logbook entry to Kafka (if enabled)
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ACTIONS,
+	    "logbook",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"subject", subjectText},
+	     {"state", theStateMachine_.getCurrentStateName()},
+	     {"runNumber", activeStateMachineRunNumber_},
+	     {"runAlias", activeStateMachineRunAlias_},
+	     {"configAlias", activeStateMachineConfigurationAlias_}},
+	    entryText);
 	lastLogbookEntry_     = entryText;
 	lastLogbookEntryTime_ = time(0);
 
@@ -6529,6 +6570,25 @@ void GatewaySupervisor::stateMachineXgiHandler(xgi::Input* in, xgi::Output* out)
 	fsmWindowName             = StringMacros::decodeURIComponent(fsmWindowName);
 	std::string currentState  = theStateMachine_.getCurrentStateName();
 
+	// publish the state machine command and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    false /*automated*/,
+	    [&xmlOut]() {
+		    std::string err = xmlOut.getMatchingValue("Error");
+		    return err.size() ? err
+		                      : xmlOut.getMatchingValue("state_transition_attempted_err");
+	    });
+	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
+	kafkaRecord.addField("command", command);
+	kafkaRecord.addField("fsmName", fsmName);
+	kafkaRecord.addField("fromState", currentState);
+
 	// the Iterator command handler takes one parameter; for an experiment plugin
 	// command pack "<plugin>:<pluginCommand>" into it (see Iterator::handlePluginCommand)
 	std::string iteratorParameter = fsmWindowName;
@@ -6627,12 +6687,17 @@ try
 	__COUTV__(StringMacros::vectorToString(commandParameters));
 
 	//check if logEntry is in parameters
+	//	Note: there it is URI encoded, as sent by the top-level Gateway, so it is decoded here,
+	//	as the top-level Gateway decodes the logEntry of the user (e.g. for the run comment,
+	//	the logbook, and the log entry forwarded to the next level of remote subsystems)
+	bool logEntryIsFromParameters = false;
 	if(!logEntry.size() && commandParameters.size() &&
 	   commandParameters.back().find(COMMAND_PARAM_LOG_ENTRY_PREAMBLE) == 0 &&
 	   commandParameters.back().size() > COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size())
 	{
-		logEntry =
-		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size());
+		logEntry = StringMacros::decodeURIComponent(
+		    commandParameters.back().substr(COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		logEntryIsFromParameters = true;
 		__COUTV__(logEntry);
 	}
 
@@ -6768,6 +6833,20 @@ try
 	}
 
 	/////////////////
+	// Iterator plugin ownership (do here because remote commands bypass
+	//	stateMachineXgiHandler and therefore the Iterator command handler): while a
+	//	plugin is touching hardware, no DAQ transition may run, local or from a parent.
+	if(theIterator_.isPluginBlockingTransitions())
+	{
+		__SS__ << "Error - Can not accept '" << command
+		       << "' because an Iterator plugin owns the Iterator and may be accessing "
+		          "hardware. Stop the plugin first (iteratePluginCommand ... Stop) and "
+		          "wait for the Iterator to report Inactive."
+		       << __E__;
+		__SS_THROW__;
+	}
+
+	/////////////////
 	// Validate FSM name (do here because remote commands bypass stateMachineXgiHandler)
 	//	if fsm name != active fsm name
 	//		only allow, if current state is halted, init, or configured
@@ -6869,6 +6948,33 @@ try
 	}
 
 	setLastLogEntry(command, logEntry);
+
+	// publish the state machine transition attempt to Kafka (if enabled)
+	//	Note: a log entry that arrived in the command parameters (i.e. from the top-level
+	//	Gateway) is URI encoded, so it is decoded here to be published as plain text
+	{
+		std::vector<std::string> kafkaCommandParameters = commandParameters;
+		if(logEntryIsFromParameters)
+			kafkaCommandParameters.back() =
+			    COMMAND_PARAM_LOG_ENTRY_PREAMBLE +
+			    StringMacros::decodeURIComponent(kafkaCommandParameters.back().substr(
+			        COMMAND_PARAM_LOG_ENTRY_PREAMBLE.size()));
+		// the message is the log entry of the user, or else what was requested, e.g. "Configure from Halted"
+		std::string kafkaMessage = logEntry;  // already decoded
+		if(kafkaMessage == "")
+			kafkaMessage = command + " from " + currentState;
+		OtsKafkaPublisher::getInstance().publish(
+		    OtsKafkaPublisher::Topic::ACTIONS,
+		    "transition",
+		    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+		     {"command", command},
+		     {"fsmName", fsmName},
+		     {"fsmWindowName", fsmWindowName},
+		     {"fromState", currentState},
+		     {"user", username},
+		     {"commandParameters", StringMacros::vectorToString(kafkaCommandParameters)}},
+		    kafkaMessage);
+	}
 
 	SOAPParameters parameters;
 	if(command == RunControlStateMachine::CONFIGURE_TRANSITION_NAME)
@@ -8145,6 +8251,21 @@ void GatewaySupervisor::enteringError(toolbox::Event::Reference event)
 	__COUT_ERR__ << "\n" << ss.str();
 
 	theStateMachine_.setErrorMessage(ss.str());
+
+	// publish the failed transition to Kafka (if enabled). The state machine request already
+	//	returned without error when the transition started, so the user sees this failure
+	//	(red box) only through the state machine status polling.
+	OtsKafkaPublisher::getInstance().publish(
+	    OtsKafkaPublisher::Topic::ERROR,
+	    "transitionError",
+	    {{"source", CorePropertySupervisorBase::getSupervisorUID()},
+	     {"fsmName", activeStateMachineName_},
+	     {"fsmWindowName", activeStateMachineWindowName_},
+	     {"fromState", theStateMachine_.getStateName(failedEvent.getFromState())},
+	     {"toState", theStateMachine_.getStateName(failedEvent.getToState())},
+	     {"user", stateMachineTransitionUsername_},
+	     {"asynchronous", asyncFailureIdentified ? "1" : "0"}},
+	    ss.str());
 
 	if(!asyncFailureIdentified && theStateMachine_.getCurrentStateName() ==
 	                                  RunControlStateMachine::FAILED_STATE_NAME)
@@ -11478,7 +11599,8 @@ void GatewaySupervisor::broadcastMessage(xoap::MessageReference message)
 		std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
 		broadcastIncludedRemoteGatewayNames_.clear();
 		for(const auto& remoteGatewayApp : remoteGatewayApps_)
-			if(remoteGatewayApp.fsm_included)
+			if(remoteGatewayApp.fsm_included &&
+			   remoteGatewayApp.fsm_mode != RemoteGatewayInfo::FSM_ModeTypes::IgnoreFSM)
 				broadcastIncludedRemoteGatewayNames_.insert(remoteGatewayApp.fullName);
 	}
 
@@ -12723,6 +12845,542 @@ void GatewaySupervisor::broadcastMessageToRemoteGatewaysComplete(
 	         << " remote gateway(s) command = " << command << __E__;
 }  // end broadcastMessageToRemoteGatewaysComplete()
 
+#ifndef OTS_MAXLITE  // Single Sign-On is not in the maxlite build
+//==============================================================================
+// Single Sign-On (SSO) support
+//
+// A user who is logged in to Single Sign-On at the Single Sign-On website gets in as an
+// existing ots account. The Gateway never calls the website: everything goes through the
+// user's browser, and the website's answer carries an HMAC-SHA256 made with a secret that only
+// the website and this Gateway have (from the registration done in wiz mode, see
+// WizardSupervisor.cc), so the user cannot make up or change the answer.
+//
+//  - oidcLogin    : sends the browser to authorize.php of the website, with a one-time state
+//  - oidcCallback : checks the state, the expiry time and the HMAC of the answer, then lets
+//                   the user in as the ots account matched by email or username.
+//
+// These are not settings, they are always worked out by the Gateway:
+//     service address = https://otsdaq-dev.fnal.gov/deployment-login
+//                       (the environment variable OTS_SSO_SERVICE_URL, when set, replaces it)
+//     login address   = <service address>/authorize.php?owner=<OTS_OWNER>
+//     client ID       = ots-<OTS_OWNER>
+//     return address  = <address of this Gateway>/urn:xdaq-application:lid=<Gateway lid>/OIDCCallback
+//
+// Single Sign-On is on when $SERVICE_DATA_PATH/LoginData/oidc.conf exists and this Gateway is
+// registered with the website ($SERVICE_DATA_PATH/LoginData/oidc_site_secret exists). The
+// oidc.conf file may be empty, or hold (key=value):
+//     matchBy       = both                   (optional; this is the default)
+//                     email:    the Single Sign-On email must exactly match the email of an
+//                               existing, active ots account; no account is created
+//                     username: the Single Sign-On username must exactly match an
+//                               existing, active ots username; no account is created
+//                     both:     email first; if no account is let in by email, username
+namespace
+{
+#define OIDC_CONFIG_FILE_NAME \
+	std::string(__ENV__("SERVICE_DATA_PATH")) + "/LoginData/oidc.conf"
+
+// first line of the text the website signs; must be the same in deployment-login/common.php
+#define OIDC_ANSWER_SIGNATURE_FIRST_LINE std::string("ots-deployment-login-1")
+
+// OIDC 'state' anti-CSRF store: maps issued state -> issue time and the return address
+//	(OIDCCallback of this Gateway, as the browser reaches it) that was sent with that state
+struct OIDCIssuedState
+{
+	time_t      issueTime;
+	std::string returnAddress;
+};
+std::mutex                             oidcStateMutex_;
+std::map<std::string, OIDCIssuedState> oidcStateStore_;
+const time_t                           OIDC_STATE_LIFETIME_SEC = 600;  // 10 minutes
+
+//==============================================================================
+struct OIDCConfig
+{
+	std::string otsOwner;
+	std::string authorizeAddress;
+	std::string clientId;
+	std::string redirectUri;
+	std::string keyFingerprint;
+	std::string siteSecret;
+	std::string matchBy = "both";
+};  // end OIDCConfig
+
+//==============================================================================
+// oidcReadConfig ~ read the OIDC configuration file; returns "" on success, else error
+//	gatewayReturnAddress is this Gateway's own OIDCCallback address
+std::string oidcReadConfig(OIDCConfig& cfg, const std::string& gatewayReturnAddress)
+{
+	const std::string fn = OIDC_CONFIG_FILE_NAME;
+	std::ifstream     in(fn.c_str());
+	if(!in.is_open())
+		return "OIDC configuration file not found at " + fn;
+
+	std::string line;
+	while(std::getline(in, line))
+	{
+		// strip leading/trailing whitespace
+		size_t b = line.find_first_not_of(" \t\r\n");
+		if(b == std::string::npos)
+			continue;
+		if(line[b] == '#')
+			continue;  // comment
+		size_t eq = line.find('=');
+		if(eq == std::string::npos)
+			continue;
+
+		std::string key = line.substr(b, eq - b);
+		std::string val = line.substr(eq + 1);
+		// trim key
+		size_t ke = key.find_last_not_of(" \t\r\n");
+		if(ke != std::string::npos)
+			key = key.substr(0, ke + 1);
+		// trim value
+		size_t vb = val.find_first_not_of(" \t\r\n");
+		size_t ve = val.find_last_not_of(" \t\r\n");
+		if(vb == std::string::npos)
+			val = "";
+		else
+			val = val.substr(vb, ve - vb + 1);
+
+		// any other line (e.g. of older files) is ignored
+		if(key == "matchBy" && val != "")
+			cfg.matchBy = val;
+	}
+	in.close();
+
+	if(cfg.matchBy != "username" && cfg.matchBy != "email" && cfg.matchBy != "both")
+		return "OIDC configuration 'matchBy' must be 'username', 'email' or 'both'";
+
+	cfg.otsOwner = StringMacros::decodeURIComponent(WebUsers::OTS_OWNER);
+	if(cfg.otsOwner == "")
+		return "Single Sign-On needs the environment variable OTS_OWNER to be set";
+
+	const std::string serviceAddress = WebUsers::singleSignOnServiceAddress();
+	// require TLS for the website, so that the user's Single Sign-On login is protected
+	if(serviceAddress.substr(0, 8) != "https://")
+		return "The Single Sign-On service address (OTS_SSO_SERVICE_URL) must use "
+		       "https://";
+
+	cfg.authorizeAddress = serviceAddress + "/authorize.php?owner=" +
+	                       StringMacros::encodeURIComponent(cfg.otsOwner);
+	cfg.clientId         = "ots-" + cfg.otsOwner;
+	cfg.redirectUri      = gatewayReturnAddress;
+
+	std::string registeredTime;
+	if(!WebUsers::singleSignOnReadRegistration(
+	       cfg.keyFingerprint, cfg.siteSecret, registeredTime))
+		return "This Gateway is not registered with the Single Sign-On website. An admin "
+		       "must enable Single Sign-On in wiz mode Security Settings.";
+
+	return "";
+}  // end oidcReadConfig()
+
+//==============================================================================
+// oidcGatewayReturnAddress ~ the OIDCCallback address of this Gateway, from the
+//	Gateway's own context address and lid (never typed by a person)
+std::string oidcGatewayReturnAddress(std::string  gatewayAddress,
+                                     unsigned int gatewayLocalId)
+{
+	while(gatewayAddress.size() && gatewayAddress.back() == '/')
+		gatewayAddress.pop_back();
+	return gatewayAddress +
+	       "/urn:xdaq-application:lid=" + std::to_string(gatewayLocalId) +
+	       "/OIDCCallback";
+}  // end oidcGatewayReturnAddress()
+
+//==============================================================================
+// oidcIsBrowserGatewayAddress ~ true when the text is only http(s)://host[:port], which is
+//	what the login page sends as the address the browser uses to reach this Gateway
+bool oidcIsBrowserGatewayAddress(const std::string& browserGatewayAddress)
+{
+	size_t hostStart = 0;
+	if(browserGatewayAddress.rfind("http://", 0) == 0)
+		hostStart = 7;
+	else if(browserGatewayAddress.rfind("https://", 0) == 0)
+		hostStart = 8;
+	else
+		return false;
+
+	const std::string hostAndPort = browserGatewayAddress.substr(hostStart);
+	if(hostAndPort.size() == 0 || hostAndPort.size() > 255)
+		return false;
+	const size_t      portSeparator = hostAndPort.find(':');
+	const std::string hostName      = hostAndPort.substr(0, portSeparator);
+	if(hostName.size() == 0 ||
+	   hostName.find_first_not_of(
+	       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+	       std::string::npos)
+		return false;
+	if(portSeparator != std::string::npos)
+	{
+		const std::string port = hostAndPort.substr(portSeparator + 1);
+		if(port.size() == 0 || port.size() > 5 ||
+		   port.find_first_not_of("0123456789") != std::string::npos)
+			return false;
+	}
+	return true;
+}  // end oidcIsBrowserGatewayAddress()
+
+//==============================================================================
+// oidcGenRandomHex ~ generate a random hex string of the given length
+std::string oidcGenRandomHex(unsigned int length)
+{
+	static const char hex[] = "0123456789abcdef";
+	std::string       out;
+	out.reserve(length);
+
+	// Prefer a cryptographically strong RNG from the OS.
+	std::ifstream urandom("/dev/urandom", std::ios::in | std::ios::binary);
+	if(urandom)
+	{
+		for(unsigned int i = 0; i < length; ++i)
+		{
+			unsigned char byte = 0;
+			urandom.read(reinterpret_cast<char*>(&byte), 1);
+			if(!urandom)
+				break;
+			out += hex[byte & 0x0F];
+		}
+	}
+
+	// If /dev/urandom is unavailable or short-read, fall back to existing behavior.
+	while(out.size() < length)
+		out += hex[rand() % 16];
+
+	return out;
+}  // end oidcGenRandomHex()
+
+//==============================================================================
+// oidcJsEscape ~ encode a string as a safe JavaScript/JSON string literal (no quotes)
+std::string oidcJsEscape(const std::string& value)
+{
+	std::string out;
+	for(char c : value)
+	{
+		switch(c)
+		{
+		case '\\':
+			out += "\\\\";
+			break;
+		case '"':
+			out += "\\\"";
+			break;
+		case '\'':
+			out += "\\'";
+			break;
+		case '\n':
+			out += "\\n";
+			break;
+		case '\r':
+			out += "\\r";
+			break;
+		case '<':
+			out += "\\x3C";
+			break;
+		case '>':
+			out += "\\x3E";
+			break;
+		case '&':
+			out += "\\x26";
+			break;
+		default:
+			if((unsigned char)c < 0x20)
+			{
+				char buf[8];
+				snprintf(buf, sizeof(buf), "\\u%04x", c);
+				out += buf;
+			}
+			else
+				out += c;
+			break;
+		}
+	}
+	return out;
+}  // end oidcJsEscape()
+
+//==============================================================================
+// oidcHtmlEscape ~ escape a string for safe inclusion in HTML text
+std::string oidcHtmlEscape(const std::string& value)
+{
+	std::string out;
+	for(char c : value)
+	{
+		switch(c)
+		{
+		case '&':
+			out += "&amp;";
+			break;
+		case '<':
+			out += "&lt;";
+			break;
+		case '>':
+			out += "&gt;";
+			break;
+		case '"':
+			out += "&quot;";
+			break;
+		case '\'':
+			out += "&#39;";
+			break;
+		default:
+			out += c;
+			break;
+		}
+	}
+	return out;
+}  // end oidcHtmlEscape()
+
+//==============================================================================
+// oidcErrorPage ~ output a minimal HTML page reporting an SSO error to the popup
+void oidcErrorPage(xgi::Output* out, const std::string& message)
+{
+	__COUT_ERR__ << "OIDC SSO error: " << message << __E__;
+	*out << "<!DOCTYPE html><html><head><title>Single Sign-On</title></head><body "
+	        "style='font-family:sans-serif;padding:20px;'>"
+	     << "<h3>Single Sign-On failed</h3><p>" << oidcHtmlEscape(message) << "</p>"
+	     << "<p>You may close this window and try again.</p>"
+	     << "<script>try{if(window.opener&&!window.opener.closed){}}catch(e){}</script>"
+	        "</body></html>";
+}  // end oidcErrorPage()
+
+}  // namespace
+
+//==============================================================================
+/// oidcLogin ~ begin a Single Sign-On login by sending the browser (popup) to the
+///             authorize.php page of the Single Sign-On website.
+void GatewaySupervisor::oidcLogin(xgi::Input* in, xgi::Output* out)
+{
+	cgicc::Cgicc cgi(in);
+
+	// the login page sends the address the browser uses to reach this Gateway (it can be a
+	//	tunnel, e.g. http://localhost:3175), so the answer comes back to an address that
+	//	browser can open; without it (e.g. the link on the website) the context address is used
+	std::string browserGatewayAddress = StringMacros::decodeURIComponent(
+	    CgiDataUtilities::getData(cgi, "gateway_address"));
+	if(!oidcIsBrowserGatewayAddress(browserGatewayAddress))
+		browserGatewayAddress =
+		    this->getApplicationContext()->getContextDescriptor()->getURL();
+
+	OIDCConfig  cfg;
+	std::string err = oidcReadConfig(
+	    cfg,
+	    oidcGatewayReturnAddress(browserGatewayAddress,
+	                             this->getApplicationDescriptor()->getLocalId()));
+	if(err != "")
+	{
+		oidcErrorPage(out, err);
+		return;
+	}
+
+	// generate and store an anti-CSRF state value
+	std::string state = oidcGenRandomHex(32);
+	{
+		std::lock_guard<std::mutex> lock(oidcStateMutex_);
+		// opportunistically prune expired states
+		time_t now = time(0);
+		for(auto it = oidcStateStore_.begin(); it != oidcStateStore_.end();)
+		{
+			if(now - it->second.issueTime > OIDC_STATE_LIFETIME_SEC)
+				it = oidcStateStore_.erase(it);
+			else
+				++it;
+		}
+		oidcStateStore_[state] = OIDCIssuedState{now, cfg.redirectUri};
+	}
+
+	std::string authUrl =
+	    cfg.authorizeAddress +
+	    "&client_id=" + StringMacros::encodeURIComponent(cfg.clientId) +
+	    "&redirect_uri=" + StringMacros::encodeURIComponent(cfg.redirectUri) +
+	    "&state=" + StringMacros::encodeURIComponent(state) +
+	    "&key_fingerprint=" + StringMacros::encodeURIComponent(cfg.keyFingerprint);
+
+	*out << "<!DOCTYPE html><html><head><title>Single Sign-On</title>"
+	     << "<meta http-equiv='refresh' content='0;url=" << oidcHtmlEscape(authUrl)
+	     << "'></head><body style='font-family:sans-serif;padding:20px;'>"
+	     << "<p>Redirecting to Single Sign-On&hellip;</p>"
+	     << "<script>window.location.replace(\"" << oidcJsEscape(authUrl)
+	     << "\");</script></body></html>";
+}  // end oidcLogin()
+
+//==============================================================================
+/// oidcCallback ~ handle the answer of the Single Sign-On website, which arrives through
+///                the user's browser: check the one-time state, the expiry time and the
+///                HMAC of the answer, establish an ots session, and complete the login
+///                in the opener window via same-origin localStorage.
+void GatewaySupervisor::oidcCallback(xgi::Input* in, xgi::Output* out)
+{
+	cgicc::Cgicc cgi(in);
+	std::string  ip = cgi.getEnvironment().getRemoteAddr();
+
+	std::string state =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "state"));
+	std::string email =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "email"));
+	std::string ssoUsername =
+	    StringMacros::decodeURIComponent(CgiDataUtilities::getData(cgi, "username"));
+	std::string expires   = CgiDataUtilities::getData(cgi, "expires");
+	std::string signature = CgiDataUtilities::getData(cgi, "signature");
+	if(state == "" || expires == "" || signature == "")
+	{
+		oidcErrorPage(out, "The answer of the Single Sign-On website is not complete");
+		return;
+	}
+
+	// validate and consume the anti-CSRF state; it holds the return address sent with it
+	std::string issuedReturnAddress;
+	{
+		std::lock_guard<std::mutex> lock(oidcStateMutex_);
+		auto                        it = oidcStateStore_.find(state);
+		if(it == oidcStateStore_.end())
+		{
+			oidcErrorPage(out, "Invalid or expired Single Sign-On state");
+			return;
+		}
+		bool expired        = (time(0) - it->second.issueTime > OIDC_STATE_LIFETIME_SEC);
+		issuedReturnAddress = it->second.returnAddress;
+		oidcStateStore_.erase(it);  // one-time use
+		if(expired)
+		{
+			oidcErrorPage(out, "Single Sign-On state expired; please try again");
+			return;
+		}
+	}
+
+	OIDCConfig  cfg;
+	std::string err = oidcReadConfig(cfg, issuedReturnAddress);
+	if(err != "")
+	{
+		oidcErrorPage(out, err);
+		return;
+	}
+
+	// the answer is accepted only before its expiry time
+	if(expires.find_first_not_of("0123456789") != std::string::npos ||
+	   expires.size() > 12 || time(0) > (time_t)strtoll(expires.c_str(), nullptr, 10))
+	{
+		oidcErrorPage(
+		    out, "The answer of the Single Sign-On website expired; please try again");
+		return;
+	}
+
+	// the answer is accepted only with the HMAC that the website makes with the secret of
+	//	this Gateway; the text is built the same way in deployment-login/common.php
+	const std::string expectedSignature = WebUsers::singleSignOnHmacSha256(
+	    cfg.siteSecret,
+	    OIDC_ANSWER_SIGNATURE_FIRST_LINE + "\n" + cfg.otsOwner + "\n" + cfg.redirectUri +
+	        "\n" + state + "\n" + ssoUsername + "\n" + email + "\n" + expires);
+	if(expectedSignature == "" ||
+	   !WebUsers::singleSignOnIsSameText(expectedSignature, signature))
+	{
+		__COUT_WARN__ << "Single Sign-On answer with a wrong signature from ip " << ip
+		              << __E__;
+		oidcErrorPage(out,
+		              "The answer was not signed by the Single Sign-On website for this "
+		              "Gateway. If this Gateway was registered again, try again.");
+		return;
+	}
+
+	std::string cookieCode, username, displayName;
+	uint64_t    uid;
+
+	const bool matchByEmail    = cfg.matchBy == "email" || cfg.matchBy == "both";
+	const bool matchByUsername = cfg.matchBy == "username" || cfg.matchBy == "both";
+	uid                        = theWebUsers_.NOT_FOUND_IN_DATABASE;
+	cookieCode                 = "0";
+
+	if(cfg.matchBy == "email" && email == "")
+	{
+		oidcErrorPage(out, "The Single Sign-On website gave no email");
+		return;
+	}
+	if(cfg.matchBy == "username" && ssoUsername == "")
+	{
+		oidcErrorPage(out, "The Single Sign-On website gave no username");
+		return;
+	}
+	if(email == "" && ssoUsername == "")
+	{
+		oidcErrorPage(out, "The Single Sign-On website gave no email and no username");
+		return;
+	}
+
+	// first priority: match the Single Sign-On email to the email of an existing ots account
+	if(matchByEmail && email != "")
+		uid = theWebUsers_.attemptActiveSessionWithEmail(
+		    email, cookieCode, username, displayName, ip);
+
+	// second priority: match the Single Sign-On username to an existing ots username
+	if(matchByUsername && ssoUsername != "" &&
+	   (uid >= theWebUsers_.ACCOUNT_ERROR_THRESHOLD || cookieCode == "0"))
+		uid = theWebUsers_.attemptActiveSessionWithSsoUsername(
+		    ssoUsername, cookieCode, username, displayName, ip);
+
+	if(uid >= theWebUsers_.ACCOUNT_ERROR_THRESHOLD || cookieCode == "0")
+	{
+		std::string triedIdentity = "";
+		if(matchByEmail && email != "")
+			triedIdentity += "email '" + email + "'";
+		if(matchByUsername && ssoUsername != "")
+			triedIdentity += std::string(triedIdentity == "" ? "" : " or ") +
+			                 "username '" + ssoUsername + "'";
+		oidcErrorPage(out,
+		              "Single Sign-On succeeded, but there is no active ots account "
+		              "with " +
+		                  triedIdentity + " here. Notify admins.");
+		return;
+	}
+
+	bool doLog = false;
+	try
+	{
+		doLog = __ENV__("OTS_LOG_LOGIN_LOGOUT") == std::string("1");
+	}
+	catch(...)
+	{ /* ignore */
+	}
+	if(doLog)
+		makeSystemLogEntry(username + " logged in via Single Sign-On.");
+
+	__COUT__ << "OIDC SSO login successful for '" << username << "' <" << email << ">"
+	         << __E__;
+
+	// complete the login: store the login cookie in same-origin localStorage (keys must
+	// match DesktopLogin.js). If opened as a popup by the login page, only close: the login
+	// page sees the stored cookie (storage event) and logs in without a page reload, so
+	// the browser does not ask the user about leaving the page. If reached directly (e.g. from a link on the Single Sign-On website),
+	// there is no opener, so go to the Gateway main page in this window.
+	*out << "<!DOCTYPE html><html><head><title>Single Sign-On</title></head>"
+	     << "<body style='font-family:sans-serif;padding:20px;'>"
+	     << "<p>Sign-in successful. Completing login&hellip;</p><script>"
+	     << "try{"
+	     << "localStorage.setItem('otsCookieCode',\"" << oidcJsEscape(cookieCode)
+	     << "\");"
+	     << "localStorage.setItem('otsCookieUser',\"" << oidcJsEscape(username) << "\");"
+	     << "}catch(e){}"
+	     << "var hasOpener=false;"
+	     << "try{if(window.opener&&!window.opener.closed){"
+	     << "hasOpener=true;}}catch(e){}"
+	     << "if(hasOpener)window.setTimeout(function(){window.close();},300);"
+	     << "else window.location.replace('./');"
+	     << "</script></body></html>";
+}  // end oidcCallback()
+#else   // OTS_MAXLITE: no Single Sign-On
+//==============================================================================
+void GatewaySupervisor::oidcLogin(xgi::Input* /*in*/, xgi::Output* out)
+{
+	*out << "<html><body><h3>Single Sign-On is not available in the ots maxlite "
+	        "build.</h3></body></html>";
+}  // end oidcLogin()
+//==============================================================================
+void GatewaySupervisor::oidcCallback(xgi::Input* /*in*/, xgi::Output* out)
+{
+	*out << "<html><body><h3>Single Sign-On is not available in the ots maxlite "
+	        "build.</h3></body></html>";
+}  // end oidcCallback()
+#endif  // OTS_MAXLITE
+
 //==============================================================================
 /// LoginRequest
 ///  handles all users login/logout actions from web GUI.
@@ -12738,6 +13396,7 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 	// RequestType Commands:
 	// login
 	// sessionId
+	// ssoEnabled
 	// checkCookie
 	// logout
 
@@ -12780,6 +13439,25 @@ void GatewaySupervisor::loginRequest(xgi::Input* in, xgi::Output* out)
 			//		__COUT__ << "uuid = " << uuid << __E__;
 			//		__COUT__ << "SessionId = " << sid.substr(0, 10) << __E__;
 			*out << sid;
+		}
+		else if(Command == "ssoEnabled")
+		{
+			//	Login page asks, before login, whether to show the Single Sign-On button.
+			//	Returns 1 when Single Sign-On is enabled and this Gateway is registered, else 0.
+#ifndef OTS_MAXLITE
+			OIDCConfig cfg;
+			*out << (oidcReadConfig(
+			             cfg,
+			             oidcGatewayReturnAddress(
+			                 this->getApplicationContext()
+			                     ->getContextDescriptor()
+			                     ->getURL(),
+			                 this->getApplicationDescriptor()->getLocalId())) == ""
+			             ? "1"
+			             : "0");
+#else
+			*out << "0";
+#endif
 		}
 		else if(Command == "checkCookie")
 		{
@@ -13177,6 +13855,12 @@ void GatewaySupervisor::setSupervisorPropertyDefaults()
 	    "getCurrentState "
 	    " | getAppStatus | getRemoteSubsystems | getRemoteSubsystemStatus");
 
+	// requests that a read-only user account may send (reads that change nothing)
+	//	(stateMachinePreferences only reads for a read-only user; its set option is ignored)
+	CorePropertySupervisorBase::setSupervisorProperty(
+	    CorePropertySupervisorBase::SUPERVISOR_PROPERTIES.ReadOnlyAllowedRequestTypes,
+	    "get* | get | subsystemLaunchRunType | stateMachinePreferences");
+
 }  // end setSupervisorPropertyDefaults()
 
 //==============================================================================
@@ -13242,6 +13926,18 @@ try
 
 	if(!theWebUsers_.xmlRequestOnGateway(cgiIn, out, &xmlOut, userInfo))
 		return;  // access failed
+
+	// publish user action and error reply to Kafka when this request returns (if enabled)
+	OtsKafkaRequestRecord kafkaRecord(
+	    CorePropertySupervisorBase::getSupervisorUID(),
+	    requestType,
+	    userInfo.username_,
+	    userInfo.ip_,
+	    userInfo.automatedCommand_,
+	    [&xmlOut]() { return xmlOut.getMatchingValue("Error"); });
+	kafkaRecord.addField("supervisorClass", "GatewaySupervisor");
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getQueryString());
+	kafkaRecord.addParameters(cgiIn.getEnvironment().getPostData());
 
 	// RequestType Commands:
 	// getSettings
@@ -13389,7 +14085,8 @@ try
 			std::string       set              = CgiDataUtilities::getData(cgiIn, "set");
 			const std::string DEFAULT_FSM_VIEW = "Default_FSM_View";
 			const std::string DEFAULT_FSM_NAME = "Default_FSM_Name";
-			if(set == "1")
+			if(set == "1" &&
+			   !userInfo.isReadOnlyUser())  // a read-only user account changes nothing
 			{
 				if(CgiDataUtilities::getData(cgiIn, DEFAULT_FSM_VIEW) != "")
 					theWebUsers_.setGenericPreference(
@@ -15019,7 +15716,11 @@ try
 						        ? RemoteGatewayInfo::FSM_ModeTypes::DoNotHalt
 						        : (setValue == "Only Configure"
 						               ? RemoteGatewayInfo::FSM_ModeTypes::OnlyConfigure
-						               : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM);
+						               : (setValue == "Ignore FSM"
+						                      ? RemoteGatewayInfo::FSM_ModeTypes::
+						                            IgnoreFSM
+						                      : RemoteGatewayInfo::FSM_ModeTypes::
+						                            Follow_FSM));
 				}
 
 			if(!changedSomething)
@@ -15679,97 +16380,7 @@ try
 			    CgiDataUtilities::getData(cgiIn, "targetSubsystem");
 			__SUP_COUTV__(targetSubsystemCsvList);
 
-			// split CSV list of target subsystem names
-			std::vector<std::string> targetSubsystems;
-			{
-				std::istringstream targetSubsystemStream(targetSubsystemCsvList);
-				std::string        targetSubsystemToken;
-				while(std::getline(targetSubsystemStream, targetSubsystemToken, ','))
-					if(targetSubsystemToken.size())
-						targetSubsystems.push_back(targetSubsystemToken);
-			}
-
-			if(targetSubsystems.empty())
-			{
-				__SUP_SS__ << "No target subsystem(s) specified in request!" << __E__;
-				__SUP_SS_THROW__;
-			}
-
-			__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
-			         << " target subsystem(s) to reboot..." << __E__;
-
-			__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..."
-			         << __E__;
-
-			std::vector<std::string>    notFoundSubsystems;
-			std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
-
-			__COUT__ << "gatewayLaunchOTSInstance: mutex acquired" << __E__;
-
-			for(const auto& targetSubsystem : targetSubsystems)
-			{
-				bool found = false;
-
-				for(auto& remoteGatewayApp : remoteGatewayApps_)
-					if(targetSubsystem == remoteGatewayApp.appInfo.name)
-					{
-						found = true;
-
-						std::stringstream commandSs;
-						commandSs << "LAUNCH_INSTANCE";
-						commandSs << ";" << remoteGatewayApp.instanceUser;
-						commandSs << ";" << remoteGatewayApp.instanceHost;
-						size_t i = remoteGatewayApp.instancePath.rfind('/');
-						if(i != std::string::npos)
-							commandSs << ";"
-							          << remoteGatewayApp.instancePath.substr(0, i);
-						else
-							commandSs << ";" << remoteGatewayApp.instancePath;
-						commandSs << ";"
-						          << "Normal";
-						commandSs << ";" << remoteGatewayApp.setupType;
-						commandSs << ";" << remoteGatewayApp.instancePath;
-						__SUP_COUTV__(commandSs.str());
-
-						__COUT__ << "gatewayLaunchOTSInstance: about to call "
-						            "launchStartOneServerCommand"
-						         << " for subsystem '" << targetSubsystem
-						         << "' targeting context '" << getContextUID() << "'"
-						         << __E__;
-
-						GatewaySupervisor::launchStartOneServerCommand(
-						    commandSs.str(),
-						    CorePropertySupervisorBase::theConfigurationManager_,
-						    getContextUID());
-
-						__COUT__
-						    << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
-						       "returned"
-						    << " for subsystem '" << targetSubsystem << "'" << __E__;
-
-						remoteGatewayApp.command          = "Reboot";
-						remoteGatewayApp.appInfo.status   = "Rebooting... ";
-						remoteGatewayApp.appInfo.progress = 1;
-						remoteGatewayApp.relaunchTime     = time(0);
-					}
-
-				if(!found)
-					notFoundSubsystems.push_back(targetSubsystem);
-			}
-
-			__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, "
-			         << notFoundSubsystems.size() << " not found" << __E__;
-
-			if(!notFoundSubsystems.empty())
-			{
-				__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
-				for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
-				    ++notFoundIndex)
-					ss << (notFoundIndex ? "', '" : "")
-					   << notFoundSubsystems[notFoundIndex];
-				ss << "' attempted!" << __E__;
-				__SUP_SS_THROW__;
-			}
+			launchRemoteSubsystemInstances(targetSubsystemCsvList);
 		}
 		else if(requestType == "resetUserTooltips")
 		{
@@ -16465,6 +17076,103 @@ std::string GatewaySupervisor::getGlobalFieldsString(
 }  //end getGlobalFieldsString()
 
 //==============================================================================
+/// launchRemoteSubsystemInstances
+///	Relaunches, in normal mode, each remote subsystem named in the CSV list
+///	(names as shown in the remote subsystem list of this Gateway).
+///	Used by the web request gatewayLaunchOTSInstance and the UDP command LaunchSubsystem.
+///	Throws if the list is empty or a name is not found.
+void GatewaySupervisor::launchRemoteSubsystemInstances(
+    const std::string& targetSubsystemCsvList)
+{
+	// split CSV list of target subsystem names
+	std::vector<std::string> targetSubsystems;
+	{
+		std::istringstream targetSubsystemStream(targetSubsystemCsvList);
+		std::string        targetSubsystemToken;
+		while(std::getline(targetSubsystemStream, targetSubsystemToken, ','))
+			if(targetSubsystemToken.size())
+				targetSubsystems.push_back(targetSubsystemToken);
+	}
+
+	if(targetSubsystems.empty())
+	{
+		__SUP_SS__ << "No target subsystem(s) specified in request!" << __E__;
+		__SUP_SS_THROW__;
+	}
+
+	__COUT__ << "gatewayLaunchOTSInstance: " << targetSubsystems.size()
+	         << " target subsystem(s) to reboot..." << __E__;
+
+	__COUT__ << "gatewayLaunchOTSInstance: acquiring remoteGatewayAppsMutex_..." << __E__;
+
+	std::vector<std::string>    notFoundSubsystems;
+	std::lock_guard<std::mutex> lock(remoteGatewayAppsMutex_);
+
+	__COUT__ << "gatewayLaunchOTSInstance: mutex acquired" << __E__;
+
+	for(const auto& targetSubsystem : targetSubsystems)
+	{
+		bool found = false;
+
+		for(auto& remoteGatewayApp : remoteGatewayApps_)
+			if(targetSubsystem == remoteGatewayApp.appInfo.name)
+			{
+				found = true;
+
+				std::stringstream commandSs;
+				commandSs << "LAUNCH_INSTANCE";
+				commandSs << ";" << remoteGatewayApp.instanceUser;
+				commandSs << ";" << remoteGatewayApp.instanceHost;
+				size_t i = remoteGatewayApp.instancePath.rfind('/');
+				if(i != std::string::npos)
+					commandSs << ";" << remoteGatewayApp.instancePath.substr(0, i);
+				else
+					commandSs << ";" << remoteGatewayApp.instancePath;
+				commandSs << ";"
+				          << "Normal";
+				commandSs << ";" << remoteGatewayApp.setupType;
+				commandSs << ";" << remoteGatewayApp.instancePath;
+				__SUP_COUTV__(commandSs.str());
+
+				__COUT__ << "gatewayLaunchOTSInstance: about to call "
+				            "launchStartOneServerCommand"
+				         << " for subsystem '" << targetSubsystem
+				         << "' targeting context '" << getContextUID() << "'" << __E__;
+
+				GatewaySupervisor::launchStartOneServerCommand(
+				    commandSs.str(),
+				    CorePropertySupervisorBase::theConfigurationManager_,
+				    getContextUID());
+
+				__COUT__ << "gatewayLaunchOTSInstance: launchStartOneServerCommand "
+				            "returned"
+				         << " for subsystem '" << targetSubsystem << "'" << __E__;
+
+				remoteGatewayApp.command          = "Reboot";
+				remoteGatewayApp.appInfo.status   = "Rebooting... ";
+				remoteGatewayApp.appInfo.progress = 1;
+				remoteGatewayApp.relaunchTime     = time(0);
+			}
+
+		if(!found)
+			notFoundSubsystems.push_back(targetSubsystem);
+	}
+
+	__COUT__ << "gatewayLaunchOTSInstance: releasing mutex, " << notFoundSubsystems.size()
+	         << " not found" << __E__;
+
+	if(!notFoundSubsystems.empty())
+	{
+		__SUP_SS__ << "Did not find matching subsystem(s) for target(s): '";
+		for(size_t notFoundIndex = 0; notFoundIndex < notFoundSubsystems.size();
+		    ++notFoundIndex)
+			ss << (notFoundIndex ? "', '" : "") << notFoundSubsystems[notFoundIndex];
+		ss << "' attempted!" << __E__;
+		__SUP_SS_THROW__;
+	}
+}  // end launchRemoteSubsystemInstances()
+
+//==============================================================================
 /// launchStartOneServerCommand
 ///	static function (so WizardSupervisor can use it)
 ///	throws exception if command fails to start a server
@@ -16810,7 +17518,9 @@ xoap::MessageReference GatewaySupervisor::supervisorCookieCheck(
 		// Mirror the auto-take logic from xmlRequestOnGateway: if request requires the
 		// lock and no user currently holds it, auto-take on behalf of the remote
 		// supervisor.
-		if(requireLock && userWithLock == "" && uid != WebUsers::NOT_FOUND_IN_DATABASE)
+		//	(a read-only user account can never hold the lock)
+		if(requireLock && userWithLock == "" && uid != WebUsers::NOT_FOUND_IN_DATABASE &&
+		   !theWebUsers_.isReadOnlyUserId(uid))
 		{
 			std::string username = theWebUsers_.getUsersUsername(uid);
 			__COUT__ << "Auto-taking lock for user '" << username
@@ -17680,7 +18390,9 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 		        ? RemoteGatewayInfo::FSM_ModeTypes::DoNotHalt
 		        : (values[1] == "Only Configure"
 		               ? RemoteGatewayInfo::FSM_ModeTypes::OnlyConfigure
-		               : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM);
+		               : (values[1] == "Ignore FSM"
+		                      ? RemoteGatewayInfo::FSM_ModeTypes::IgnoreFSM
+		                      : RemoteGatewayInfo::FSM_ModeTypes::Follow_FSM));
 		remoteGateways[i].fsm_included = values[2] == "1" ? true : false;
 		if(values.size() > 3)
 			remoteGateways[i].selected_config_alias = values[3];
@@ -17695,6 +18407,40 @@ void GatewaySupervisor::loadRemoteGatewaySettings(
 
 	settingsFile.close();
 }  //end loadRemoteGatewaySettings()
+
+//==============================================================================
+/// applySavedRemoteGatewaySettings
+///	For a Remote Gateway that is added to the list while running (e.g. after its Desktop
+///	Icon was edited, or its status came back): take the FSM mode, the include setting and
+///	the configuration alias from the settings file, instead of the defaults (included,
+///	Follow FSM) of a new entry.
+void GatewaySupervisor::applySavedRemoteGatewaySettings(
+    GatewaySupervisor::RemoteGatewayInfo& remoteGateway) const
+{
+	try
+	{
+		std::vector<GatewaySupervisor::RemoteGatewayInfo> savedRemoteGateways;
+		loadRemoteGatewaySettings(savedRemoteGateways);
+		for(const auto& saved : savedRemoteGateways)
+			if(saved.appInfo.name == remoteGateway.appInfo.name)
+			{
+				remoteGateway.fsm_mode     = saved.fsm_mode;
+				remoteGateway.fsm_included = saved.fsm_included;
+				if(saved.selected_config_alias != "")
+					remoteGateway.selected_config_alias = saved.selected_config_alias;
+				__SUP_COUT_INFO__ << "Applied saved settings to Remote Gateway '"
+				                  << remoteGateway.appInfo.name
+				                  << "': " << remoteGateway.getFsmMode()
+				                  << ", included=" << remoteGateway.fsm_included << __E__;
+				return;
+			}
+	}
+	catch(const std::exception& e)
+	{
+		__SUP_COUT_WARN__ << "Could not apply saved settings to Remote Gateway '"
+		                  << remoteGateway.appInfo.name << "': " << e.what() << __E__;
+	}
+}  //end applySavedRemoteGatewaySettings()
 
 //==============================================================================
 void GatewaySupervisor::saveRemoteGatewaySettings() const

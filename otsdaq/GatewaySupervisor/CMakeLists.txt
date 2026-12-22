@@ -21,6 +21,11 @@ cet_make_library(LIBRARY_NAME iteratorPluginMaker
   ${OTS_PLUGIN_FACTORY_LIBRARIES} # cetlib+fhiclcpp, or dl in maxlite
 )
 
+# OIDC Single Sign-On uses CURL, which the maxlite build does not have (the SSO code is skipped there)
+if(NOT DEFINED ENV{OTS_MAXLITE})
+	set(GATEWAY_SSO_LIBRARIES CURL::libcurl)
+endif()
+
 # keep GatewaySupervisor in the package default export set it has always used
 cet_register_export_set(SET_NAME feCoreUsers SET_DEFAULT)
 cet_make_library(LIBRARY_NAME GatewaySupervisor
@@ -42,6 +47,7 @@ version.cc
 		 otsdaq::NetworkUtilities
 		 otsdaq_plugin_support::runInfoMaker
 		 otsdaq_plugin_support::iteratorPluginMaker
+		 ${GATEWAY_SSO_LIBRARIES}
 )
 
 # Plugin type for experiment packages: cet_build_plugin(<Name> otsdaq::iteratorPlugin ...)
