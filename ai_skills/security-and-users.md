@@ -118,3 +118,6 @@ access for accounts; its set-up is not covered here and was not checked.
   (`CorePropertySupervisorBase.cc` lines in the context's quiet-run log).
 
 Not tested: DigestAccessAuthentication logins, account creation, the lock hand-over, IP lists, CILogon.
+
+Related: `single-sign-on.md` (login through a web Single Sign-On service, next to passwords, under
+`DigestAccessAuthentication`).
