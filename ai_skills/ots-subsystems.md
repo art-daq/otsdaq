@@ -113,12 +113,16 @@ activated only in the satellite:
 
 ## Subsystem Launch page (monitor, configure/start, relaunch satellites)
 
+Relaunch without the page: the Gateway UDP command `LaunchSubsystem,<subsystem>[,<subsystem>...]`,
+sent to the top-level Gateway, does the same as the page's relaunch (see `gateway-udp-fsm.md`;
+added 2026-12-10, not seen running yet).
+
 `/WebPath/html/SubsystemLaunch.html` (otsdaq-utilities) is the top-level page for subsystems. It is
 not in the demo Context; add it with
 `../ai_scripts/add_desktop_icon.sh -w subsystemlaunch` (link to the Gateway, LID 200, no
 `fsm_name` so the page offers a Run Type dropdown kept on the gateway in
-`ServiceData/SubsystemLaunchRunType.txt`), then restart the top level. App Status (`add_desktop_icon.sh -w
-appstatus`) also lists remote subsystems.
+`ServiceData/SubsystemLaunchRunType.txt`), then refresh the Desktop page: the icon shows within a couple of minutes, no
+restart needed (see `configgui-udp.md`, "Desktop icons"). App Status (`add_desktop_icon.sh -w appstatus`) also lists remote subsystems.
 
 ## Creating a new instance from an existing one (recipe)
 

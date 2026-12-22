@@ -23,6 +23,7 @@
 #include <xgi/Method.h>
 #pragma GCC diagnostic pop
 
+#include <ctime>
 #include <map>
 #include <string>
 
@@ -63,6 +64,7 @@ class WizardSupervisor : public xdaq::Application, public SOAPMessenger
 	void 				requestIcons(xgi::Input* in, xgi::Output* out);
 
 	void        		editSecurity(xgi::Input* in, xgi::Output* out);
+	void        		singleSignOnRegistered(xgi::Input* in, xgi::Output* out);
 	void        		UserSettings(xgi::Input* in, xgi::Output* out);
 	void        		tooltipRequest(xgi::Input* in, xgi::Output* out);
 	void        		toggleSecurityCodeGeneration(xgi::Input* in, xgi::Output* out);
@@ -82,6 +84,9 @@ class WizardSupervisor : public xdaq::Application, public SOAPMessenger
   private:
 	std::string              				securityCode_;
 	bool                    				defaultSequence_;
+	std::string              				singleSignOnRegistrationState_; ///< one-time, "" when no registration with the Single Sign-On website is waiting
+	std::string              				singleSignOnRegistrationKeyFingerprint_;
+	time_t                  				singleSignOnRegistrationStartTime_ = 0;
 	static const std::vector<std::string> 	allowedFileUploadTypes_, matchingFileUploadTypes_;
 	static const std::string				WIZ_SUPERVISOR, WIZ_PORT, SERVICE_DATA_PATH;
 

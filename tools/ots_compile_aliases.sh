@@ -95,19 +95,21 @@ ots_mpd_install_has_incremental() {
 	fi
 	[ "$otsMpdInstallHasIncremental" == 1 ]
 }
+# line-buffered (grep --line-buffered, sed -u): each step writes into a pipe, so it would otherwise hold its output
+#	until it has 4 kB, and the install messages would only show up in chunks
 ots_mpd_install_output_filter() {
-	sed s/$escaped_srcs//g | \
-		   grep -v "Up-to-date:" | \
-		   grep -v "\/\.\/README\.md" | \
-		   grep -v "\/\.\/LICENSE" | \
-		   grep -v "Set\ non-toolchain\ portion\ of" | \
-		   grep -v "cmake --install " | \
-		   grep -v "^[[:space:]]*$" | \
-		   grep -v "^source .*/trace_functions\.sh$" | \
-		   sed s/__spack_path_placeholder__//g | \
-		   sed s/\\\[padded-to-255-chars\\\]//g | \
-		   sed s/\ to\ \".*\"//g | \
-		   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
+	sed -u s/$escaped_srcs//g | \
+		   grep --line-buffered -v "Up-to-date:" | \
+		   grep --line-buffered -v "\/\.\/README\.md" | \
+		   grep --line-buffered -v "\/\.\/LICENSE" | \
+		   grep --line-buffered -v "Set\ non-toolchain\ portion\ of" | \
+		   grep --line-buffered -v "cmake --install " | \
+		   grep --line-buffered -v "^[[:space:]]*$" | \
+		   grep --line-buffered -v "^source .*/trace_functions\.sh$" | \
+		   sed -u s/__spack_path_placeholder__//g | \
+		   sed -u s/\\\[padded-to-255-chars\\\]//g | \
+		   sed -u s/\ to\ \".*\"//g | \
+		   sed -u s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
 }
 # Drop the compiler notes for '#pragma message: This header is deprecated' (e.g. the old TRACE trace.h and tracemf.h
 #	headers), together with their "In file included from" chain and the source and ^~~~ lines under them.
@@ -205,7 +207,11 @@ ots_mpd_install() {
 		if [ "$projectAlreadySelected" != "projectAlreadySelected" ] || ! ots_incremental_method_is_lean; then
 			ots_mpd_select_project
 		fi
-		( cd "$Base" && stdbuf -oL spack mpd install $installOption 2>&1 ) | ots_mpd_install_output_filter
+		# PYTHONUNBUFFERED: spack is Python, which buffers its output into a pipe (stdbuf does not change that), so the
+		#	'Installing <package>' lines would only show up in chunks. OTS_INSTALL_VERBOSE=1 adds 'spack -v', which also
+		#	shows the output of the cmake install steps (every installed file).
+		( cd "$Base" && PYTHONUNBUFFERED=1 stdbuf -oL spack ${OTS_INSTALL_VERBOSE:+-v} mpd install $installOption 2>&1 ) | \
+			ots_mpd_install_output_filter
 		# the install status is lost in the filters; a failed install leaves the package prefixes with old libraries
 		installStatus=${PIPESTATUS[0]}
 	fi
