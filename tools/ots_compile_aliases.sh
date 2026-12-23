@@ -95,19 +95,21 @@ ots_mpd_install_has_incremental() {
 	fi
 	[ "$otsMpdInstallHasIncremental" == 1 ]
 }
+# line-buffered (grep --line-buffered, sed -u): each step writes into a pipe, so it would otherwise hold its output
+#	until it has 4 kB, and the install messages would only show up in chunks
 ots_mpd_install_output_filter() {
-	sed s/$escaped_srcs//g | \
-		   grep -v "Up-to-date:" | \
-		   grep -v "\/\.\/README\.md" | \
-		   grep -v "\/\.\/LICENSE" | \
-		   grep -v "Set\ non-toolchain\ portion\ of" | \
-		   grep -v "cmake --install " | \
-		   grep -v "^[[:space:]]*$" | \
-		   grep -v "^source .*/trace_functions\.sh$" | \
-		   sed s/__spack_path_placeholder__//g | \
-		   sed s/\\\[padded-to-255-chars\\\]//g | \
-		   sed s/\ to\ \".*\"//g | \
-		   sed s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
+	sed -u s/$escaped_srcs//g | \
+		   grep --line-buffered -v "Up-to-date:" | \
+		   grep --line-buffered -v "\/\.\/README\.md" | \
+		   grep --line-buffered -v "\/\.\/LICENSE" | \
+		   grep --line-buffered -v "Set\ non-toolchain\ portion\ of" | \
+		   grep --line-buffered -v "cmake --install " | \
+		   grep --line-buffered -v "^[[:space:]]*$" | \
+		   grep --line-buffered -v "^source .*/trace_functions\.sh$" | \
+		   sed -u s/__spack_path_placeholder__//g | \
+		   sed -u s/\\\[padded-to-255-chars\\\]//g | \
+		   sed -u s/\ to\ \".*\"//g | \
+		   sed -u s/\\\/tdaq-v......../\\\/tdaq-v_\ \ \ /g;
 }
 # Drop the compiler notes for '#pragma message: This header is deprecated' (e.g. the old TRACE trace.h and tracemf.h
 #	headers), together with their "In file included from" chain and the source and ^~~~ lines under them.
@@ -175,6 +177,62 @@ ots_mpd_install_direct() {
 #	prefixes and skips registering the packages with Spack, which is needed only after a clean build or new package
 #	hashes (spack-mpd does the full install by itself if a package prefix is not prepared yet). Without it: full install.
 # Second parameter "projectAlreadySelected": the caller selected the project just before the build.
+# time of the last install that finished, to know which built libraries and programs an incremental install replaces
+ots_mpd_last_install_stamp() {
+	echo "$Base/build/.ots_mpd_last_install"
+}
+# Built libraries (*.so) and programs (ELF executables) that are newer than the last finished install
+ots_mpd_binaries_to_install() {
+	local builtFile
+	[ -e "$(ots_mpd_last_install_stamp)" ] || { echo "(no record of the last install)"; return; }
+	find "$Base/build" -newer "$(ots_mpd_last_install_stamp)" -type f \( -name '*.so' -o -perm -u+x \) 2>/dev/null |
+		while read -r builtFile; do
+			[ "$(head -c 4 "$builtFile" 2>/dev/null | tail -c 3)" == "ELF" ] && echo "$builtFile"
+		done
+}
+
+# Warn when ots of this area is running and the install replaces libraries or programs that the running processes
+#	have loaded: they can crash, and on NFS the install can wait for minutes until the other hosts let go of the files.
+#	A full install replaces all of them; an incremental install only the ones built since the last install.
+#	A running ots script rewrites Data_<subsystem>/ServiceData/StartOTS_action_<host>.cmd about every second.
+ots_mpd_install_warn_if_ots_running() {
+	local installMode="$1"
+	local now actionFile subsystem host runningList="" replacedBinaries="" hostsOfSubsystem
+	local -A runningHosts=()
+	now=$(date +%s)
+	for actionFile in "$Base"/Data_*/ServiceData/StartOTS_action_*.cmd; do
+		[ -e "$actionFile" ] || continue
+		[[ "$actionFile" == *"/StartOTS_action_quit.cmd" ]] && continue
+		[ $(( now - $(stat -c %Y "$actionFile" 2>/dev/null || echo 0) )) -le 10 ] || continue
+		subsystem="${actionFile%/ServiceData/*}"
+		subsystem="${subsystem##*/Data_}"
+		host="${actionFile##*/StartOTS_action_}"
+		host="${host%.cmd}"
+		host="${host%%.*}"
+		host="${host%-data}"
+		[[ " $runningList " == *" $subsystem "* ]] || runningList="$runningList $subsystem"
+		[[ " ${runningHosts[$subsystem]} " == *" $host "* ]] || runningHosts[$subsystem]="${runningHosts[$subsystem]} $host"
+	done
+	[ -z "$runningList" ] && return 0
+	if [ "$installMode" == "incremental" ]; then
+		replacedBinaries="$(ots_mpd_binaries_to_install)"
+		[ -z "$replacedBinaries" ] && return 0 #only scripts, web pages, fcl, ...: nothing that is loaded
+		replacedBinaries=" ($(echo "$replacedBinaries" | sed "s#^$Base/build/##" | cut -d/ -f1 | sort -u | tr '\n' ' ' | sed 's/ $//'))"
+	else
+		replacedBinaries=" (full install: all packages)"
+	fi
+	echo -e "\033[0;31mWARNING: ots is running. The install replaces libraries and programs$replacedBinaries that the" \
+		"running processes have loaded (they can crash), and it can wait for minutes until the other hosts let go of the" \
+		"files. Running ots areas and their hosts:"
+	for subsystem in $runningList; do
+		hostsOfSubsystem="$(echo ${runningHosts[$subsystem]} | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+		printf "  %-10s %s\n" "$subsystem" "$hostsOfSubsystem"
+	done
+	echo "To stop them (the same as 'ots -k' in each area), then wait about 10 s:"
+	echo "  for s in$runningList; do echo KILL_ALL > $Base/Data_\$s/ServiceData/StartOTS_action_quit.cmd; done"
+	echo -e "Or press Ctrl-C now and install ('mi') the next time ots is stopped.\033[0m"
+}
+
 ots_mpd_install() {
 	local installMode="${1:-full}"
 	local projectAlreadySelected="$2"
@@ -188,6 +246,7 @@ ots_mpd_install() {
 		echo "This spack-mpd has no 'spack mpd install --incremental'; doing a full install."
 		installMode="full"
 	fi
+	ots_mpd_install_warn_if_ots_running "$installMode"
 	touch "$(ots_mpd_install_pending_marker)"
 	if [ "$installMode" == "incremental" ] && [ "$(ots_incremental_method)" == "direct-cmake" ]; then
 		otsMpdInstallDescription="cmake --install for each package (direct-cmake)"
@@ -205,7 +264,11 @@ ots_mpd_install() {
 		if [ "$projectAlreadySelected" != "projectAlreadySelected" ] || ! ots_incremental_method_is_lean; then
 			ots_mpd_select_project
 		fi
-		( cd "$Base" && stdbuf -oL spack mpd install $installOption 2>&1 ) | ots_mpd_install_output_filter
+		# PYTHONUNBUFFERED: spack is Python, which buffers its output into a pipe (stdbuf does not change that), so the
+		#	'Installing <package>' lines would only show up in chunks. OTS_INSTALL_VERBOSE=1 adds 'spack -v', which also
+		#	shows the output of the cmake install steps (every installed file).
+		( cd "$Base" && PYTHONUNBUFFERED=1 stdbuf -oL spack ${OTS_INSTALL_VERBOSE:+-v} mpd install $installOption 2>&1 ) | \
+			ots_mpd_install_output_filter
 		# the install status is lost in the filters; a failed install leaves the package prefixes with old libraries
 		installStatus=${PIPESTATUS[0]}
 	fi
@@ -214,6 +277,7 @@ ots_mpd_install() {
 			"(run 'spack mpd install' in $Base to see the error).\033[0m"
 	else
 		rm -f "$(ots_mpd_install_pending_marker)"
+		touch "$(ots_mpd_last_install_stamp)"
 	fi
 	return $installStatus
 }
