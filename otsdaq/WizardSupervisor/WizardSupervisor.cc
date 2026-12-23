@@ -1252,8 +1252,9 @@ void WizardSupervisor::singleSignOnRegistered(xgi::Input* in, xgi::Output* out)
 	         << __E__;
 	std::string registeredGatewayAddressesText;
 	for(const char& addressCharacter : registeredGatewayAddresses)
-		registeredGatewayAddressesText +=
-		    addressCharacter == ',' ? std::string(", ") : std::string(1, addressCharacter);
+		registeredGatewayAddressesText += addressCharacter == ','
+		                                      ? std::string(", ")
+		                                      : std::string(1, addressCharacter);
 	singleSignOnResultPage(
 	    out,
 	    true,
