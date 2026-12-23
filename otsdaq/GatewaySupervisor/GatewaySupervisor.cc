@@ -13153,9 +13153,11 @@ void GatewaySupervisor::oidcLogin(xgi::Input* in, xgi::Output* out)
 {
 	cgicc::Cgicc cgi(in);
 
-	// the login page sends the address the browser uses to reach this Gateway (it can be a
-	//	tunnel, e.g. http://localhost:3175), so the answer comes back to an address that
-	//	browser can open; without it (e.g. the link on the website) the context address is used
+	// the login page sends the address the browser uses to reach this Gateway (it can differ
+	//	from the context address, e.g. https://<other name of the host>:<other port>), so the
+	//	answer comes back to an address that browser can open; without it (e.g. the link on
+	//	the website) the context address is used. The website accepts only the full addresses
+	//	registered at Save and Select in wiz mode, and never localhost
 	std::string browserGatewayAddress = StringMacros::decodeURIComponent(
 	    CgiDataUtilities::getData(cgi, "gateway_address"));
 	if(!oidcIsBrowserGatewayAddress(browserGatewayAddress))

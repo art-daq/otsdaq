@@ -1040,16 +1040,12 @@ void WizardSupervisor::editSecurity(xgi::Input* in, xgi::Output* out)
 				singleSignOnRegistrationKeyFingerprint_ = publicKeyFingerprint;
 				singleSignOnRegistrationStartTime_      = time(0);
 
-				// the host name of this host, from the Context address (http://<host>:<port>);
-				//	the service keeps it with the registration (the address the browser
-				//	uses can not be used for that: through a tunnel it is localhost)
-				std::string gatewayHostName =
+				// the Context address of this Gateway (http://<host>:<port>). The service
+				//	keeps it with the registration, together with the address the admin's
+				//	browser uses now (taken from 'return_address'); a login is accepted only
+				//	when it returns to one of those two full addresses
+				const std::string gatewayContextAddress =
 				    this->getApplicationContext()->getContextDescriptor()->getURL();
-				const size_t schemeEndPosition = gatewayHostName.find("://");
-				if(schemeEndPosition != std::string::npos)
-					gatewayHostName = gatewayHostName.substr(schemeEndPosition + 3);
-				gatewayHostName =
-				    gatewayHostName.substr(0, gatewayHostName.find_first_of(":/"));
 
 				// reply: <register address>|<return path at this Wizard>; the page adds
 				//	its own address in front of the return path as 'return_address'
@@ -1058,8 +1054,8 @@ void WizardSupervisor::editSecurity(xgi::Input* in, xgi::Output* out)
 				     << StringMacros::encodeURIComponent(
 				            StringMacros::decodeURIComponent(WebUsers::OTS_OWNER))
 				     << "&public_key=" << publicKeyBase64Url
-				     << "&state=" << registrationState << "&gateway_host_name="
-				     << StringMacros::encodeURIComponent(gatewayHostName)
+				     << "&state=" << registrationState << "&gateway_address="
+				     << StringMacros::encodeURIComponent(gatewayContextAddress)
 				     << "|/urn:xdaq-application:lid="
 				     << this->getApplicationDescriptor()->getLocalId() << "/"
 				     << SINGLE_SIGN_ON_REGISTERED_REQUEST;
