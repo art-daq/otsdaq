@@ -825,6 +825,10 @@ void WizardSupervisor::request(xgi::Input* in, xgi::Output* out)
 			    "otsOwner", StringMacros::decodeURIComponent(WebUsers::OTS_OWNER));
 			xmlOut.addTextElementToData("serviceAddress",
 			                            WebUsers::singleSignOnServiceAddress());
+			// shown in the question before registering: the address that gets registered
+			xmlOut.addTextElementToData(
+			    "gatewayContextAddress",
+			    this->getApplicationContext()->getContextDescriptor()->getURL());
 		}
 		else
 		{
@@ -1147,6 +1151,15 @@ void WizardSupervisor::singleSignOnRegistered(xgi::Input* in, xgi::Output* out)
 	const std::string submittedKeyFingerprint =
 	    CgiDataUtilities::getData(cgi, "key_fingerprint");
 	const std::string sealedSecret = CgiDataUtilities::getData(cgi, "sealed_secret");
+	// the addresses the website kept for this Gateway (comma separated), only shown on
+	//	the result page: anything but plain address characters is not shown
+	std::string registeredGatewayAddresses =
+	    CgiDataUtilities::getData(cgi, "gateway_addresses");
+	if(registeredGatewayAddresses.size() > 600 ||
+	   registeredGatewayAddresses.find_first_not_of(
+	       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-,") !=
+	       std::string::npos)
+		registeredGatewayAddresses = "";
 
 	// SECURITY CHECK START ****
 	if(singleSignOnRegistrationState_ == "" || submittedState == "" ||
@@ -1237,8 +1250,18 @@ void WizardSupervisor::singleSignOnRegistered(xgi::Input* in, xgi::Output* out)
 	__COUT__ << "This Gateway is registered with the Single Sign-On website; Single "
 	            "Sign-On is on."
 	         << __E__;
+	std::string registeredGatewayAddressesText;
+	for(const char& addressCharacter : registeredGatewayAddresses)
+		registeredGatewayAddressesText +=
+		    addressCharacter == ',' ? std::string(", ") : std::string(1, addressCharacter);
 	singleSignOnResultPage(
-	    out, true, "This Gateway is registered with the Single Sign-On website.");
+	    out,
+	    true,
+	    "The Gateway" +
+	        (registeredGatewayAddressesText == ""
+	             ? std::string("")
+	             : " (" + registeredGatewayAddressesText + ")") +
+	        " was successfully registered with the Single Sign-On website.");
 #endif
 }  // end singleSignOnRegistered()
 
