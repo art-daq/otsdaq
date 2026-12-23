@@ -20,12 +20,20 @@ Needed first:
 - `OTS_OWNER` is set for the Gateway (for example `Mu2e`). It names the service address and the
   client ID; nothing is typed in.
 - The Gateway's Context uses the full host name ending in `.fnal.gov` (not `localhost`, not a
-  short name). The Wizard sends this name to the service as `gateway_host_name`; the service
-  keeps it with the registration and refuses any other kind of name.
+  short name). The Wizard sends the Context address (`http://<host>:<port>`) to the service as
+  `gateway_address`; the service refuses any other kind of name.
+- Do Save and Select from the address people will use to open the Gateway (for example
+  `https://<gateway name>.fnal.gov:<port>`). The service keeps two full addresses with the
+  registration: the Context address and the address of the admin's browser at Save and Select.
+  A login is accepted only from a browser that opened the Gateway at one of those two (same
+  `http` or `https`, host name and port). If people use another address later, Save and Select
+  again from it.
 - Not an `OTS_MAXLITE` build (Single Sign-On is compiled out there).
 - The admin who enables it has a login at the Single Sign-On service, and reaches the Wizard
-  page by the full host name or, through a tunnel, as `localhost` (the service sends the browser
-  back to the address the browser used, and accepts only those two kinds).
+  page by a full host name ending in `.fnal.gov`. (A Wizard opened as `localhost` through a
+  tunnel can still register, but then only the Context address is kept.)
+- Single Sign-On login does not work in a browser that opened the Gateway as `localhost`
+  (through a tunnel). Use the password there, or open the Gateway by a registered address.
 
 Then, in **wiz mode** (`ots --wiz`):
 
@@ -135,12 +143,13 @@ link per Gateway named in the owner's optional file there, each to that Gateway'
 | client ID | `ots-<OTS_OWNER>` |
 | return address | `<address the browser uses>/urn:xdaq-application:lid=<Gateway lid>/OIDCCallback` (`oidcGatewayReturnAddress`) |
 
-The login page sends the address the browser uses to reach the Gateway (`gateway_address`, for
-example `http://localhost:3175` through a tunnel), so the answer comes back to an address that
-browser can open. Without it (the link on the website) the Gateway's context address is used.
-The Gateway keeps the return address with the one-time `state` and checks the signature against
-it. The Fermilab service accepts a return address only on a host name ending in `.fnal.gov`, or
-on `localhost` (see "Security justification" for why that is safe).
+The login page sends the address the browser uses to reach the Gateway (`gateway_address`; it
+can differ from the Context address, for example `https://<gateway name>.fnal.gov:8443`), so the
+answer comes back to an address that browser can open. Without it (the link on the website) the
+Gateway's context address is used. The Gateway keeps the return address with the one-time
+`state` and checks the signature against it. The service accepts a return address only when it
+starts with one of the full addresses registered for that Gateway (see "Security
+justification"); `localhost` is never accepted.
 
 ## Files in `$SERVICE_DATA_PATH/LoginData/`
 
@@ -182,7 +191,7 @@ What is left to accept:
 
 Why each rule exists, for whoever changes this later.
 
-**What protects a login to a Gateway** (none of it depends on host names):
+**What protects a login to a Gateway:**
 
 - The answer is signed with a secret that only the service and that one Gateway have. A user
   cannot make the signature, so a hand-typed callback is refused.
@@ -192,23 +201,25 @@ Why each rule exists, for whoever changes this later.
   inactive account, so the most a wrong answer could give is an existing normal account.
 
 **Nobody proves that a Gateway is on a given host.** The return address is text in a link; the
-browser or the Gateway can write anything there. The host name in a registration is a label for
-the record and the limits, not proof of where the Gateway runs.
+browser or the Gateway can write anything there. The addresses in a registration are what an
+admin of that Gateway gave in wiz mode, not proof of where the Gateway runs.
 
-**What the return address rule of the service is for** (`*.fnal.gov` or `localhost`): it protects
-the person clicking, not the Gateway. Any Single Sign-On user can register a "Gateway" and write
-a link to the service. Without the rule, such a link could send a logged-in person's browser,
-with their username and email, to any outside site, arriving from a trusted lab address (useful
-for a fake login page). With the rule the browser can only be sent to a lab host or to the
-person's own machine. Keep the rule.
+**What the return address rule of the service is for** (only the full addresses registered for
+that Gateway, each on `*.fnal.gov`): it protects the person clicking. Anyone can start a login
+at a Gateway and write the return address of their choice in it, then send the link to the
+service to a logged-in person. The service signs an answer for whoever opens the link and sends
+it to the return address. If the sender listens there, they can use that answer at the Gateway
+within 60 seconds and be logged in as that person. With the rule the answer only goes to the
+address and port where the Gateway itself listens (as registered by its admin), where nobody
+else can read it. Keep the rule; do not go back to comparing the host name only (any user with
+a login on the Gateway host could listen on another port).
 
-**Why `localhost` is safe to accept as a return address:** `localhost` is always the machine the
-browser runs on. A tunnel there is one that person set up themself; nobody else can make another
-person's `localhost` point at their server. Many people reach a Gateway through a tunnel, and the
-login cannot work for them otherwise. (Same reasoning as RFC 8252, which allows loopback return
-addresses for desktop programs.) What is left: on a machine shared by several logged-in people,
-another person could listen on the same `localhost` port, which is the same exposure any plain
-http tunnel on that machine already has.
+**Why `localhost` is not accepted as a login return address** (it was until 2026-12-22):
+`localhost` is the machine the browser runs on, and any program there can listen on a port.
+On a node shared by several logged-in people (control room, interactive nodes), another person
+could listen on `localhost` and get the signed answer of whoever opens their link. There is also
+nothing to compare a `localhost` address with in the registration. People behind a tunnel log
+in with the password, or open the Gateway by a registered address.
 
 **Why only an admin in wiz mode can register:** the service's reply to a registration comes back
 through a browser. The Gateway's public key is public, so if any user could deliver that reply,
@@ -239,12 +250,20 @@ typed by a person.
   `OTS_SSO_SERVICE_URL` does not start with `https://` or was changed after registering.
 - Registration window stays on the service with a message: a limit (wait the minutes it says),
   or the Wizard address is not a full `.fnal.gov` host name or `localhost`, or the Context of
-  the Gateway does not use a full `.fnal.gov` host name. Nothing was changed.
+  the Gateway does not use a full `.fnal.gov` host name (with a Wizard opened as `localhost`
+  that leaves no address to register). Nothing was changed.
 - Registration window comes back with "No registration is waiting": the Wizard was restarted,
   30 minutes passed, or the answer was already used. Select Single Sign-On again.
 - The service says "This Gateway is not registered with this website" or "registered for
-  another owner or another host name": the registration was removed there (not used for a
-  year), or `OTS_OWNER` or the host name in the Context changed. Register again.
+  another owner": the registration was removed there (not used for a year), or `OTS_OWNER`
+  changed. Register again.
+- The service says "This Gateway is not registered for the address ...": the browser opened the
+  Gateway at an address (`http`/`https`, host name, port) that is not one of the two registered,
+  or the registration is from before 2026-12-22. Open wiz mode at that address and Save and
+  Select Single Sign-On again.
+- The service says "This redirect_uri is not the login return address of an ots Gateway": the
+  browser opened the Gateway as `localhost`, a short name or an IP address. Open it by its full
+  host name.
 - "The answer was not signed by the Single Sign-On website for this Gateway": the Gateway was
   registered again while `ots` was running (restart it), or someone typed the address by hand.
 - Login refused after coming back: the page names the email and username tried, and the Gateway
