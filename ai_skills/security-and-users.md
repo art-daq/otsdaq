@@ -36,6 +36,15 @@ a one-time **new account code** (NAC) for 10 s at start, which the person openin
 
 A user has a permission level **per group**: `<group>:<level>` pairs, always including the group `allUsers`.
 
+How the string is read (`StringMacros::getMapFromString`, `WebUsers::modifyAccountSettings`):
+
+- Pairs are separated by `,` (`|` and `&` also work in thresholds); spaces around names and levels are ignored.
+- **Group names are case-sensitive** (plain `std::map` lookups): `allUsers`, `readOnly` and `neverLogout` must be
+  written exactly so. `AllUsers:10` is a different, unknown group, and an account given only `AllUsers:10` gets
+  `allUsers:10` copied in (a single named group is copied to `allUsers`); with two or more groups and no exact
+  `allUsers`, the account has no `allUsers` level and can not log in.
+- A plain number, e.g. `10`, is the same as `allUsers:10`.
+
 | Level | Meaning |
 |---|---|
 | 0 | inactive: can not log in (also the state after too many failed logins) |
@@ -47,6 +56,22 @@ A user has a permission level **per group**: `<group>:<level>` pairs, always inc
 Two group names are reserved: `readOnly` (the account can view but change nothing and can never hold the user lock)
 and `neverLogout` (its login never times out; honored only together with `readOnly`). See
 [read-only-and-never-logout-accounts.md](read-only-and-never-logout-accounts.md).
+
+Desktop icons have their own permissions string (Desktop Icon table, `permissionThresholdString`). The Gateway's
+`getDesktopIcons` leaves out every icon the user can not see and sends the level `1` for the others, so the Desktop
+JavaScript does **not** know the icons' permissions. The rule (`CorePropertySupervisorBase::doPermissionsGrantAccess`):
+the user sees the icon if, for **at least one** group of the icon, the user's level in that same group is at least
+the icon's level; an icon level of 0 blocks that group. Example: an icon with `allUsers:255, DQM:10` is seen by
+admins and by any account with `DQM:10` or more.
+
+The account help in User Settings ("Click here for help with Resetting Passwords and User Permissions" above the
+accounts table, and the tooltip of each Permissions field) explains the format, case-sensitivity and the reserved
+groups. Clicking the help link sends the Gateway request `getDesktopIconPermissions` (added 2026-12-23; answers
+`icon_caption`, `icon_folder_path`, `icon_permissions` for **every** icon of that Gateway, whatever the user may see)
+and adds the list of icon permissions, suggested account strings (`allUsers:10`; `allUsers:10, <group>:<highest
+level the icons use>` per group with the icons it adds; one string that sees every icon; the read-only and
+never-logout examples) and a note when icon group names differ only in case. Icons inside a remote subsystem
+folder are set by that subsystem and are not listed.
 
 Admins create, change and delete accounts in the Desktop's Settings (request `accountSettings`: createAccount,
 updateAccount, deleteAccount). Rules from the code: only an admin may; the first account (`admin`) can not be modified

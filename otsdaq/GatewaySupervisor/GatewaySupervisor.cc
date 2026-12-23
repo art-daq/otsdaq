@@ -13964,6 +13964,7 @@ try
 	// getErrorInStateMatchine
 
 	// getDesktopIcons 			-- convert icon URL/host:port based on RequestOrigin
+	// getDesktopIconPermissions	-- permission threshold of every desktop icon (for the User Settings help)
 	// addDesktopIcon
 
 	// resetConsoleCounts
@@ -15013,6 +15014,34 @@ try
 		else if(requestType == "getErrorInStateMatchine")
 		{
 			xmlOut.addTextElementToData("FSM_Error", theStateMachine_.getErrorMessage());
+		}
+		else if(requestType == "getDesktopIconPermissions")
+		{
+			// return the permission threshold string of every desktop icon of this Gateway
+			//	(whether or not this user can see the icon), so the User Settings help
+			//	can suggest account permissions that match the icons.
+			//	Note: getDesktopIcons does not return thresholds (it sends '1' for every icon the user may see).
+
+			std::vector<DesktopIconTable::DesktopIcon> icons;
+			{  //start lock scope
+				std::lock_guard<std::mutex> lock(latestGatewayIconsMutex_);
+				icons = latestGatewayIcons_;
+			}  //end lock scope
+
+			if(icons.size() == 0)  //no desktop icons loaded yet, so load from the active context
+			{
+				ConfigurationManager
+				    tmpCfgMgr;  // Creating new temporary instance so that constructor will activate latest context
+				icons = tmpCfgMgr.__GET_CONFIG__(DesktopIconTable)->getAllDesktopIcons();
+			}
+
+			for(const auto& icon : icons)
+			{
+				xmlOut.addTextElementToData("icon_caption", icon.caption_);
+				xmlOut.addTextElementToData("icon_folder_path", icon.folderPath_);
+				xmlOut.addTextElementToData("icon_permissions",
+				                            icon.permissionThresholdString_);
+			}
 		}
 		else if(requestType == "getDesktopIcons")
 		{
