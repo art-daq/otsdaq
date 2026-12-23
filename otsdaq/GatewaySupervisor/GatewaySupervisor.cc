@@ -15028,7 +15028,8 @@ try
 				icons = latestGatewayIcons_;
 			}  //end lock scope
 
-			if(icons.size() == 0)  //no desktop icons loaded yet, so load from the active context
+			if(icons.size() ==
+			   0)  //no desktop icons loaded yet, so load from the active context
 			{
 				ConfigurationManager
 				    tmpCfgMgr;  // Creating new temporary instance so that constructor will activate latest context
