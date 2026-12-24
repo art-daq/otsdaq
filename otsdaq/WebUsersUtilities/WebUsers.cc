@@ -200,7 +200,7 @@ bool WebUsers::xmlRequestOnGateway(cgicc::Cgicc&              cgi,
                                    HttpXmlDocument*           xmldoc,
                                    WebUsers::RequestUserInfo& userInfo)
 {
-	std::lock_guard<std::mutex> lock(webUserMutex_);
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
 
 	// initialize user info parameters to failed results
 	WebUsers::initializeRequestUserInfo(cgi, userInfo);
@@ -536,6 +536,8 @@ void WebUsers::saveNeverLogoutSessions()
 void WebUsers::saveSessionsToFile(const std::string& fileName,
                                   bool               onlyNeverLogoutSessions)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	__COUT__ << fileName << __E__;
 
 	FILE* fp = fopen(fileName.c_str(), "w");
@@ -594,6 +596,8 @@ void WebUsers::loadSessionsFromFile(const std::string& fileName,
                                     bool               onlyNeverLogoutSessions,
                                     bool               clearFileAfterLoading)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	__COUT__ << fileName << __E__;
 	FILE* fp = fopen(fileName.c_str(), "r");
 	if(!fp)
@@ -1357,6 +1361,8 @@ uint64_t WebUsers::attemptActiveSession(const std::string& uuid,
                                         std::string&       newAccountCode,
                                         const std::string& ip)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	//__COUTV__(ip);
 	if(!checkIpAccess(ip))
 	{
@@ -1581,6 +1587,8 @@ uint64_t WebUsers::attemptActiveSessionWithCert(const std::string& uuid,
                                                 std::string&       user,
                                                 const std::string& ip)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	if(!checkIpAccess(ip))
 	{
 		__COUT_ERR__ << "rejected ip: " << ip << __E__;
@@ -1894,6 +1902,8 @@ uint64_t WebUsers::attemptActiveSessionWithSsoUsername(const std::string& ssoUse
 uint64_t WebUsers::searchActiveSessionDatabaseForCookie(
     const std::string& cookieCode) const
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	uint64_t i = 0;
 	for(; i < ActiveSessions_.size(); ++i)
 		if(ActiveSessions_[i].cookieCode_ == cookieCode)
@@ -1921,6 +1931,8 @@ uint64_t WebUsers::checkRemoteLoginVerification(std::string&       cookieCode,
                                                 bool               doNotGoRemote,
                                                 const std::string& ip)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	__COUTVS__(2, cookieCode);
 	remoteLoginVerificationEnabledBlackoutTime_ = 0;
 	if(!remoteLoginVerificationSocket_)  //instantiate socket first time needed
@@ -2118,6 +2130,8 @@ bool WebUsers::isUsernameActive(const std::string& username) const
 ///	returns true if found, else false
 bool WebUsers::isUserIdActive(uint64_t uid) const
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	__COUTT__ << "isUserIdActive? " << uid << __E__;
 	if(remoteLoginVerificationEnabled_)  //first check remote sessions
 	{
@@ -2186,6 +2200,8 @@ uint64_t WebUsers::searchUsersDatabaseForUserId(uint64_t uid) const
 ///	returns index if found, else -1
 uint64_t WebUsers::searchLoginSessionDatabaseForUUID(const std::string& uuid) const
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	uint64_t i = 0;
 	for(; i < LoginSessions_.size(); ++i)
 		if(LoginSessions_[i].uuid_ == uuid)
@@ -2260,6 +2276,8 @@ std::string WebUsers::createNewActiveSession(uint64_t           uid,
                                              const std::string& ip,
                                              uint64_t           asIndex)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	//__COUTV__(ip);
 	ActiveSessions_.push_back(ActiveSession());
 	ActiveSessions_.back().cookieCode_       = genCookieCode();
@@ -2315,6 +2333,8 @@ std::string WebUsers::createNewActiveSession(uint64_t           uid,
 /// false).
 std::string WebUsers::refreshCookieCode(unsigned int i, bool enableRefresh)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	// find most recent cookie for ActiveSessionIndex (should be deepest in vector always)
 	for(uint64_t j = ActiveSessions_.size() - 1; j != (uint64_t)-1;
 	    --j)  // reverse iterate vector
@@ -2366,6 +2386,8 @@ uint64_t WebUsers::isCookieCodeActiveForLogin(const std::string& uuid,
                                               std::string&       cookieCode,
                                               std::string&       username)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	if(!CareAboutCookieCodes_)
 		return getAdminUserID();  // always successful
 
@@ -2421,6 +2443,8 @@ uint64_t WebUsers::isCookieCodeActiveForLogin(const std::string& uuid,
 ///	Returns count of unique ActiveSessionIndex entries for user's uid
 uint64_t WebUsers::getActiveSessionCountForUser(uint64_t uid)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	bool                  unique;
 	std::vector<uint64_t> uniqueAsi;  // maintain unique as indices for reference
 
@@ -2570,6 +2594,8 @@ uint64_t WebUsers::cookieCodeLogout(const std::string& cookieCode,
                                     uint64_t*          userId,
                                     const std::string& ip)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	uint64_t i;
 
 	// search active users for cookie code
@@ -2666,6 +2692,8 @@ bool WebUsers::cookieCodeIsActiveForRequest(
     std::string*                                                      userWithLock,
     uint64_t*                                                         userSessionIndex)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	__COUTS__(50) << StringMacros::stackTrace() << __E__;
 	__COUTVS__(51, ip);
 
@@ -2875,6 +2903,8 @@ bool WebUsers::cookieCodeIsActiveForRequest(
 /// parameter
 void WebUsers::cleanupExpiredEntries(std::vector<std::string>* loggedOutUsernames)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	uint64_t i;  // used to iterate and search
 	uint64_t tmpUid;
 
@@ -3040,6 +3070,8 @@ void WebUsers::cleanupExpiredRemoteEntries()
 std::string WebUsers::createNewLoginSession(const std::string& UUID,
                                             const std::string& ip)
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	__COUTV__(UUID);
 	//__COUTV__(ip);
 
@@ -4404,6 +4436,8 @@ void WebUsers::modifyAccountSettings(uint64_t           actingUid,
 ///	return count of active Display Names
 size_t WebUsers::getActiveUserCount()
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	std::set<unsigned int> activeUserIndices;
 	for(uint64_t i = 0; i < ActiveSessions_.size(); ++i)
 		activeUserIndices.emplace(
@@ -4420,6 +4454,8 @@ size_t WebUsers::getActiveUserCount()
 ///	return comma separated list of active Display Names
 std::string WebUsers::getActiveUserDisplayNamesString()
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	std::set<unsigned int> activeUserIndices;
 	for(uint64_t i = 0; i < ActiveSessions_.size(); ++i)
 		activeUserIndices.emplace(
@@ -4457,6 +4493,8 @@ std::string WebUsers::getActiveUserDisplayNamesString()
 ///	return comma separated list of active Usernames
 std::string WebUsers::getActiveUsernamesString()
 {
+	std::lock_guard<std::recursive_mutex> lock(webUserMutex_);
+
 	std::set<unsigned int> activeUserIndices;
 	for(uint64_t i = 0; i < ActiveSessions_.size(); ++i)
 		activeUserIndices.emplace(

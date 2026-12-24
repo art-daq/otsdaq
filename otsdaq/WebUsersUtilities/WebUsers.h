@@ -699,7 +699,7 @@ class WebUsers
 	};
 	std::map<std::string /*ip*/, uint32_t /*errorCount*/> ipBlacklistCounts_;
 
-	std::mutex				webUserMutex_;
+	mutable std::recursive_mutex	webUserMutex_;  ///< guards Users_, LoginSessions_ and ActiveSessions_ (HTTP and state changer threads)
 
 	std::unique_ptr<TransceiverSocket> 	remoteLoginVerificationSocket_; ///<use to ask remote gateway for login verification
 	std::unique_ptr<Socket> 			remoteLoginVerificationSocketTarget_;
