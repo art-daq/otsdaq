@@ -13157,7 +13157,7 @@ void GatewaySupervisor::oidcLogin(xgi::Input* in, xgi::Output* out)
 	//	from the context address, e.g. https://<other name of the host>:<other port>), so the
 	//	answer comes back to an address that browser can open; without it (e.g. the link on
 	//	the website) the context address is used. The website accepts only the full addresses
-	//	registered at Save and Select in wiz mode, and never localhost
+	//	registered at Save and Select in wiz mode, or localhost (a tunnel)
 	std::string browserGatewayAddress = StringMacros::decodeURIComponent(
 	    CgiDataUtilities::getData(cgi, "gateway_address"));
 	if(!oidcIsBrowserGatewayAddress(browserGatewayAddress))

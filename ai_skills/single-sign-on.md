@@ -26,14 +26,14 @@ Needed first:
   `https://<gateway name>.fnal.gov:<port>`). The service keeps two full addresses with the
   registration: the Context address and the address of the admin's browser at Save and Select.
   A login is accepted only from a browser that opened the Gateway at one of those two (same
-  `http` or `https`, host name and port). If people use another address later, Save and Select
-  again from it.
+  `http` or `https`, host name and port), or as `localhost` through a tunnel. If people use
+  another address later, Save and Select again from it.
 - Not an `OTS_MAXLITE` build (Single Sign-On is compiled out there).
 - The admin who enables it has a login at the Single Sign-On service, and reaches the Wizard
   page by a full host name ending in `.fnal.gov`. (A Wizard opened as `localhost` through a
   tunnel can still register, but then only the Context address is kept.)
-- Single Sign-On login does not work in a browser that opened the Gateway as `localhost`
-  (through a tunnel). Use the password there, or open the Gateway by a registered address.
+- Single Sign-On login also works in a browser that opened the Gateway as `localhost` (through
+  a tunnel, for people working remotely); no registration from `localhost` is needed for that.
 
 Then, in **wiz mode** (`ots --wiz`):
 
@@ -149,7 +149,7 @@ answer comes back to an address that browser can open. Without it (the link on t
 Gateway's context address is used. The Gateway keeps the return address with the one-time
 `state` and checks the signature against it. The service accepts a return address only when it
 starts with one of the full addresses registered for that Gateway (see "Security
-justification"); `localhost` is never accepted.
+justification"), or when it is on `localhost` (a tunnel).
 
 ## Files in `$SERVICE_DATA_PATH/LoginData/`
 
@@ -214,12 +214,15 @@ address and port where the Gateway itself listens (as registered by its admin), 
 else can read it. Keep the rule; do not go back to comparing the host name only (any user with
 a login on the Gateway host could listen on another port).
 
-**Why `localhost` is not accepted as a login return address** (it was until 2026-12-22):
-`localhost` is the machine the browser runs on, and any program there can listen on a port.
-On a node shared by several logged-in people (control room, interactive nodes), another person
-could listen on `localhost` and get the signed answer of whoever opens their link. There is also
-nothing to compare a `localhost` address with in the registration. People behind a tunnel log
-in with the password, or open the Gateway by a registered address.
+**Why `localhost` is accepted as a login return address** (decided 2026-12-24; it was refused
+from 2026-12-22 to 2026-12-24): people working remotely reach the Gateway through a tunnel, and
+their browser then opens it as `localhost`. Without this they cannot use Single Sign-On. The
+answer goes to the machine the browser runs on and does not leave it. What is given up:
+there is nothing to compare a `localhost` address with in the registration, and any program on
+that machine can listen on a port. On a machine shared by several logged-in people (control
+room, interactive nodes), another person could listen on `localhost` and, if they get someone
+there to open their link, get that person's signed answer (usable for 60 seconds at the
+Gateway). On a person's own laptop or desktop there is no such other person.
 
 **Why only an admin in wiz mode can register:** the service's reply to a registration comes back
 through a browser. The Gateway's public key is public, so if any user could deliver that reply,
@@ -262,8 +265,8 @@ typed by a person.
   or the registration is from before 2026-12-22. Open wiz mode at that address and Save and
   Select Single Sign-On again.
 - The service says "This redirect_uri is not the login return address of an ots Gateway": the
-  browser opened the Gateway as `localhost`, a short name or an IP address. Open it by its full
-  host name.
+  browser opened the Gateway by a short name or an IP address. Open it by its full host name
+  (or as `localhost` through a tunnel).
 - "The answer was not signed by the Single Sign-On website for this Gateway": the Gateway was
   registered again while `ots` was running (restart it), or someone typed the address by hand.
 - Login refused after coming back: the page names the email and username tried, and the Gateway
