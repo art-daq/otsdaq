@@ -51,7 +51,10 @@ Details that matter:
 
 Create (admin, Desktop Settings, as for any account):
 
-1. Username, display name, Permissions such as `allUsers:10,readOnly:1,neverLogout:1`.
+1. Username, display name, Permissions such as `allUsers:10,readOnly:1,neverLogout:1`. The group names are
+   case-sensitive (`readonly:1` or `NeverLogout:1` are ordinary unknown groups and do nothing). The Permissions
+   field's tooltip and the help link above the accounts table in User Settings say the same, and the help lists
+   the desktop icons' permissions with suggested strings (see [security-and-users.md](security-and-users.md)).
    Level 10 in `allUsers` because the Configuration GUI needs level 10 even for reads (`*=10`); level 1 is enough
    if the account does not need to view the configuration. Add other groups as the installation's icons need them.
 2. The first login uses the new account code from the accounts table and sets the password.

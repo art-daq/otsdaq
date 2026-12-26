@@ -4368,6 +4368,19 @@ void WebUsers::modifyAccountSettings(uint64_t           actingUid,
 
 		__COUT__ << "MOD_TYPE_ADD " << username << " - " << displayname << __E__;
 
+		// only letters, numbers and dashes, which is what the login page lets a user type
+		//	(no underscore: usernames are used in file names as <username>_<name>)
+		for(const auto& usernameCharacter : username)
+			if(!((usernameCharacter >= 'a' && usernameCharacter <= 'z') ||
+			     (usernameCharacter >= 'A' && usernameCharacter <= 'Z') ||
+			     (usernameCharacter >= '0' && usernameCharacter <= '9') ||
+			     usernameCharacter == '-'))
+			{
+				__SS__ << "Invalid Username '" << username
+				       << "'; only letters, numbers and dashes are allowed." << __E__;
+				__SS_THROW__;
+			}
+
 		createNewAccount(username, displayname, email);
 		// save information about modifier
 		{
